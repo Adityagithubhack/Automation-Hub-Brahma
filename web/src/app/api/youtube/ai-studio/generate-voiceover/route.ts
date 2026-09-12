@@ -1,0 +1,281 @@
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+
+import { NextResponse } from "next/server";
+
+import { createClient } from "@/lib/supabase/server";
+
+const execFileAsync = promisify(execFile);
+
+const ALLOWED_VOICES = new Set([
+  "en-US-AndrewNeural",
+  "en-US-ChristopherNeural",
+  "en-US-BrianNeural",
+  "en-US-GuyNeural",
+  "en-US-EmmaNeural",
+  "en-US-AriaNeural",
+  "en-GB-RyanNeural",
+  "en-GB-SoniaNeural",
+  "en-IN-PrabhatNeural",
+  "en-IN-NeerjaNeural",
+  "en-IN-NeerjaExpressiveNeural",
+  "hi-IN-MadhurNeural",
+  "hi-IN-SwaraNeural",
+  "en-US-AnaNeural",
+]);
+
+type Scene = {
+  sceneNumber: number;
+  narration: string;
+};
+
+type GenerateVoiceoverRequest = {
+  projectId: string;
+  scenes: Scene[];
+  voice?: string;
+  rate?: number;
+  pitch?: number;
+};
+
+async function getAudioDuration(
+  ffprobePath: string,
+  filePath: string
+) {
+  const { stdout } = await execFileAsync(ffprobePath, [
+    "-v",
+    "error",
+    "-show_entries",
+    "format=duration",
+    "-of",
+    "default=noprint_wrappers=1:nokey=1",
+    filePath,
+  ]);
+
+  const duration = Number.parseFloat(stdout.trim());
+
+  if (!Number.isFinite(duration)) {
+    throw new Error(`Could not determine duration for ${filePath}`);
+  }
+
+  return Number(duration.toFixed(3));
+}
+
+export async function POST(request: Request) {
+  try {
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const body = (await request.json()) as GenerateVoiceoverRequest;
+
+    if (!body.projectId) {
+      return NextResponse.json(
+        { error: "projectId is required." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      !Array.isArray(body.scenes) ||
+      body.scenes.length === 0 ||
+      body.scenes.length > 50
+    ) {
+      return NextResponse.json(
+        { error: "A valid scene list is required." },
+        { status: 400 }
+      );
+    }
+
+    for (const scene of body.scenes) {
+      if (
+        !Number.isInteger(scene.sceneNumber) ||
+        !scene.narration?.trim() ||
+        scene.narration.length > 5000
+      ) {
+        return NextResponse.json(
+          { error: "Invalid scene narration." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const { data: project, error: projectError } = await supabase
+      .from("youtube_ai_projects")
+      .select("id, status")
+      .eq("id", body.projectId)
+      .eq("user_id", user.id)
+      .eq("status", "approved")
+      .single();
+
+    if (projectError || !project) {
+      return NextResponse.json(
+        { error: "Approved AI project not found." },
+        { status: 404 }
+      );
+    }
+
+    const voice = body.voice || "en-US-AndrewNeural";
+
+    if (!ALLOWED_VOICES.has(voice)) {
+      return NextResponse.json(
+        { error: "Unsupported voice." },
+        { status: 400 }
+      );
+    }
+
+    const rate = Math.max(
+      -50,
+      Math.min(50, Math.round(body.rate ?? -5))
+    );
+
+    const pitch = Math.max(
+      -50,
+      Math.min(50, Math.round(body.pitch ?? -3))
+    );
+
+    const home = process.env.HOME;
+
+    if (!home) {
+      throw new Error("HOME environment variable unavailable.");
+    }
+
+    const edgeTtsPath = path.join(
+      home,
+      ".local",
+      "bin",
+      "edge-tts"
+    );
+
+    const ffprobePath = "/opt/homebrew/bin/ffprobe";
+
+    const jobId = randomUUID();
+
+    const jobDirectory = path.join(
+      process.cwd(),
+      ".brahma",
+      "video-jobs",
+      jobId
+    );
+
+    const audioDirectory = path.join(jobDirectory, "audio");
+
+    await mkdir(audioDirectory, {
+      recursive: true,
+    });
+
+    const generatedScenes: {
+      sceneNumber: number;
+      fileName: string;
+      durationSeconds: number;
+      narration: string;
+    }[] = [];
+
+    for (const scene of body.scenes) {
+      const fileName = `scene-${String(
+        scene.sceneNumber
+      ).padStart(3, "0")}.mp3`;
+
+      const outputPath = path.join(
+        audioDirectory,
+        fileName
+      );
+
+      await execFileAsync(edgeTtsPath, [
+        "--voice",
+        voice,
+        "--rate",
+        `${rate >= 0 ? "+" : ""}${rate}%`,
+        "--pitch",
+        `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+        "--text",
+        scene.narration.trim(),
+        "--write-media",
+        outputPath,
+      ]);
+
+      const durationSeconds =
+        await getAudioDuration(
+          ffprobePath,
+          outputPath
+        );
+
+      generatedScenes.push({
+        sceneNumber: scene.sceneNumber,
+        fileName,
+        durationSeconds,
+        narration: scene.narration.trim(),
+      });
+    }
+
+    const totalDurationSeconds = Number(
+      generatedScenes
+        .reduce(
+          (sum, scene) =>
+            sum + scene.durationSeconds,
+          0
+        )
+        .toFixed(3)
+    );
+
+    const manifest = {
+      jobId,
+      userId: user.id,
+      projectId: project.id,
+      status: "voiceover-ready",
+      voice: {
+        name: voice,
+        rate,
+        pitch,
+      },
+      audioDirectory: "audio",
+      totalDurationSeconds,
+      scenes: generatedScenes,
+      createdAt: new Date().toISOString(),
+    };
+
+    await writeFile(
+      path.join(jobDirectory, "manifest.json"),
+      JSON.stringify(manifest, null, 2),
+      "utf8"
+    );
+
+    return NextResponse.json({
+      jobId,
+      status: "voiceover-ready",
+      voice: manifest.voice,
+      totalDurationSeconds,
+      sceneCount: generatedScenes.length,
+      scenes: generatedScenes.map((scene) => ({
+        sceneNumber: scene.sceneNumber,
+        fileName: scene.fileName,
+        durationSeconds: scene.durationSeconds,
+      })),
+    });
+  } catch (error) {
+    console.error(
+      "Generate voiceover error:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          "Voiceover generation failed on the local Brahma worker.",
+      },
+      { status: 500 }
+    );
+  }
+}
