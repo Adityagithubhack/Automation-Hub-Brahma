@@ -174,6 +174,28 @@ export default function Home() {
   const [selectedTrendVideo, setSelectedTrendVideo] =
     useState<TrendVideo | null>(null);
 
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiGenerationError, setAiGenerationError] = useState("");
+  const [aiStrategyVideoId, setAiStrategyVideoId] = useState<string | null>(
+    null
+  );
+
+  const [aiStrategy, setAiStrategy] = useState<{
+    recommendedAngle: string;
+    whyThisAngle: string;
+    titles: string[];
+    hooks: string[];
+    videoAngles: {
+      name: string;
+      concept: string;
+      differentiation: string;
+    }[];
+    outline: {
+      section: string;
+      purpose: string;
+    }[];
+  } | null>(null);
+
 
   useEffect(() => {
     if (
@@ -1935,20 +1957,247 @@ export default function Home() {
                 </div>
 
                 <div
-                  className="youtubeComingSoon"
+                  className="commentBox"
                   style={{ marginTop: "28px" }}
                 >
                   <span className="cardEyebrow">
                     GENERATION ENGINE
                   </span>
 
-                  <h3>AI generation comes next.</h3>
+                  <h3 style={{ marginTop: "10px" }}>
+                    Build an original video strategy
+                  </h3>
 
                   <p>
-                    Next we will generate title ideas, hooks, video concepts
-                    and an outline from this selected trend context while
-                    keeping final approval manual.
+                    Generate differentiated titles, hooks, video concepts and
+                    an outline using the selected trend signals as context.
                   </p>
+
+                  <div
+                    className="draftActions"
+                    style={{ marginTop: "18px" }}
+                  >
+                    <button
+                      className="primaryButton"
+                      disabled={aiGenerating}
+                      onClick={async () => {
+                        setAiGenerating(true);
+                        setAiGenerationError("");
+                        setAiStrategy(null);
+                        setAiStrategyVideoId(null);
+
+                        try {
+                          const response = await fetch(
+                            "/api/youtube/ai-studio/generate",
+                            {
+                              method: "POST",
+                              headers: {
+                                "Content-Type": "application/json",
+                              },
+                              body: JSON.stringify({
+                                title: selectedTrendVideo.title,
+                                channelTitle:
+                                  selectedTrendVideo.channelTitle,
+                                trendScore:
+                                  selectedTrendVideo.trendScore,
+                                momentum:
+                                  selectedTrendVideo.momentum,
+                                freshness:
+                                  selectedTrendVideo.freshness,
+                                opportunity:
+                                  selectedTrendVideo.opportunity,
+                                saturation:
+                                  selectedTrendVideo.saturation,
+                                clusterKeywords:
+                                  selectedTrendVideo.clusterKeywords,
+                                viewsPerHour:
+                                  selectedTrendVideo.viewsPerHour,
+                                engagementRate:
+                                  selectedTrendVideo.engagementRate,
+                              }),
+                            }
+                          );
+
+                          const data = await response.json();
+
+                          if (!response.ok) {
+                            throw new Error(
+                              data.error ||
+                                "AI generation failed."
+                            );
+                          }
+
+                          setAiStrategy(data.strategy);
+                          setAiStrategyVideoId(
+                            selectedTrendVideo.id
+                          );
+                        } catch (error) {
+                          setAiGenerationError(
+                            error instanceof Error
+                              ? error.message
+                              : "AI generation failed."
+                          );
+                        } finally {
+                          setAiGenerating(false);
+                        }
+                      }}
+                    >
+                      {aiGenerating
+                        ? "Generating strategy..."
+                        : "Generate strategy ✦"}
+                    </button>
+                  </div>
+
+                  {aiGenerationError && (
+                    <div
+                      className="emptyState errorState"
+                      style={{ marginTop: "18px" }}
+                    >
+                      {aiGenerationError}
+                    </div>
+                  )}
+
+                  {aiStrategy &&
+                    aiStrategyVideoId ===
+                      selectedTrendVideo.id && (
+                      <div style={{ marginTop: "28px" }}>
+                        <span className="cardEyebrow">
+                          RECOMMENDED CONCEPT
+                        </span>
+
+                        <h3 style={{ marginTop: "10px" }}>
+                          {aiStrategy.recommendedAngle}
+                        </h3>
+
+                        <p>{aiStrategy.whyThisAngle}</p>
+
+                        <div
+                          className="commentBox"
+                          style={{ marginTop: "20px" }}
+                        >
+                          <h3>Title ideas</h3>
+
+                          {aiStrategy.titles.map(
+                            (title, index) => (
+                              <p key={`${title}-${index}`}>
+                                <strong>
+                                  {index + 1}.
+                                </strong>{" "}
+                                {title}
+                              </p>
+                            )
+                          )}
+                        </div>
+
+                        <div
+                          className="commentBox"
+                          style={{ marginTop: "20px" }}
+                        >
+                          <h3>Opening hooks</h3>
+
+                          {aiStrategy.hooks.map(
+                            (hook, index) => (
+                              <p key={`${hook}-${index}`}>
+                                <strong>
+                                  Hook {index + 1}:
+                                </strong>{" "}
+                                {hook}
+                              </p>
+                            )
+                          )}
+                        </div>
+
+                        <div
+                          className="commentBox"
+                          style={{ marginTop: "20px" }}
+                        >
+                          <h3>Video angles</h3>
+
+                          {aiStrategy.videoAngles.map(
+                            (angle, index) => (
+                              <div
+                                key={`${angle.name}-${index}`}
+                                style={{
+                                  marginTop:
+                                    index === 0
+                                      ? "12px"
+                                      : "22px",
+                                }}
+                              >
+                                <strong>
+                                  {index + 1}. {angle.name}
+                                </strong>
+
+                                <p>{angle.concept}</p>
+
+                                <p>
+                                  <strong>
+                                    Differentiation:
+                                  </strong>{" "}
+                                  {angle.differentiation}
+                                </p>
+                              </div>
+                            )
+                          )}
+                        </div>
+
+                        <div
+                          className="commentBox"
+                          style={{ marginTop: "20px" }}
+                        >
+                          <h3>Video outline</h3>
+
+                          {aiStrategy.outline.map(
+                            (item, index) => (
+                              <p
+                                key={`${item.section}-${index}`}
+                              >
+                                <strong>
+                                  {index + 1}.{" "}
+                                  {item.section}
+                                </strong>
+                                <br />
+                                {item.purpose}
+                              </p>
+                            )
+                          )}
+                        </div>
+
+                        <div
+                          className="draftActions"
+                          style={{ marginTop: "20px" }}
+                        >
+                          <button
+                            className="secondaryButton"
+                            onClick={() => {
+                              setAiStrategy(null);
+                              setAiStrategyVideoId(null);
+                              setAiGenerationError("");
+                            }}
+                          >
+                            Clear generation
+                          </button>
+
+                          <button
+                            className="primaryButton"
+                            disabled
+                          >
+                            Approve concept
+                          </button>
+                        </div>
+
+                        <p
+                          style={{
+                            marginTop: "12px",
+                            opacity: 0.7,
+                          }}
+                        >
+                          Approval workflow will be connected
+                          next. Nothing is published
+                          automatically.
+                        </p>
+                      </div>
+                    )}
                 </div>
               </>
             ) : (
