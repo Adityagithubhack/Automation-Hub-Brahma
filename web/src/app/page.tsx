@@ -1794,6 +1794,187 @@ export default function Home() {
           </section>
         )}
 
+        {activeTab === "ai-studio" && activePlatform === "youtube" && (
+          <section className="contentSection">
+            <div className="pageIntro">
+              <span className="cardEyebrow">YOUTUBE AI STUDIO</span>
+              <h2>Turn trend signals into original content</h2>
+              <p>
+                Use validated trend data as context, then develop your own
+                angle, hook, title and video concept before publishing.
+              </p>
+            </div>
+
+            {selectedTrendVideo ? (
+              <>
+                <div className="reviewCard">
+                  <div className="reviewCopy">
+                    <span className="cardEyebrow">
+                      SELECTED TREND
+                    </span>
+
+                    <h2>{selectedTrendVideo.title}</h2>
+
+                    <p>
+                      Source channel:{" "}
+                      <strong>{selectedTrendVideo.channelTitle}</strong>
+                    </p>
+
+                    <div className="draftTags">
+                      <span>
+                        Trend score {selectedTrendVideo.trendScore}
+                      </span>
+                      <span>{selectedTrendVideo.momentum} momentum</span>
+                      <span>{selectedTrendVideo.opportunity}</span>
+                      {selectedTrendVideo.saturation && (
+                        <span>
+                          {selectedTrendVideo.saturation} saturation
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="commentBox"
+                  style={{ marginTop: "24px" }}
+                >
+                  <span className="cardEyebrow">
+                    TREND CONTEXT
+                  </span>
+
+                  <h3 style={{ marginTop: "10px" }}>
+                    Signals carried from Trend Scout
+                  </h3>
+
+                  <p>
+                    <strong>Momentum:</strong>{" "}
+                    {selectedTrendVideo.momentum}
+                  </p>
+
+                  <p>
+                    <strong>Approx. views/hour:</strong>{" "}
+                    {Math.round(
+                      selectedTrendVideo.viewsPerHour
+                    ).toLocaleString()}
+                  </p>
+
+                  <p>
+                    <strong>Engagement:</strong>{" "}
+                    {selectedTrendVideo.engagementRate.toFixed(2)}%
+                  </p>
+
+                  <p>
+                    <strong>Freshness:</strong>{" "}
+                    {selectedTrendVideo.freshness}
+                  </p>
+
+                  <p>
+                    <strong>Competition:</strong>{" "}
+                    {selectedTrendVideo.saturation
+                      ? `${selectedTrendVideo.saturation} · ${
+                          selectedTrendVideo.clusterSize ?? 1
+                        } competing video${
+                          (selectedTrendVideo.clusterSize ?? 1) === 1
+                            ? ""
+                            : "s"
+                        } · ${(
+                          selectedTrendVideo.clusterShare ?? 0
+                        ).toFixed(1)}% of results`
+                      : "Not calculated"}
+                  </p>
+
+                  {(selectedTrendVideo.clusterKeywords?.length ?? 0) > 0 && (
+                    <p>
+                      <strong>Topic signals:</strong>{" "}
+                      {selectedTrendVideo.clusterKeywords?.join(", ")}
+                    </p>
+                  )}
+                </div>
+
+                <div
+                  className="commentBox"
+                  style={{ marginTop: "20px" }}
+                >
+                  <span className="cardEyebrow">
+                    CONTENT DIRECTION
+                  </span>
+
+                  <h3 style={{ marginTop: "10px" }}>
+                    Recommended starting angle
+                  </h3>
+
+                  <p>
+                    {selectedTrendVideo.saturation === "High"
+                      ? "Competition is strong. Keep the core audience demand, but narrow the topic and differentiate with a comparison, experiment, fresh data, contrarian perspective or a more specific use case."
+                      : selectedTrendVideo.saturation === "Medium"
+                        ? "Demand is validated with moderate competition. Use a sharper audience promise, stronger hook and a more specific use case than the competing videos."
+                        : "Competition is relatively low in this result set. Move quickly with a focused original video addressing the same audience need."}
+                  </p>
+                </div>
+
+                <div
+                  className="draftActions"
+                  style={{ marginTop: "20px" }}
+                >
+                  <a
+                    className="secondaryButton"
+                    href={`https://www.youtube.com/watch?v=${selectedTrendVideo.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    View source video ↗
+                  </a>
+
+                  <button
+                    className="secondaryButton"
+                    onClick={() => setActiveTab("trends")}
+                  >
+                    Back to trends
+                  </button>
+                </div>
+
+                <div
+                  className="youtubeComingSoon"
+                  style={{ marginTop: "28px" }}
+                >
+                  <span className="cardEyebrow">
+                    GENERATION ENGINE
+                  </span>
+
+                  <h3>AI generation comes next.</h3>
+
+                  <p>
+                    Next we will generate title ideas, hooks, video concepts
+                    and an outline from this selected trend context while
+                    keeping final approval manual.
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="youtubeComingSoon">
+                <span className="cardEyebrow">
+                  NO TREND SELECTED
+                </span>
+
+                <h3>Choose a trend first.</h3>
+
+                <p>
+                  Open Trend Scout, analyze a candidate, then use
+                  “Use in AI Studio” to bring its signals here.
+                </p>
+
+                <button
+                  className="primaryButton"
+                  onClick={() => setActiveTab("trends")}
+                >
+                  Open Trend Scout →
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
         {activeTab === "comments" && activePlatform === "youtube" && (
           <section className="contentSection">
             <div className="pageIntro">
