@@ -171,6 +171,9 @@ export default function Home() {
   const [trendLoading, setTrendLoading] = useState(false);
   const [trendError, setTrendError] = useState("");
 
+  const [selectedTrendVideo, setSelectedTrendVideo] =
+    useState<TrendVideo | null>(null);
+
 
   useEffect(() => {
     if (
@@ -1641,8 +1644,19 @@ export default function Home() {
                               Watch ↗
                             </a>
 
-                            <button className="secondaryButton">
-                              Analyze trend
+                            <button
+                              className="secondaryButton"
+                              onClick={() =>
+                                setSelectedTrendVideo(
+                                  selectedTrendVideo?.id === video.id
+                                    ? null
+                                    : video
+                                )
+                              }
+                            >
+                              {selectedTrendVideo?.id === video.id
+                                ? "Close analysis"
+                                : "Analyze trend"}
                             </button>
 
                             <button
@@ -1654,6 +1668,95 @@ export default function Home() {
                               Create video →
                             </button>
                           </div>
+
+                          {selectedTrendVideo?.id === video.id && (
+                            <div
+                              className="commentBox"
+                              style={{ marginTop: "18px" }}
+                            >
+                              <span className="cardEyebrow">
+                                TREND ANALYSIS
+                              </span>
+
+                              <h3 style={{ marginTop: "10px" }}>
+                                Why this video is moving
+                              </h3>
+
+                              <p>
+                                <strong>Trend Score:</strong>{" "}
+                                {video.trendScore}/100
+                              </p>
+
+                              <p>
+                                <strong>Momentum:</strong>{" "}
+                                {video.momentum} · approximately{" "}
+                                {Math.round(
+                                  video.viewsPerHour
+                                ).toLocaleString()}{" "}
+                                views/hour.
+                              </p>
+
+                              <p>
+                                <strong>Engagement:</strong>{" "}
+                                {video.engagementRate.toFixed(2)}%
+                              </p>
+
+                              <p>
+                                <strong>Freshness:</strong>{" "}
+                                {video.freshness}
+                              </p>
+
+                              <h3>Competition</h3>
+
+                              <p>
+                                {video.saturation
+                                  ? `${video.saturation} saturation · ${video.clusterSize ?? 1} competing video${(video.clusterSize ?? 1) === 1 ? "" : "s"} · ${(video.clusterShare ?? 0).toFixed(1)}% of discovered results.`
+                                  : "Competition clustering is not available for this result."}
+                              </p>
+
+                              {(video.clusterKeywords?.length ?? 0) > 0 && (
+                                <p>
+                                  <strong>Topic signals:</strong>{" "}
+                                  {video.clusterKeywords?.join(", ")}
+                                </p>
+                              )}
+
+                              <h3>Opportunity</h3>
+
+                              <p>
+                                <strong>{video.opportunity}</strong>{" "}
+                                opportunity.
+                                {video.topFivePercent
+                                  ? " This candidate is currently in the top 5% of the discovered set."
+                                  : ""}
+                              </p>
+
+                              <h3>Suggested content angle</h3>
+
+                              <p>
+                                {video.saturation === "High"
+                                  ? "Demand is validated, but competition is strong. Differentiate with a narrower sub-topic, stronger hook, comparison, experiment, fresh data, or contrarian angle."
+                                  : video.saturation === "Medium"
+                                    ? "Demand is validated with moderate competition. Use a more specific audience promise and a stronger hook than the current competing videos."
+                                    : "Competition is relatively low in this result set. Consider moving quickly with a focused video around the same audience need."}
+                              </p>
+
+                              <div
+                                className="draftActions"
+                                style={{ marginTop: "16px" }}
+                              >
+                                <button
+                                  className="primaryButton"
+                                  onClick={() => {
+                                    setSelectedTrendVideo(video);
+                                    setActiveTab("ai-studio");
+                                  }}
+                                >
+                                  Use in AI Studio →
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </article>
                       ))}
                     </div>
