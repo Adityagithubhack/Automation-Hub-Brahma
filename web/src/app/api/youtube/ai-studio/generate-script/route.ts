@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 
 type GenerateScriptRequest = {
   projectId: string;
+  targetVideoMinutes?: number;
 };
 
 const outputSchema = {
@@ -83,6 +84,26 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json()) as GenerateScriptRequest;
+
+    const targetVideoMinutes = Math.max(
+      2,
+      Math.min(
+        40,
+        Math.round(body.targetVideoMinutes ?? 10)
+      )
+    );
+
+    const wordsPerMinute = 145;
+    const targetWordCount = Math.round(
+      targetVideoMinutes * wordsPerMinute
+    );
+    const minimumWordCount = Math.max(
+      220,
+      Math.round(targetWordCount * 0.9)
+    );
+    const maximumWordCount = Math.round(
+      targetWordCount * 1.15
+    );
 
     if (!body.projectId?.trim()) {
       return NextResponse.json(
@@ -182,6 +203,9 @@ Rules:
 - Avoid generic clickbait, filler, repetition, and fake urgency.
 - Write naturally for spoken YouTube delivery.
 - Keep pacing strong and useful.
+- Match the requested video duration as closely as possible.
+- Brahma will provide the target duration dynamically.
+- Duration must come from useful substance, not filler or repetition.
 - Each section must include narration and concise visual/B-roll guidance.
 - Choose the strongest title and hook from the approved strategy, or refine them while preserving the approved concept.
 - The final script must remain original.
@@ -206,7 +230,18 @@ Produce:
 - an outro
 - a natural call to action
 
-Aim for a substantial script suitable for roughly an 8–12 minute YouTube video unless the approved concept clearly benefits from being shorter.`,
+VIDEO DURATION REQUIREMENT:
+
+- Requested target duration: ${targetVideoMinutes} minutes.
+- Target approximately ${targetWordCount} spoken words.
+- Acceptable minimum: approximately ${minimumWordCount} spoken words.
+- Preferred upper range: approximately ${maximumWordCount} spoken words.
+- The hook, intro, sections, outro, and CTA all count toward spoken narration.
+- Write enough complete narration to genuinely approach the requested duration.
+- For shorter videos, keep the structure compact.
+- For longer videos, expand with useful explanation, examples, context, comparisons, implications, and practical takeaways.
+- Do not pad with repetition, filler, fake suspense, silence, or meaningless wording.
+- Brahma will measure actual narration duration with TTS and ffprobe after generation.`,
             },
           ],
 
@@ -263,10 +298,185 @@ Aim for a substantial script suitable for roughly an 8–12 minute YouTube video
       );
     }
 
+    // AUTO LONG-FORM REPAIR
+    const countSpokenWords = (candidate: any) => {
+      const spoken = [
+        candidate?.hook,
+        candidate?.intro,
+        ...(Array.isArray(candidate?.sections)
+          ? candidate.sections.map(
+              (section: { narration?: string }) =>
+                section.narration || ""
+            )
+          : []),
+        candidate?.outro,
+        candidate?.callToAction,
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      return spoken
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean).length;
+    };
+
+    const targetWordCountMin = minimumWordCount;
+    const targetWordCountMax = maximumWordCount;
+
+    let expansionAttempts = 0;
+
+    while (
+      countSpokenWords(script) < minimumWordCount &&
+      expansionAttempts < 2
+    ) {
+      expansionAttempts += 1;
+
+      const currentWordCount =
+        countSpokenWords(script);
+
+      const expansionResponse = await fetch(
+        "https://api.groq.com/openai/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "openai/gpt-oss-20b",
+            reasoning_effort: "low",
+
+            messages: [
+              {
+                role: "system",
+                content: `You are the long-form script repair engine inside Automation Hub — Brahma.
+
+Your job is to expand an already approved and generated YouTube script without changing its core concept.
+
+Rules:
+
+- Preserve the approved creative direction.
+- Preserve the overall meaning and factual boundaries.
+- Do not copy the source trend video.
+- Do not invent unsupported factual claims.
+- Do not add filler, repetition, fake suspense, or meaningless padding.
+- Add useful explanation, context, examples, comparisons, implications, transitions, and practical takeaways.
+- Keep narration natural for professional spoken delivery.
+- Keep visual notes useful and concise.
+- Return the COMPLETE repaired script, not only the added text.
+- Target approximately ${targetWordCountMin}–${targetWordCountMax} spoken words.
+- The finished script must be suitable for approximately ${targetVideoMinutes} minutes of narration.
+- Human approval remains required before publishing.`,
+              },
+              {
+                role: "user",
+                content: `The current script is too short.
+
+Current spoken word count: ${currentWordCount}
+Minimum acceptable spoken word count: ${minimumWordCount}
+Preferred range: ${targetWordCountMin}–${targetWordCountMax}
+
+Approved project context:
+
+${JSON.stringify(context, null, 2)}
+
+Current script:
+
+${JSON.stringify(script, null, 2)}
+
+Rewrite and expand the COMPLETE script.
+
+Important:
+- Keep the same approved concept.
+- Expand weak or short sections substantially.
+- Prefer useful depth over adding many unnecessary sections.
+- Do not merely repeat existing sentences using different wording.
+- Make the narration genuinely long enough for long-form YouTube delivery.`,
+              },
+            ],
+
+            response_format: {
+              type: "json_schema",
+              json_schema: {
+                name: "youtube_full_script_expanded",
+                strict: true,
+                schema: outputSchema,
+              },
+            },
+          }),
+        }
+      );
+
+      const expansionData =
+        await expansionResponse.json();
+
+      if (!expansionResponse.ok) {
+        console.error(
+          "Groq script expansion failed:",
+          expansionData
+        );
+        break;
+      }
+
+      const expandedOutput =
+        expansionData.choices?.[0]?.message?.content;
+
+      if (!expandedOutput) {
+        console.error(
+          "Groq expansion returned no content."
+        );
+        break;
+      }
+
+      try {
+        script = JSON.parse(expandedOutput);
+      } catch (error) {
+        console.error(
+          "Groq expansion returned invalid JSON:",
+          error
+        );
+        break;
+      }
+    }
+
+    const spokenText = [
+      script.hook,
+      script.intro,
+      ...(Array.isArray(script.sections)
+        ? script.sections.map(
+            (section: { narration?: string }) =>
+              section.narration || ""
+          )
+        : []),
+      script.outro,
+      script.callToAction,
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    const wordCount = spokenText
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+
+    const estimatedMinutes = Number(
+      (wordCount / 145).toFixed(1)
+    );
+
     return NextResponse.json({
       generatedAt: new Date().toISOString(),
       model: "openai/gpt-oss-20b",
       projectId: project.id,
+      wordCount,
+      estimatedMinutes,
+      targetVideoMinutes,
+      targetWordCount,
+      minimumWordCount,
+      maximumWordCount,
+      durationTargetMet:
+        wordCount >= minimumWordCount,
+      expansionAttempts,
       script,
     });
   } catch (error) {

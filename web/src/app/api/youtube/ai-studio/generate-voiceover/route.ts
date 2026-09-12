@@ -270,10 +270,14 @@ export async function POST(request: Request) {
       error
     );
 
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Unknown voiceover worker error.";
+
     return NextResponse.json(
       {
-        error:
-          "Voiceover generation failed on the local Brahma worker.",
+        error: `Voiceover worker failed: ${message}`,
       },
       { status: 500 }
     );

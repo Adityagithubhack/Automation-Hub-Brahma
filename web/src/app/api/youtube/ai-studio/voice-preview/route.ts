@@ -12,11 +12,19 @@ import { createClient } from "@/lib/supabase/server";
 const execFileAsync = promisify(execFile);
 
 const ALLOWED_VOICES = new Set([
-  "hi-IN-MadhurNeural",
-  "hi-IN-SwaraNeural",
+  "en-US-AndrewNeural",
+  "en-US-ChristopherNeural",
+  "en-US-BrianNeural",
+  "en-US-GuyNeural",
+  "en-US-EmmaNeural",
+  "en-US-AriaNeural",
+  "en-GB-RyanNeural",
+  "en-GB-SoniaNeural",
   "en-IN-PrabhatNeural",
   "en-IN-NeerjaNeural",
   "en-IN-NeerjaExpressiveNeural",
+  "hi-IN-MadhurNeural",
+  "hi-IN-SwaraNeural",
   "en-US-AnaNeural",
 ]);
 

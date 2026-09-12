@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-
 import { createClient } from "@/lib/supabase/server";
 
 type ScriptSection = {
@@ -20,90 +19,72 @@ type ScenePlanRequest = {
   };
 };
 
-const scenePlanSchema = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    videoTitle: {
-      type: "string",
-    },
-
-    estimatedDurationSeconds: {
-      type: "integer",
-    },
-
-    scenes: {
-      type: "array",
-      minItems: 6,
-      maxItems: 40,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          sceneNumber: {
-            type: "integer",
-          },
-
-          purpose: {
-            type: "string",
-          },
-
-          narration: {
-            type: "string",
-          },
-
-          durationSeconds: {
-            type: "integer",
-          },
-
-          visualType: {
-            type: "string",
-            enum: [
-              "stock-video",
-              "generated-image",
-              "screen-recording",
-              "text-card",
-            ],
-          },
-
-          visualQuery: {
-            type: "string",
-          },
-
-          visualPrompt: {
-            type: "string",
-          },
-
-          caption: {
-            type: "string",
-          },
-
-          transition: {
-            type: "string",
-          },
-        },
-
-        required: [
-          "sceneNumber",
-          "purpose",
-          "narration",
-          "durationSeconds",
-          "visualType",
-          "visualQuery",
-          "visualPrompt",
-          "caption",
-          "transition",
-        ],
-      },
-    },
-  },
-
-  required: [
-    "videoTitle",
-    "estimatedDurationSeconds",
-    "scenes",
-  ],
+type RawSegment = {
+  purpose: string;
+  narration: string;
+  visualNotes?: string;
 };
+
+const WORDS_PER_MINUTE = 145;
+const TARGET_WORDS_PER_SCENE = 36;
+
+function countWords(text: string) {
+  return text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+}
+
+function splitIntoScenes(text: string) {
+  const clean = text.trim();
+
+  if (!clean) return [];
+
+  const sentences =
+    clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [clean];
+
+  const chunks: string[] = [];
+  let current = "";
+
+  for (const sentence of sentences) {
+    const candidate = current
+      ? `${current} ${sentence.trim()}`
+      : sentence.trim();
+
+    if (
+      current &&
+      countWords(candidate) > TARGET_WORDS_PER_SCENE
+    ) {
+      chunks.push(current.trim());
+      current = sentence.trim();
+    } else {
+      current = candidate;
+    }
+  }
+
+  if (current.trim()) {
+    chunks.push(current.trim());
+  }
+
+  return chunks;
+}
+
+function shortCaption(text: string) {
+  return text
+    .trim()
+    .split(/\s+/)
+    .slice(0, 9)
+    .join(" ");
+}
+
+function visualQuery(text: string) {
+  return text
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 6)
+    .join(" ");
+}
 
 export async function POST(request: Request) {
   try {
@@ -121,16 +102,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiKey = process.env.GROQ_API_KEY;
-
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "AI scene planning is not configured." },
-        { status: 503 }
-      );
-    }
-
-    const body = (await request.json()) as ScenePlanRequest;
+    const body =
+      (await request.json()) as ScenePlanRequest;
 
     if (!body.projectId?.trim()) {
       return NextResponse.json(
@@ -153,14 +126,7 @@ export async function POST(request: Request) {
     const { data: project, error: projectError } =
       await supabase
         .from("youtube_ai_projects")
-        .select(
-          `
-            id,
-            source_video_title,
-            recommended_angle,
-            status
-          `
-        )
+        .select("id, status")
         .eq("id", body.projectId)
         .eq("user_id", user.id)
         .eq("status", "approved")
@@ -176,145 +142,124 @@ export async function POST(request: Request) {
       );
     }
 
-    const context = {
-      approvedProject: {
-        id: project.id,
-        sourceTrendTitle: project.source_video_title,
-        approvedAngle: project.recommended_angle,
-      },
+    const segments: RawSegment[] = [];
 
-      script: body.script,
-    };
+    if (body.script.hook?.trim()) {
+      segments.push({
+        purpose: "Opening hook",
+        narration: body.script.hook.trim(),
+      });
+    }
 
-    const response = await fetch(
-      "https://api.groq.com/openai/v1/chat/completions",
-      {
-        method: "POST",
+    if (body.script.intro?.trim()) {
+      segments.push({
+        purpose: "Introduction",
+        narration: body.script.intro.trim(),
+      });
+    }
 
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
+    for (const section of body.script.sections) {
+      if (!section.narration?.trim()) continue;
 
-        body: JSON.stringify({
-          model: "openai/gpt-oss-20b",
-          reasoning_effort: "low",
+      segments.push({
+        purpose: section.heading || "Main section",
+        narration: section.narration.trim(),
+        visualNotes: section.visualNotes,
+      });
+    }
 
-          messages: [
-            {
-              role: "system",
+    if (body.script.outro?.trim()) {
+      segments.push({
+        purpose: "Outro",
+        narration: body.script.outro.trim(),
+      });
+    }
 
-              content: `You are the Video Production Planner inside Automation Hub — Brahma.
+    if (body.script.callToAction?.trim()) {
+      segments.push({
+        purpose: "Call to action",
+        narration: body.script.callToAction.trim(),
+      });
+    }
 
-Your task is to convert an approved YouTube script into a practical scene-by-scene production plan for an automated faceless video pipeline.
+    const scenes: {
+      sceneNumber: number;
+      purpose: string;
+      narration: string;
+      durationSeconds: number;
+      visualType:
+        | "stock-video"
+        | "generated-image"
+        | "screen-recording"
+        | "text-card";
+      visualQuery: string;
+      visualPrompt: string;
+      caption: string;
+      transition: string;
+    }[] = [];
 
-Rules:
+    let sceneNumber = 1;
 
-- Preserve the meaning and order of the approved script.
-- Every important narration segment must be represented.
-- Split long narration into smaller scenes when useful.
-- Prefer scenes around 5–15 seconds.
-- Keep narration natural and complete.
-- visualQuery must be short and suitable for searching a stock-video library.
-- visualPrompt must describe an original visual that could be generated when stock footage is unavailable.
-- Do not request copyrighted logos, movie footage, TV footage, or clips from the source creator.
-- Use stock-video for real-world generic B-roll.
-- Use generated-image for conceptual or difficult-to-source visuals.
-- Use screen-recording for software/interface demonstrations.
-- Use text-card sparingly for emphasis.
-- caption should be concise and readable on screen.
-- transitions should be simple and production-friendly.
-- Do not add factual claims that are not present in the supplied script.
-- The result will later drive TTS, visual retrieval, captions, and FFmpeg rendering.`,
-            },
+    for (const segment of segments) {
+      const chunks = splitIntoScenes(
+        segment.narration
+      );
 
-            {
-              role: "user",
+      for (const chunk of chunks) {
+        const words = countWords(chunk);
 
-              content: `Create the scene production plan for this approved YouTube script:
+        const durationSeconds = Math.max(
+          4,
+          Math.round(
+            (words / WORDS_PER_MINUTE) * 60
+          )
+        );
 
-${JSON.stringify(context, null, 2)}
+        scenes.push({
+          sceneNumber,
+          purpose: segment.purpose,
+          narration: chunk,
+          durationSeconds,
+          visualType: "stock-video",
+          visualQuery: visualQuery(chunk),
+          visualPrompt:
+            segment.visualNotes?.trim() ||
+            `Create an original faceless visual illustrating: ${chunk.slice(
+              0,
+              180
+            )}`,
+          caption: shortCaption(chunk),
+          transition: "cut",
+        });
 
-Return a complete chronological scene list.
-
-For every scene include:
-
-- scene number
-- purpose
-- exact narration for that scene
-- estimated duration in seconds
-- visual type
-- stock-footage search query
-- AI visual-generation prompt
-- short on-screen caption
-- transition
-
-Also estimate the total video duration.`,
-            },
-          ],
-
-          response_format: {
-            type: "json_schema",
-
-            json_schema: {
-              name: "youtube_scene_plan",
-              strict: true,
-              schema: scenePlanSchema,
-            },
-          },
-        }),
+        sceneNumber += 1;
       }
+    }
+
+    const totalWords = scenes.reduce(
+      (sum, scene) =>
+        sum + countWords(scene.narration),
+      0
     );
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      console.error(
-        "Groq scene-plan generation failed:",
-        data
-      );
-
-      return NextResponse.json(
-        {
-          error: "AI scene planning failed.",
-          providerStatus: response.status,
-        },
-        { status: 502 }
-      );
-    }
-
-    const outputText =
-      data.choices?.[0]?.message?.content;
-
-    if (!outputText) {
-      return NextResponse.json(
-        {
-          error:
-            "AI returned no usable scene plan.",
-        },
-        { status: 502 }
-      );
-    }
-
-    let scenePlan;
-
-    try {
-      scenePlan = JSON.parse(outputText);
-    } catch {
-      return NextResponse.json(
-        {
-          error:
-            "AI returned invalid structured scene-plan output.",
-        },
-        { status: 502 }
-      );
-    }
+    const estimatedDurationSeconds = Math.round(
+      (totalWords / WORDS_PER_MINUTE) * 60
+    );
 
     return NextResponse.json({
       generatedAt: new Date().toISOString(),
-      model: "openai/gpt-oss-20b",
+      model: "deterministic-script-preserving-v1",
       projectId: project.id,
-      scenePlan,
+      scenePlan: {
+        videoTitle: body.script.title,
+        estimatedDurationSeconds,
+        scenes,
+      },
+      diagnostics: {
+        totalWords,
+        sceneCount: scenes.length,
+        narrationPreserved: true,
+      },
     });
   } catch (error) {
     console.error(
@@ -325,7 +270,7 @@ Also estimate the total video duration.`,
     return NextResponse.json(
       {
         error:
-          "Unexpected AI scene planning error.",
+          "Unexpected scene planning error.",
       },
       { status: 500 }
     );

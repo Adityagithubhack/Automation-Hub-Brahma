@@ -227,14 +227,38 @@ export default function Home() {
     "male" | "female"
   >("male");
   const [voiceName, setVoiceName] = useState(
-    "en-IN-PrabhatNeural"
+    "en-US-AndrewNeural"
   );
-  const [voiceRate, setVoiceRate] = useState(0);
-  const [voicePitch, setVoicePitch] = useState(0);
+  const [voiceRate, setVoiceRate] = useState(-5);
+  const [voicePitch, setVoicePitch] = useState(-3);
   const [voicePreviewLoading, setVoicePreviewLoading] =
     useState(false);
   const [voicePreviewError, setVoicePreviewError] =
     useState("");
+
+  const [targetVideoMinutes, setTargetVideoMinutes] =
+    useState(10);
+
+  const [voiceoverGenerating, setVoiceoverGenerating] =
+    useState(false);
+  const [voiceoverError, setVoiceoverError] =
+    useState("");
+  const [voiceoverResult, setVoiceoverResult] = useState<{
+    jobId: string;
+    status: string;
+    totalDurationSeconds: number;
+    sceneCount: number;
+    voice: {
+      name: string;
+      rate: number;
+      pitch: number;
+    };
+    scenes: {
+      sceneNumber: number;
+      fileName: string;
+      durationSeconds: number;
+    }[];
+  } | null>(null);
   const [scenePlan, setScenePlan] = useState<{
     videoTitle: string;
     estimatedDurationSeconds: number;
@@ -2389,6 +2413,7 @@ export default function Home() {
                                           body: JSON.stringify({
                                             projectId:
                                               approvedProjectId,
+                                            targetVideoMinutes,
                                           }),
                                         }
                                       );
@@ -2763,168 +2788,95 @@ export default function Home() {
                                         style={{
                                           display: "grid",
                                           gridTemplateColumns:
-                                            "repeat(auto-fit, minmax(180px, 1fr))",
+                                            "repeat(auto-fit, minmax(240px, 1fr))",
                                           gap: "12px",
                                           marginTop: "16px",
                                         }}
                                       >
                                         <label>
-                                          <span>Language</span>
-
-                                          <select
-                                            value={voiceLanguage}
-                                            onChange={(event) => {
-                                              const value =
-                                                event.target
-                                                  .value as
-                                                  | "hi-IN"
-                                                  | "en-IN"
-                                                  | "character";
-
-                                              setVoiceLanguage(
-                                                value
-                                              );
-
-                                              if (
-                                                value === "hi-IN"
-                                              ) {
-                                                setVoiceGender(
-                                                  "male"
-                                                );
-                                                setVoiceName(
-                                                  "hi-IN-MadhurNeural"
-                                                );
-                                              } else if (
-                                                value === "en-IN"
-                                              ) {
-                                                setVoiceGender(
-                                                  "male"
-                                                );
-                                                setVoiceName(
-                                                  "en-IN-PrabhatNeural"
-                                                );
-                                              } else {
-                                                setVoiceGender(
-                                                  "female"
-                                                );
-                                                setVoiceName(
-                                                  "en-US-AnaNeural"
-                                                );
-                                              }
-                                            }}
-                                          >
-                                            <option value="en-IN">
-                                              Indian English
-                                            </option>
-
-                                            <option value="hi-IN">
-                                              Hindi
-                                            </option>
-
-                                            <option value="character">
-                                              Character / cute
-                                            </option>
-                                          </select>
-                                        </label>
-
-                                        <label>
-                                          <span>Voice type</span>
-
-                                          <select
-                                            value={voiceGender}
-                                            disabled={
-                                              voiceLanguage ===
-                                              "character"
-                                            }
-                                            onChange={(event) => {
-                                              const gender =
-                                                event.target
-                                                  .value as
-                                                  | "male"
-                                                  | "female";
-
-                                              setVoiceGender(
-                                                gender
-                                              );
-
-                                              if (
-                                                voiceLanguage ===
-                                                "hi-IN"
-                                              ) {
-                                                setVoiceName(
-                                                  gender ===
-                                                    "male"
-                                                    ? "hi-IN-MadhurNeural"
-                                                    : "hi-IN-SwaraNeural"
-                                                );
-                                              } else {
-                                                setVoiceName(
-                                                  gender ===
-                                                    "male"
-                                                    ? "en-IN-PrabhatNeural"
-                                                    : "en-IN-NeerjaNeural"
-                                                );
-                                              }
-                                            }}
-                                          >
-                                            <option value="male">
-                                              Male
-                                            </option>
-
-                                            <option value="female">
-                                              Female
-                                            </option>
-                                          </select>
-                                        </label>
-
-                                        <label>
-                                          <span>Voice</span>
-
+                                          <span>Narrator voice</span>
                                           <select
                                             value={voiceName}
-                                            onChange={(event) =>
-                                              setVoiceName(
-                                                event.target.value
-                                              )
-                                            }
+                                            onChange={(event) => {
+                                              const nextVoice =
+                                                event.target.value;
+
+                                              setVoiceName(nextVoice);
+
+                                              if (
+                                                nextVoice ===
+                                                "en-US-AndrewNeural"
+                                              ) {
+                                                setVoiceRate(-5);
+                                                setVoicePitch(-3);
+                                              } else {
+                                                setVoiceRate(0);
+                                                setVoicePitch(0);
+                                              }
+
+                                              setVoiceoverResult(null);
+                                              setVoiceoverError("");
+                                            }}
                                           >
-                                            {voiceLanguage ===
-                                              "hi-IN" && (
-                                              <>
-                                                <option value="hi-IN-MadhurNeural">
-                                                  Madhur — Male
-                                                </option>
-
-                                                <option value="hi-IN-SwaraNeural">
-                                                  Swara — Female
-                                                </option>
-                                              </>
-                                            )}
-
-                                            {voiceLanguage ===
-                                              "en-IN" && (
-                                              <>
-                                                <option value="en-IN-PrabhatNeural">
-                                                  Prabhat — Male
-                                                </option>
-
-                                                <option value="en-IN-NeerjaNeural">
-                                                  Neerja — Female
-                                                </option>
-
-                                                <option value="en-IN-NeerjaExpressiveNeural">
-                                                  Neerja Expressive
-                                                </option>
-                                              </>
-                                            )}
-
-                                            {voiceLanguage ===
-                                              "character" && (
-                                              <option value="en-US-AnaNeural">
-                                                Ana — Cute /
-                                                Character
+                                            <optgroup label="Professional US — Male">
+                                              <option value="en-US-AndrewNeural">
+                                                Andrew — Professional
                                               </option>
-                                            )}
+                                              <option value="en-US-ChristopherNeural">
+                                                Christopher — Documentary
+                                              </option>
+                                              <option value="en-US-BrianNeural">
+                                                Brian — Conversational
+                                              </option>
+                                              <option value="en-US-GuyNeural">
+                                                Guy — Energetic
+                                              </option>
+                                            </optgroup>
+
+                                            <optgroup label="Professional US — Female">
+                                              <option value="en-US-EmmaNeural">
+                                                Emma — Professional
+                                              </option>
+                                              <option value="en-US-AriaNeural">
+                                                Aria — Confident
+                                              </option>
+                                            </optgroup>
+
+                                            <optgroup label="British English">
+                                              <option value="en-GB-RyanNeural">
+                                                Ryan — British Male
+                                              </option>
+                                              <option value="en-GB-SoniaNeural">
+                                                Sonia — British Female
+                                              </option>
+                                            </optgroup>
+
+                                            <optgroup label="Indian English">
+                                              <option value="en-IN-PrabhatNeural">
+                                                Prabhat — Male
+                                              </option>
+                                              <option value="en-IN-NeerjaNeural">
+                                                Neerja — Female
+                                              </option>
+                                              <option value="en-IN-NeerjaExpressiveNeural">
+                                                Neerja Expressive — Female
+                                              </option>
+                                            </optgroup>
+
+                                            <optgroup label="Hindi">
+                                              <option value="hi-IN-MadhurNeural">
+                                                Madhur — Male
+                                              </option>
+                                              <option value="hi-IN-SwaraNeural">
+                                                Swara — Female
+                                              </option>
+                                            </optgroup>
+
+                                            <optgroup label="Young / Character">
+                                              <option value="en-US-AnaNeural">
+                                                Ana — Cute / Character
+                                              </option>
+                                            </optgroup>
                                           </select>
                                         </label>
                                       </div>
@@ -2989,6 +2941,93 @@ export default function Home() {
                                             }
                                           />
                                         </label>
+                                      </div>
+
+                                      <div
+                                        className="commentBox"
+                                        style={{
+                                          marginTop: "18px",
+                                        }}
+                                      >
+                                        <span className="cardEyebrow">
+                                          VIDEO LENGTH
+                                        </span>
+
+                                        <div
+                                          style={{
+                                            display: "flex",
+                                            justifyContent:
+                                              "space-between",
+                                            alignItems: "center",
+                                            marginTop: "10px",
+                                            gap: "16px",
+                                          }}
+                                        >
+                                          <strong>
+                                            Target:{" "}
+                                            {targetVideoMinutes} min
+                                          </strong>
+
+                                          <span
+                                            style={{
+                                              opacity: 0.7,
+                                            }}
+                                          >
+                                            2–40 minutes
+                                          </span>
+                                        </div>
+
+                                        <input
+                                          type="range"
+                                          min="2"
+                                          max="40"
+                                          step="1"
+                                          value={
+                                            targetVideoMinutes
+                                          }
+                                          onChange={(event) => {
+                                            setTargetVideoMinutes(
+                                              Number(
+                                                event.target.value
+                                              )
+                                            );
+
+                                            setVoiceoverResult(null);
+                                            setVoiceoverError("");
+                                          }}
+                                          style={{
+                                            width: "100%",
+                                            marginTop: "14px",
+                                          }}
+                                        />
+
+                                        <div
+                                          style={{
+                                            display: "flex",
+                                            justifyContent:
+                                              "space-between",
+                                            marginTop: "6px",
+                                            opacity: 0.65,
+                                            fontSize: "12px",
+                                          }}
+                                        >
+                                          <span>2 min</span>
+                                          <span>10 min</span>
+                                          <span>20 min</span>
+                                          <span>30 min</span>
+                                          <span>40 min</span>
+                                        </div>
+
+                                        <p
+                                          style={{
+                                            marginTop: "10px",
+                                            opacity: 0.7,
+                                          }}
+                                        >
+                                          Brahma will generate the
+                                          script and narration around
+                                          this target duration.
+                                        </p>
                                       </div>
 
                                       <div
@@ -3085,6 +3124,82 @@ export default function Home() {
                                             ? "Generating preview..."
                                             : "Preview voice ▶"}
                                         </button>
+
+                                        <button
+                                          className="secondaryButton"
+                                          disabled={
+                                            voiceoverGenerating ||
+                                            !approvedProjectId ||
+                                            !scenePlan
+                                          }
+                                          onClick={async () => {
+                                            if (
+                                              voiceoverGenerating ||
+                                              !approvedProjectId ||
+                                              !scenePlan
+                                            ) {
+                                              return;
+                                            }
+
+                                            setVoiceoverGenerating(true);
+                                            setVoiceoverError("");
+                                            setVoiceoverResult(null);
+
+                                            try {
+                                              const response =
+                                                await fetch(
+                                                  "/api/youtube/ai-studio/generate-voiceover",
+                                                  {
+                                                    method: "POST",
+                                                    headers: {
+                                                      "Content-Type":
+                                                        "application/json",
+                                                    },
+                                                    body: JSON.stringify({
+                                                      projectId:
+                                                        approvedProjectId,
+                                                      scenes:
+                                                        scenePlan.scenes.map(
+                                                          (scene) => ({
+                                                            sceneNumber:
+                                                              scene.sceneNumber,
+                                                            narration:
+                                                              scene.narration,
+                                                          })
+                                                        ),
+                                                      voice: voiceName,
+                                                      rate: voiceRate,
+                                                      pitch: voicePitch,
+                                                    }),
+                                                  }
+                                                );
+
+                                              const data =
+                                                await response.json();
+
+                                              if (!response.ok) {
+                                                throw new Error(
+                                                  data?.error ||
+                                                    "Voiceover generation failed."
+                                                );
+                                              }
+
+                                              setVoiceoverResult(data);
+                                            } catch (error) {
+                                              setVoiceoverError(
+                                                error instanceof Error
+                                                  ? error.message
+                                                  : "Voiceover generation failed."
+                                              );
+                                            } finally {
+                                              setVoiceoverGenerating(false);
+                                            }
+                                          }}
+                                        >
+                                          {voiceoverGenerating
+                                            ? "Generating voiceover..."
+                                            : "Generate Voiceover 🎙️"}
+                                        </button>
                                       </div>
 
                                       {voicePreviewError && (
@@ -3097,6 +3212,151 @@ export default function Home() {
                                           {
                                             voicePreviewError
                                           }
+                                        </div>
+                                      )}
+
+                                      {voiceoverError && (
+                                        <div
+                                          className="emptyState errorState"
+                                          style={{
+                                            marginTop: "14px",
+                                          }}
+                                        >
+                                          {voiceoverError}
+                                        </div>
+                                      )}
+
+                                      {voiceoverResult && (
+                                        <div
+                                          className="commentBox"
+                                          style={{
+                                            marginTop: "18px",
+                                          }}
+                                        >
+                                          <span className="cardEyebrow">
+                                            VOICEOVER READY
+                                          </span>
+
+                                          <h3
+                                            style={{
+                                              marginTop: "10px",
+                                            }}
+                                          >
+                                            Narration generated ✓
+                                          </h3>
+
+                                          <p>
+                                            {
+                                              voiceoverResult.sceneCount
+                                            }{" "}
+                                            scenes ·{" "}
+                                            {Math.floor(
+                                              voiceoverResult.totalDurationSeconds /
+                                                60
+                                            )}
+                                            :
+                                            {String(
+                                              Math.round(
+                                                voiceoverResult.totalDurationSeconds %
+                                                  60
+                                              )
+                                            ).padStart(2, "0")}{" "}
+                                            actual narration
+                                          </p>
+
+                                          <p
+                                            style={{
+                                              marginTop: "8px",
+                                              opacity: 0.7,
+                                            }}
+                                          >
+                                            Job:{" "}
+                                            {voiceoverResult.jobId}
+                                          </p>
+
+                                          {voiceoverResult.scenes.map(
+                                            (scene) => (
+                                              <p
+                                                key={
+                                                  scene.sceneNumber
+                                                }
+                                                style={{
+                                                  marginTop: "6px",
+                                                }}
+                                              >
+                                                Scene{" "}
+                                                {
+                                                  scene.sceneNumber
+                                                }
+                                                {" · "}
+                                                {
+                                                  scene.durationSeconds
+                                                }
+                                                s
+                                                {" · "}
+                                                {
+                                                  scene.fileName
+                                                }
+                                              </p>
+                                            )
+                                          )}
+
+                                          {voiceoverResult.totalDurationSeconds <
+                                            targetVideoMinutes *
+                                              60 *
+                                              0.9 && (
+                                            <div
+                                              className="emptyState errorState"
+                                              style={{
+                                                marginTop: "14px",
+                                              }}
+                                            >
+                                              Narration is shorter than
+                                              the selected{" "}
+                                              {targetVideoMinutes}-minute
+                                              target. Script expansion is
+                                              recommended before final
+                                              render.
+                                            </div>
+                                          )}
+
+                                          {voiceoverResult.totalDurationSeconds >=
+                                            targetVideoMinutes *
+                                              60 *
+                                              0.9 &&
+                                            voiceoverResult.totalDurationSeconds <
+                                              targetVideoMinutes *
+                                                60 *
+                                                1.1 && (
+                                              <div
+                                                className="emptyState"
+                                                style={{
+                                                  marginTop: "14px",
+                                                }}
+                                              >
+                                                Duration target reached ✓
+                                                {" "}
+                                                Selected target:{" "}
+                                                {targetVideoMinutes} min.
+                                              </div>
+                                            )}
+
+                                          {voiceoverResult.totalDurationSeconds >=
+                                            targetVideoMinutes *
+                                              60 *
+                                              1.1 && (
+                                            <div
+                                              className="emptyState"
+                                              style={{
+                                                marginTop: "14px",
+                                              }}
+                                            >
+                                              Narration is longer than
+                                              the selected{" "}
+                                              {targetVideoMinutes}-minute
+                                              target.
+                                            </div>
+                                          )}
                                         </div>
                                       )}
 
