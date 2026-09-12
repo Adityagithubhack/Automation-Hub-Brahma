@@ -202,6 +202,59 @@ export default function Home() {
     null
   );
 
+  const [aiScriptGenerating, setAiScriptGenerating] = useState(false);
+  const [aiScriptError, setAiScriptError] = useState("");
+  const [aiScript, setAiScript] = useState<{
+    title: string;
+    hook: string;
+    intro: string;
+    sections: {
+      heading: string;
+      narration: string;
+      visualNotes: string;
+    }[];
+    outro: string;
+    callToAction: string;
+  } | null>(null);
+
+  const [scenePlanLoading, setScenePlanLoading] = useState(false);
+  const [scenePlanError, setScenePlanError] = useState("");
+
+  const [voiceLanguage, setVoiceLanguage] = useState<
+    "hi-IN" | "en-IN" | "character"
+  >("en-IN");
+  const [voiceGender, setVoiceGender] = useState<
+    "male" | "female"
+  >("male");
+  const [voiceName, setVoiceName] = useState(
+    "en-IN-PrabhatNeural"
+  );
+  const [voiceRate, setVoiceRate] = useState(0);
+  const [voicePitch, setVoicePitch] = useState(0);
+  const [voicePreviewLoading, setVoicePreviewLoading] =
+    useState(false);
+  const [voicePreviewError, setVoicePreviewError] =
+    useState("");
+  const [scenePlan, setScenePlan] = useState<{
+    videoTitle: string;
+    estimatedDurationSeconds: number;
+    scenes: {
+      sceneNumber: number;
+      purpose: string;
+      narration: string;
+      durationSeconds: number;
+      visualType:
+        | "stock-video"
+        | "generated-image"
+        | "screen-recording"
+        | "text-card";
+      visualQuery: string;
+      visualPrompt: string;
+      caption: string;
+      transition: string;
+    }[];
+  } | null>(null);
+
 
   useEffect(() => {
     if (
@@ -2181,6 +2234,12 @@ export default function Home() {
                               setAiGenerationError("");
                               setAiApprovalError("");
                               setApprovedProjectId(null);
+                              setAiScript(null);
+                              setAiScriptError("");
+                              setAiScriptGenerating(false);
+                              setScenePlan(null);
+                              setScenePlanError("");
+                              setScenePlanLoading(false);
                             }}
                           >
                             Clear generation
@@ -2288,17 +2347,781 @@ export default function Home() {
                         )}
 
                         {approvedProjectId ? (
-                          <div
-                            className="commentBox"
-                            style={{ marginTop: "14px" }}
-                          >
-                            <strong>Concept approved.</strong>
-                            <p>
-                              This strategy has been saved as an
-                              approved YouTube AI project. Nothing
-                              has been published automatically.
-                            </p>
-                          </div>
+                          <>
+                            <div
+                              className="commentBox"
+                              style={{ marginTop: "14px" }}
+                            >
+                              <strong>Concept approved.</strong>
+                              <p>
+                                This strategy has been saved as an
+                                approved YouTube AI project. Nothing
+                                has been published automatically.
+                              </p>
+
+                              <div
+                                className="draftActions"
+                                style={{ marginTop: "14px" }}
+                              >
+                                <button
+                                  className="primaryButton"
+                                  disabled={aiScriptGenerating}
+                                  onClick={async () => {
+                                    if (
+                                      !approvedProjectId ||
+                                      aiScriptGenerating
+                                    ) {
+                                      return;
+                                    }
+
+                                    setAiScriptGenerating(true);
+                                    setAiScriptError("");
+
+                                    try {
+                                      const response = await fetch(
+                                        "/api/youtube/ai-studio/generate-script",
+                                        {
+                                          method: "POST",
+                                          headers: {
+                                            "Content-Type":
+                                              "application/json",
+                                          },
+                                          body: JSON.stringify({
+                                            projectId:
+                                              approvedProjectId,
+                                          }),
+                                        }
+                                      );
+
+                                      const data =
+                                        await response.json();
+
+                                      if (!response.ok) {
+                                        throw new Error(
+                                          data?.error ||
+                                            "Full script generation failed."
+                                        );
+                                      }
+
+                                      setAiScript(data.script);
+                                    } catch (error) {
+                                      setAiScriptError(
+                                        error instanceof Error
+                                          ? error.message
+                                          : "Full script generation failed."
+                                      );
+                                    } finally {
+                                      setAiScriptGenerating(false);
+                                    }
+                                  }}
+                                >
+                                  {aiScriptGenerating
+                                    ? "Generating full script..."
+                                    : aiScript
+                                      ? "Regenerate full script ✦"
+                                      : "Generate full script ✦"}
+                                </button>
+
+                                {aiScript && (
+                                  <button
+                                    className="secondaryButton"
+                                    onClick={() => {
+                                      setAiScript(null);
+                                      setAiScriptError("");
+                                      setScenePlan(null);
+                                      setScenePlanError("");
+                                    }}
+                                  >
+                                    Clear script
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {aiScriptError && (
+                              <div
+                                className="emptyState errorState"
+                                style={{ marginTop: "14px" }}
+                              >
+                                {aiScriptError}
+                              </div>
+                            )}
+
+                            {aiScript && (
+                              <div
+                                className="commentBox"
+                                style={{ marginTop: "18px" }}
+                              >
+                                <span className="cardEyebrow">
+                                  GENERATED SCRIPT
+                                </span>
+
+                                <h3 style={{ marginTop: "10px" }}>
+                                  {aiScript.title}
+                                </h3>
+
+                                <div style={{ marginTop: "18px" }}>
+                                  <strong>Opening hook</strong>
+                                  <p>{aiScript.hook}</p>
+                                </div>
+
+                                <div style={{ marginTop: "18px" }}>
+                                  <strong>Intro</strong>
+                                  <p>{aiScript.intro}</p>
+                                </div>
+
+                                <div style={{ marginTop: "22px" }}>
+                                  <strong>Main script</strong>
+
+                                  {aiScript.sections.map(
+                                    (section, index) => (
+                                      <div
+                                        key={`${section.heading}-${index}`}
+                                        className="commentBox"
+                                        style={{
+                                          marginTop: "14px",
+                                        }}
+                                      >
+                                        <h4>
+                                          {index + 1}.{" "}
+                                          {section.heading}
+                                        </h4>
+
+                                        <p
+                                          style={{
+                                            whiteSpace: "pre-wrap",
+                                          }}
+                                        >
+                                          {section.narration}
+                                        </p>
+
+                                        <p
+                                          style={{
+                                            marginTop: "10px",
+                                            opacity: 0.75,
+                                          }}
+                                        >
+                                          <strong>
+                                            Visual / B-roll:
+                                          </strong>{" "}
+                                          {section.visualNotes}
+                                        </p>
+                                      </div>
+                                    )
+                                  )}
+                                </div>
+
+                                <div style={{ marginTop: "22px" }}>
+                                  <strong>Outro</strong>
+                                  <p>{aiScript.outro}</p>
+                                </div>
+
+                                <div style={{ marginTop: "18px" }}>
+                                  <strong>Call to action</strong>
+                                  <p>
+                                    {aiScript.callToAction}
+                                  </p>
+                                </div>
+
+                                <p
+                                  style={{
+                                    marginTop: "18px",
+                                    opacity: 0.7,
+                                  }}
+                                >
+                                  Draft only. Nothing is published
+                                  automatically.
+                                </p>
+
+                                <div
+                                  className="draftActions"
+                                  style={{ marginTop: "18px" }}
+                                >
+                                  <button
+                                    className="primaryButton"
+                                    disabled={scenePlanLoading}
+                                    onClick={async () => {
+                                      if (
+                                        !approvedProjectId ||
+                                        !aiScript ||
+                                        scenePlanLoading
+                                      ) {
+                                        return;
+                                      }
+
+                                      setScenePlanLoading(true);
+                                      setScenePlanError("");
+
+                                      try {
+                                        const response = await fetch(
+                                          "/api/youtube/ai-studio/scene-plan",
+                                          {
+                                            method: "POST",
+                                            headers: {
+                                              "Content-Type":
+                                                "application/json",
+                                            },
+                                            body: JSON.stringify({
+                                              projectId:
+                                                approvedProjectId,
+                                              script: aiScript,
+                                            }),
+                                          }
+                                        );
+
+                                        const data =
+                                          await response.json();
+
+                                        if (!response.ok) {
+                                          throw new Error(
+                                            data?.error ||
+                                              "Video plan generation failed."
+                                          );
+                                        }
+
+                                        setScenePlan(
+                                          data.scenePlan
+                                        );
+                                      } catch (error) {
+                                        setScenePlanError(
+                                          error instanceof Error
+                                            ? error.message
+                                            : "Video plan generation failed."
+                                        );
+                                      } finally {
+                                        setScenePlanLoading(false);
+                                      }
+                                    }}
+                                  >
+                                    {scenePlanLoading
+                                      ? "Creating video plan..."
+                                      : scenePlan
+                                        ? "Regenerate video plan ✦"
+                                        : "Create video plan ✦"}
+                                  </button>
+
+                                  {scenePlan && (
+                                    <button
+                                      className="secondaryButton"
+                                      onClick={() => {
+                                        setScenePlan(null);
+                                        setScenePlanError("");
+                                      }}
+                                    >
+                                      Clear video plan
+                                    </button>
+                                  )}
+                                </div>
+
+                                {scenePlanError && (
+                                  <div
+                                    className="emptyState errorState"
+                                    style={{
+                                      marginTop: "14px",
+                                    }}
+                                  >
+                                    {scenePlanError}
+                                  </div>
+                                )}
+
+                                {scenePlan && (
+                                  <div
+                                    className="commentBox"
+                                    style={{
+                                      marginTop: "20px",
+                                    }}
+                                  >
+                                    <span className="cardEyebrow">
+                                      VIDEO PRODUCTION PLAN
+                                    </span>
+
+                                    <h3
+                                      style={{
+                                        marginTop: "10px",
+                                      }}
+                                    >
+                                      {scenePlan.videoTitle}
+                                    </h3>
+
+                                    <p>
+                                      {scenePlan.scenes.length} scenes
+                                      {" · "}
+                                      ~
+                                      {Math.ceil(
+                                        scenePlan.estimatedDurationSeconds /
+                                          60
+                                      )}{" "}
+                                      min estimated
+                                    </p>
+
+                                    {scenePlan.scenes.map(
+                                      (scene) => (
+                                        <div
+                                          key={scene.sceneNumber}
+                                          className="commentBox"
+                                          style={{
+                                            marginTop: "16px",
+                                          }}
+                                        >
+                                          <div
+                                            style={{
+                                              display: "flex",
+                                              justifyContent:
+                                                "space-between",
+                                              gap: "12px",
+                                              flexWrap: "wrap",
+                                            }}
+                                          >
+                                            <strong>
+                                              Scene{" "}
+                                              {scene.sceneNumber}
+                                            </strong>
+
+                                            <span>
+                                              {
+                                                scene.durationSeconds
+                                              }
+                                              s ·{" "}
+                                              {scene.visualType}
+                                            </span>
+                                          </div>
+
+                                          <p>
+                                            <strong>
+                                              Purpose:
+                                            </strong>{" "}
+                                            {scene.purpose}
+                                          </p>
+
+                                          <p
+                                            style={{
+                                              whiteSpace:
+                                                "pre-wrap",
+                                            }}
+                                          >
+                                            <strong>
+                                              Narration:
+                                            </strong>{" "}
+                                            {scene.narration}
+                                          </p>
+
+                                          <p>
+                                            <strong>
+                                              Stock search:
+                                            </strong>{" "}
+                                            {scene.visualQuery}
+                                          </p>
+
+                                          <p>
+                                            <strong>
+                                              AI visual prompt:
+                                            </strong>{" "}
+                                            {scene.visualPrompt}
+                                          </p>
+
+                                          <p>
+                                            <strong>
+                                              Caption:
+                                            </strong>{" "}
+                                            {scene.caption}
+                                          </p>
+
+                                          <p>
+                                            <strong>
+                                              Transition:
+                                            </strong>{" "}
+                                            {scene.transition}
+                                          </p>
+                                        </div>
+                                      )
+                                    )}
+
+                                    <div
+                                      className="commentBox"
+                                      style={{
+                                        marginTop: "22px",
+                                      }}
+                                    >
+                                      <span className="cardEyebrow">
+                                        VOICE STUDIO
+                                      </span>
+
+                                      <h3
+                                        style={{
+                                          marginTop: "10px",
+                                        }}
+                                      >
+                                        Narrator voice
+                                      </h3>
+
+                                      <p>
+                                        Choose the voice Brahma will
+                                        use for the generated video.
+                                      </p>
+
+                                      <div
+                                        style={{
+                                          display: "grid",
+                                          gridTemplateColumns:
+                                            "repeat(auto-fit, minmax(180px, 1fr))",
+                                          gap: "12px",
+                                          marginTop: "16px",
+                                        }}
+                                      >
+                                        <label>
+                                          <span>Language</span>
+
+                                          <select
+                                            value={voiceLanguage}
+                                            onChange={(event) => {
+                                              const value =
+                                                event.target
+                                                  .value as
+                                                  | "hi-IN"
+                                                  | "en-IN"
+                                                  | "character";
+
+                                              setVoiceLanguage(
+                                                value
+                                              );
+
+                                              if (
+                                                value === "hi-IN"
+                                              ) {
+                                                setVoiceGender(
+                                                  "male"
+                                                );
+                                                setVoiceName(
+                                                  "hi-IN-MadhurNeural"
+                                                );
+                                              } else if (
+                                                value === "en-IN"
+                                              ) {
+                                                setVoiceGender(
+                                                  "male"
+                                                );
+                                                setVoiceName(
+                                                  "en-IN-PrabhatNeural"
+                                                );
+                                              } else {
+                                                setVoiceGender(
+                                                  "female"
+                                                );
+                                                setVoiceName(
+                                                  "en-US-AnaNeural"
+                                                );
+                                              }
+                                            }}
+                                          >
+                                            <option value="en-IN">
+                                              Indian English
+                                            </option>
+
+                                            <option value="hi-IN">
+                                              Hindi
+                                            </option>
+
+                                            <option value="character">
+                                              Character / cute
+                                            </option>
+                                          </select>
+                                        </label>
+
+                                        <label>
+                                          <span>Voice type</span>
+
+                                          <select
+                                            value={voiceGender}
+                                            disabled={
+                                              voiceLanguage ===
+                                              "character"
+                                            }
+                                            onChange={(event) => {
+                                              const gender =
+                                                event.target
+                                                  .value as
+                                                  | "male"
+                                                  | "female";
+
+                                              setVoiceGender(
+                                                gender
+                                              );
+
+                                              if (
+                                                voiceLanguage ===
+                                                "hi-IN"
+                                              ) {
+                                                setVoiceName(
+                                                  gender ===
+                                                    "male"
+                                                    ? "hi-IN-MadhurNeural"
+                                                    : "hi-IN-SwaraNeural"
+                                                );
+                                              } else {
+                                                setVoiceName(
+                                                  gender ===
+                                                    "male"
+                                                    ? "en-IN-PrabhatNeural"
+                                                    : "en-IN-NeerjaNeural"
+                                                );
+                                              }
+                                            }}
+                                          >
+                                            <option value="male">
+                                              Male
+                                            </option>
+
+                                            <option value="female">
+                                              Female
+                                            </option>
+                                          </select>
+                                        </label>
+
+                                        <label>
+                                          <span>Voice</span>
+
+                                          <select
+                                            value={voiceName}
+                                            onChange={(event) =>
+                                              setVoiceName(
+                                                event.target.value
+                                              )
+                                            }
+                                          >
+                                            {voiceLanguage ===
+                                              "hi-IN" && (
+                                              <>
+                                                <option value="hi-IN-MadhurNeural">
+                                                  Madhur — Male
+                                                </option>
+
+                                                <option value="hi-IN-SwaraNeural">
+                                                  Swara — Female
+                                                </option>
+                                              </>
+                                            )}
+
+                                            {voiceLanguage ===
+                                              "en-IN" && (
+                                              <>
+                                                <option value="en-IN-PrabhatNeural">
+                                                  Prabhat — Male
+                                                </option>
+
+                                                <option value="en-IN-NeerjaNeural">
+                                                  Neerja — Female
+                                                </option>
+
+                                                <option value="en-IN-NeerjaExpressiveNeural">
+                                                  Neerja Expressive
+                                                </option>
+                                              </>
+                                            )}
+
+                                            {voiceLanguage ===
+                                              "character" && (
+                                              <option value="en-US-AnaNeural">
+                                                Ana — Cute /
+                                                Character
+                                              </option>
+                                            )}
+                                          </select>
+                                        </label>
+                                      </div>
+
+                                      <div
+                                        style={{
+                                          display: "grid",
+                                          gridTemplateColumns:
+                                            "repeat(auto-fit, minmax(220px, 1fr))",
+                                          gap: "16px",
+                                          marginTop: "18px",
+                                        }}
+                                      >
+                                        <label>
+                                          <span>
+                                            Speed:{" "}
+                                            {voiceRate > 0
+                                              ? "+"
+                                              : ""}
+                                            {voiceRate}%
+                                          </span>
+
+                                          <input
+                                            type="range"
+                                            min="-30"
+                                            max="30"
+                                            step="5"
+                                            value={voiceRate}
+                                            onChange={(event) =>
+                                              setVoiceRate(
+                                                Number(
+                                                  event.target
+                                                    .value
+                                                )
+                                              )
+                                            }
+                                          />
+                                        </label>
+
+                                        <label>
+                                          <span>
+                                            Pitch:{" "}
+                                            {voicePitch > 0
+                                              ? "+"
+                                              : ""}
+                                            {voicePitch}Hz
+                                          </span>
+
+                                          <input
+                                            type="range"
+                                            min="-30"
+                                            max="30"
+                                            step="5"
+                                            value={voicePitch}
+                                            onChange={(event) =>
+                                              setVoicePitch(
+                                                Number(
+                                                  event.target
+                                                    .value
+                                                )
+                                              )
+                                            }
+                                          />
+                                        </label>
+                                      </div>
+
+                                      <div
+                                        className="draftActions"
+                                        style={{
+                                          marginTop: "18px",
+                                        }}
+                                      >
+                                        <button
+                                          className="primaryButton"
+                                          disabled={
+                                            voicePreviewLoading
+                                          }
+                                          onClick={async () => {
+                                            if (
+                                              voicePreviewLoading
+                                            ) {
+                                              return;
+                                            }
+
+                                            setVoicePreviewLoading(
+                                              true
+                                            );
+                                            setVoicePreviewError(
+                                              ""
+                                            );
+
+                                            try {
+                                              const response =
+                                                await fetch(
+                                                  "/api/youtube/ai-studio/voice-preview",
+                                                  {
+                                                    method:
+                                                      "POST",
+                                                    headers: {
+                                                      "Content-Type":
+                                                        "application/json",
+                                                    },
+                                                    body: JSON.stringify(
+                                                      {
+                                                        voice:
+                                                          voiceName,
+                                                        rate: voiceRate,
+                                                        pitch:
+                                                          voicePitch,
+                                                      }
+                                                    ),
+                                                  }
+                                                );
+
+                                              if (!response.ok) {
+                                                const data =
+                                                  await response.json();
+
+                                                throw new Error(
+                                                  data?.error ||
+                                                    "Voice preview failed."
+                                                );
+                                              }
+
+                                              const blob =
+                                                await response.blob();
+
+                                              const url =
+                                                URL.createObjectURL(
+                                                  blob
+                                                );
+
+                                              const audio =
+                                                new Audio(url);
+
+                                              audio.onended =
+                                                () =>
+                                                  URL.revokeObjectURL(
+                                                    url
+                                                  );
+
+                                              await audio.play();
+                                            } catch (error) {
+                                              setVoicePreviewError(
+                                                error instanceof
+                                                  Error
+                                                  ? error.message
+                                                  : "Voice preview failed."
+                                              );
+                                            } finally {
+                                              setVoicePreviewLoading(
+                                                false
+                                              );
+                                            }
+                                          }}
+                                        >
+                                          {voicePreviewLoading
+                                            ? "Generating preview..."
+                                            : "Preview voice ▶"}
+                                        </button>
+                                      </div>
+
+                                      {voicePreviewError && (
+                                        <div
+                                          className="emptyState errorState"
+                                          style={{
+                                            marginTop: "14px",
+                                          }}
+                                        >
+                                          {
+                                            voicePreviewError
+                                          }
+                                        </div>
+                                      )}
+
+                                      <p
+                                        style={{
+                                          marginTop: "14px",
+                                          opacity: 0.7,
+                                        }}
+                                      >
+                                        Selected: {voiceName} ·{" "}
+                                        {voiceRate >= 0
+                                          ? "+"
+                                          : ""}
+                                        {voiceRate}% speed ·{" "}
+                                        {voicePitch >= 0
+                                          ? "+"
+                                          : ""}
+                                        {voicePitch}Hz pitch
+                                      </p>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </>
                         ) : (
                           <p
                             style={{
