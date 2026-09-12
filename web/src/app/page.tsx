@@ -26,6 +26,12 @@ type TrendVideo = {
   momentum: "Very high" | "High" | "Medium" | "Low";
   freshness: "Fresh" | "Recent" | "Aging";
   opportunity: "Exceptional" | "Strong" | "Moderate" | "Low";
+  clusterId?: string;
+  clusterSize?: number;
+  clusterShare?: number;
+  clusterKeywords?: string[];
+  saturationScore?: number;
+  saturation?: "Low" | "Medium" | "High";
 };
 
 type Post = {
@@ -1592,8 +1598,19 @@ export default function Home() {
                             <strong>
                               Saturation:
                             </strong>{" "}
-                            Pending clustering
+                            {video.saturation
+                              ? `${video.saturation} · ${video.clusterSize ?? 1} competing video${(video.clusterSize ?? 1) === 1 ? "" : "s"} · ${(video.clusterShare ?? 0).toFixed(1)}% of results`
+                              : "Not calculated"}
                             <br />
+                            {(video.clusterKeywords?.length ?? 0) > 0 && (
+                              <>
+                                <strong>
+                                  Topic cluster:
+                                </strong>{" "}
+                                {video.clusterKeywords?.join(", ")}
+                                <br />
+                              </>
+                            )}
                             <br />
 
                             <strong>

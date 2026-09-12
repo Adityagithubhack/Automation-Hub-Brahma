@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import {
   calculateTrendRanking,
+  calculateTopicClustering,
   type RawYouTubeVideo,
 } from "@/lib/youtube/trend-ranking";
 
@@ -683,11 +684,31 @@ export async function GET(
         rawVideos
       );
 
+    const clusteredVideos =
+      calculateTopicClustering(
+        rankedVideos
+      );
+
     const topFiveCount =
-      rankedVideos.filter(
+      clusteredVideos.filter(
         (video) =>
           video.topFivePercent
       ).length;
+
+    const saturationSummary = {
+      low: clusteredVideos.filter(
+        (video) =>
+          video.saturation === "Low"
+      ).length,
+      medium: clusteredVideos.filter(
+        (video) =>
+          video.saturation === "Medium"
+      ).length,
+      high: clusteredVideos.filter(
+        (video) =>
+          video.saturation === "High"
+      ).length,
+    };
 
     return NextResponse.json({
       mode:
@@ -729,7 +750,7 @@ export async function GET(
       },
 
       videos:
-        rankedVideos,
+        clusteredVideos,
     });
   } catch (error) {
     console.error(
