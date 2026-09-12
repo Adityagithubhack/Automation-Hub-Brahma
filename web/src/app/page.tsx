@@ -196,6 +196,12 @@ export default function Home() {
     }[];
   } | null>(null);
 
+  const [aiApprovalLoading, setAiApprovalLoading] = useState(false);
+  const [aiApprovalError, setAiApprovalError] = useState("");
+  const [approvedProjectId, setApprovedProjectId] = useState<string | null>(
+    null
+  );
+
 
   useEffect(() => {
     if (
@@ -2173,6 +2179,8 @@ export default function Home() {
                               setAiStrategy(null);
                               setAiStrategyVideoId(null);
                               setAiGenerationError("");
+                              setAiApprovalError("");
+                              setApprovedProjectId(null);
                             }}
                           >
                             Clear generation
@@ -2180,22 +2188,128 @@ export default function Home() {
 
                           <button
                             className="primaryButton"
-                            disabled
+                            disabled={
+                              aiApprovalLoading ||
+                              Boolean(approvedProjectId)
+                            }
+                            onClick={async () => {
+                              if (
+                                !selectedTrendVideo ||
+                                !aiStrategy ||
+                                approvedProjectId
+                              ) {
+                                return;
+                              }
+
+                              setAiApprovalLoading(true);
+                              setAiApprovalError("");
+
+                              try {
+                                const {
+                                  data: { user },
+                                  error: userError,
+                                } = await supabase.auth.getUser();
+
+                                if (userError || !user) {
+                                  throw new Error(
+                                    "You must be signed in to approve a concept."
+                                  );
+                                }
+
+                                const { data, error } = await supabase
+                                  .from("youtube_ai_projects")
+                                  .insert({
+                                    user_id: user.id,
+                                    source_video_id:
+                                      selectedTrendVideo.id,
+                                    source_video_title:
+                                      selectedTrendVideo.title,
+                                    source_channel_title:
+                                      selectedTrendVideo.channelTitle,
+                                    trend_score:
+                                      selectedTrendVideo.trendScore,
+                                    momentum:
+                                      selectedTrendVideo.momentum,
+                                    freshness:
+                                      selectedTrendVideo.freshness,
+                                    opportunity:
+                                      selectedTrendVideo.opportunity,
+                                    saturation:
+                                      selectedTrendVideo.saturation ??
+                                      null,
+                                    cluster_keywords:
+                                      selectedTrendVideo.clusterKeywords ??
+                                      [],
+                                    recommended_angle:
+                                      aiStrategy.recommendedAngle,
+                                    why_this_angle:
+                                      aiStrategy.whyThisAngle,
+                                    titles: aiStrategy.titles,
+                                    hooks: aiStrategy.hooks,
+                                    video_angles:
+                                      aiStrategy.videoAngles,
+                                    outline: aiStrategy.outline,
+                                    status: "approved",
+                                  })
+                                  .select("id")
+                                  .single();
+
+                                if (error) {
+                                  throw error;
+                                }
+
+                                setApprovedProjectId(data.id);
+                              } catch (error) {
+                                setAiApprovalError(
+                                  error instanceof Error
+                                    ? error.message
+                                    : "Concept approval failed."
+                                );
+                              } finally {
+                                setAiApprovalLoading(false);
+                              }
+                            }}
                           >
-                            Approve concept
+                            {approvedProjectId
+                              ? "Approved ✓"
+                              : aiApprovalLoading
+                                ? "Approving..."
+                                : "Approve concept"}
                           </button>
                         </div>
 
-                        <p
-                          style={{
-                            marginTop: "12px",
-                            opacity: 0.7,
-                          }}
-                        >
-                          Approval workflow will be connected
-                          next. Nothing is published
-                          automatically.
-                        </p>
+                        {aiApprovalError && (
+                          <div
+                            className="emptyState errorState"
+                            style={{ marginTop: "14px" }}
+                          >
+                            {aiApprovalError}
+                          </div>
+                        )}
+
+                        {approvedProjectId ? (
+                          <div
+                            className="commentBox"
+                            style={{ marginTop: "14px" }}
+                          >
+                            <strong>Concept approved.</strong>
+                            <p>
+                              This strategy has been saved as an
+                              approved YouTube AI project. Nothing
+                              has been published automatically.
+                            </p>
+                          </div>
+                        ) : (
+                          <p
+                            style={{
+                              marginTop: "12px",
+                              opacity: 0.7,
+                            }}
+                          >
+                            Approval is manual. Nothing is published
+                            automatically.
+                          </p>
+                        )}
                       </div>
                     )}
                 </div>
