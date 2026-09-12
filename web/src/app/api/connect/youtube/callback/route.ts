@@ -1,0 +1,129 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+
+export async function GET(request: Request) {
+  const { searchParams, origin } = new URL(request.url);
+
+  const code = searchParams.get("code");
+  const oauthError = searchParams.get("error");
+
+  if (oauthError) {
+    return NextResponse.redirect(
+      `${origin}/?youtube_error=${encodeURIComponent(oauthError)}`
+    );
+  }
+
+  if (!code) {
+    return NextResponse.redirect(`${origin}/?youtube_error=missing_code`);
+  }
+
+  const clientId = process.env.GOOGLE_YOUTUBE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_YOUTUBE_CLIENT_SECRET;
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+
+  if (!clientId || !clientSecret || !appUrl) {
+    return NextResponse.redirect(
+      `${origin}/?youtube_error=missing_server_config`
+    );
+  }
+
+  const redirectUri = `${appUrl}/api/connect/youtube/callback`;
+
+  try {
+    const tokenResponse = await fetch(
+      "https://oauth2.googleapis.com/token",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          code,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: "authorization_code",
+        }),
+      }
+    );
+
+    const tokenData = await tokenResponse.json();
+
+    if (!tokenResponse.ok || !tokenData.access_token) {
+      console.error("YouTube token exchange failed:", tokenData);
+
+      return NextResponse.redirect(
+        `${origin}/?youtube_error=token_exchange_failed`
+      );
+    }
+
+    const channelResponse = await fetch(
+      "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
+      {
+        headers: {
+          Authorization: `Bearer ${tokenData.access_token}`,
+        },
+      }
+    );
+
+    const channelData = await channelResponse.json();
+
+    if (!channelResponse.ok) {
+      console.error("YouTube channel fetch failed:", channelData);
+
+      return NextResponse.redirect(
+        `${origin}/?youtube_error=channel_fetch_failed`
+      );
+    }
+
+    const channel = channelData.items?.[0];
+
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.redirect(`${origin}/login`);
+    }
+
+    const expiresAt = tokenData.expires_in
+      ? new Date(Date.now() + tokenData.expires_in * 1000).toISOString()
+      : null;
+
+    const { error: saveError } = await supabase
+      .from("connected_accounts")
+      .upsert(
+        {
+          user_id: user.id,
+          platform: "youtube",
+          platform_user_id: channel?.id ?? null,
+          platform_username: channel?.snippet?.title ?? "YouTube",
+          access_token: tokenData.access_token,
+          refresh_token: tokenData.refresh_token ?? null,
+          token_expires_at: expiresAt,
+          updated_at: new Date().toISOString(),
+        },
+        {
+          onConflict: "user_id,platform",
+        }
+      );
+
+    if (saveError) {
+      console.error("Saving YouTube account failed:", saveError);
+
+      return NextResponse.redirect(
+        `${origin}/?youtube_error=save_failed`
+      );
+    }
+
+    return NextResponse.redirect(`${origin}/?youtube_connected=1`);
+  } catch (error) {
+    console.error("YouTube callback error:", error);
+
+    return NextResponse.redirect(
+      `${origin}/?youtube_error=unexpected`
+    );
+  }
+}

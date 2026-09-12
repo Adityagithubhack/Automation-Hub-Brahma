@@ -1,0 +1,220 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+
+export default function OnboardingPage() {
+  const supabase = createClient();
+  const router = useRouter();
+
+  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
+  const [age, setAge] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    async function loadProfile() {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        router.replace("/login");
+        return;
+      }
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("username, full_name, age")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (profile?.full_name) {
+        setFullName(profile.full_name);
+      }
+
+      if (profile?.username) {
+        setUsername(profile.username);
+      }
+
+      if (profile?.age) {
+        setAge(String(profile.age));
+      }
+
+      setLoading(false);
+    }
+
+    loadProfile();
+  }, [router, supabase]);
+
+  async function handleSubmit(event: React.SubmitEvent) {
+    event.preventDefault();
+
+    setError("");
+
+    const cleanName = fullName.trim();
+    const cleanUsername = username.trim().toLowerCase();
+    const numericAge = Number(age);
+
+    if (cleanName.length < 2) {
+      setError("Please enter your full name.");
+      return;
+    }
+
+    if (!/^[a-z0-9_]+$/.test(cleanUsername)) {
+      setError(
+        "Username can only contain lowercase letters, numbers and underscores."
+      );
+      return;
+    }
+
+    if (cleanUsername.length < 3 || cleanUsername.length > 30) {
+      setError("Username must be between 3 and 30 characters.");
+      return;
+    }
+
+    if (!Number.isInteger(numericAge) || numericAge < 13 || numericAge > 120) {
+      setError("Please enter a valid age.");
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        router.replace("/login");
+        return;
+      }
+
+      const { error: saveError } = await supabase.from("profiles").upsert({
+        id: user.id,
+        full_name: cleanName,
+        username: cleanUsername,
+        age: numericAge,
+        updated_at: new Date().toISOString(),
+      });
+
+      if (saveError) {
+        if (saveError.code === "23505") {
+          setError("That username is already taken. Please choose another.");
+        } else {
+          setError(saveError.message);
+        }
+
+        return;
+      }
+
+      router.replace("/");
+      router.refresh();
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <main className="loginPage">
+        <section className="loginCard">
+          <div className="loginHeader">
+            <h1>Loading your profile...</h1>
+            <p>Please wait a moment.</p>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="loginPage">
+      <section className="loginCard onboardingCard">
+        <div className="loginBrand">
+          <div className="brandMark">A</div>
+
+          <div>
+            <strong>Automation Hub</strong>
+            <span>Multi-platform workspace</span>
+          </div>
+        </div>
+
+        <div className="loginHeader">
+          <h1>Let&apos;s set up your profile</h1>
+          <p>
+            Tell us a little about yourself. You can change these details
+            later.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="loginForm">
+          <label htmlFor="fullName">Full name</label>
+
+          <input
+            id="fullName"
+            type="text"
+            placeholder="Aditya Singh"
+            value={fullName}
+            onChange={(event) => setFullName(event.target.value)}
+            autoComplete="name"
+            required
+          />
+
+          <label htmlFor="username">Username</label>
+
+          <input
+            id="username"
+            type="text"
+            placeholder="aditya_singh"
+            value={username}
+            onChange={(event) =>
+              setUsername(event.target.value.toLowerCase())
+            }
+            autoComplete="username"
+            minLength={3}
+            maxLength={30}
+            required
+          />
+
+          <p className="fieldHint">
+            Your username must be unique and can contain letters, numbers and
+            underscores.
+          </p>
+
+          <label htmlFor="age">Age</label>
+
+          <input
+            id="age"
+            type="number"
+            placeholder="21"
+            value={age}
+            onChange={(event) => setAge(event.target.value)}
+            min={13}
+            max={120}
+            required
+          />
+
+          {error && <p className="loginError">{error}</p>}
+
+          <button
+            className="primaryLoginButton"
+            type="submit"
+            disabled={saving}
+          >
+            {saving ? "Saving..." : "Continue →"}
+          </button>
+        </form>
+
+        <p className="loginFooter">
+          Your profile is used to personalize your Automation Hub experience.
+        </p>
+      </section>
+    </main>
+  );
+}

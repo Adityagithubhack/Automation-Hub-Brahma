@@ -1,0 +1,2026 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+
+type TrendVideo = {
+  id: string;
+  title: string;
+  description: string;
+  channelId: string;
+  channelTitle: string;
+  categoryId: string;
+  publishedAt: string;
+  thumbnail: string | null;
+  views: number;
+  likes: number;
+  comments: number;
+  rank: number;
+  trendScore: number;
+  topFivePercent: boolean;
+  ageHours: number;
+  viewsPerHour: number;
+  engagementRate: number;
+  commentRate: number;
+  momentum: "Very high" | "High" | "Medium" | "Low";
+  freshness: "Fresh" | "Recent" | "Aging";
+  opportunity: "Exceptional" | "Strong" | "Moderate" | "Low";
+};
+
+type Post = {
+  author: string;
+  role: string;
+  engagement: string;
+  topic: string;
+  summary: string;
+  url: string;
+  relevance_score?: number;
+  likes?: number;
+  comments?: number;
+};
+
+const drafts = [
+  {
+    author: "Ritik Jain",
+    reaction: "LIKE",
+    pattern: "T2",
+    comment:
+      "The interesting part is how quickly AI engineering is moving from experimentation into real production workflows. The hard part now seems less about generating output and more about building reliable systems around it.",
+  },
+  {
+    author: "Brian Houck",
+    reaction: "INSIGHT",
+    pattern: "T4",
+    comment:
+      "I think this is where the conversation gets interesting. AI can improve developer speed, but the engineering judgment behind what gets built still matters a lot.",
+  },
+];
+
+const platformConfig = {
+  linkedin: { label: "LinkedIn", icon: "in" },
+  youtube: { label: "YouTube", icon: "▶" },
+  telegram: { label: "Telegram", icon: "✈" },
+  x: { label: "X", icon: "𝕏" },
+} as const;
+
+const allPlatforms = ["linkedin", "youtube", "telegram", "x"] as const;
+
+const networkingOpportunities = [
+  {
+    title: "Software Engineering Professionals",
+    degree: "2nd-degree opportunity",
+    reason:
+      "Relevant to your software engineering and backend development goals.",
+    note: "Hi! I’m exploring software engineering and backend development. Would be great to connect and learn from your experience.",
+  },
+  {
+    title: "AI & ML Engineers",
+    degree: "2nd-degree opportunity",
+    reason:
+      "Strong match for your interest in AI-assisted engineering and practical AI systems.",
+    note: "Hi! I’m currently learning AI-assisted software engineering and would love to connect and follow your work.",
+  },
+  {
+    title: "Cloud & DevOps Engineers",
+    degree: "2nd-degree opportunity",
+    reason:
+      "Useful network category for your cloud and DevOps career direction.",
+    note: "Hi! I’m building my skills in cloud and DevOps and would love to connect and learn from your experience.",
+  },
+  {
+    title: "Cybersecurity Professionals",
+    degree: "2nd-degree opportunity",
+    reason:
+      "Matches your interest in combining software engineering with security knowledge.",
+    note: "Hi! I’m exploring software engineering with a growing interest in cybersecurity. Would be great to connect.",
+  },
+  {
+    title: "Full-Stack Developers",
+    degree: "2nd-degree opportunity",
+    reason:
+      "Relevant to your full-stack development learning path.",
+    note: "Hi! I’m currently learning full-stack development and would love to connect and learn from your experience.",
+  },
+];
+
+const youtubeRegions = [
+  { code: "IN", name: "India" },
+  { code: "US", name: "United States" },
+  { code: "GB", name: "United Kingdom" },
+  { code: "CA", name: "Canada" },
+  { code: "AU", name: "Australia" },
+  { code: "DE", name: "Germany" },
+  { code: "FR", name: "France" },
+  { code: "JP", name: "Japan" },
+  { code: "KR", name: "South Korea" },
+  { code: "BR", name: "Brazil" },
+  { code: "MX", name: "Mexico" },
+  { code: "ID", name: "Indonesia" },
+  { code: "PH", name: "Philippines" },
+  { code: "VN", name: "Vietnam" },
+  { code: "TH", name: "Thailand" },
+  { code: "SG", name: "Singapore" },
+  { code: "AE", name: "United Arab Emirates" },
+  { code: "SA", name: "Saudi Arabia" },
+] as const;
+
+export default function Home() {
+  const router = useRouter();
+  const supabase = createClient();
+
+  const [activeTab, setActiveTab] = useState("overview");
+  const [copied, setCopied] = useState("");
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [editingDraft, setEditingDraft] = useState<string | null>(null);
+  const [skippedDrafts, setSkippedDrafts] = useState<string[]>([]);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [showAccountMenu, setShowAccountMenu] = useState(false);
+  const [showAddAccountMenu, setShowAddAccountMenu] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [profileName, setProfileName] = useState("Aditya");
+  const [greeting, setGreeting] = useState("Good evening");
+  const [connectedAccounts, setConnectedAccounts] = useState<any[]>([]);
+  const [activePlatform, setActivePlatform] = useState("linkedin");
+  const [trendScope, setTrendScope] = useState<"global" | "region">("global");
+  const [trendDiscoveryMode, setTrendDiscoveryMode] = useState<
+    "popular" | "niche"
+  >("popular");
+  const [trendRegion, setTrendRegion] = useState("IN");
+  const [trendCategory, setTrendCategory] = useState("0");
+  const [trendQuery, setTrendQuery] = useState("artificial intelligence");
+  const [trendDays, setTrendDays] = useState("7");
+  const [youtubeCategories, setYoutubeCategories] = useState<
+    {
+      id: string;
+      title: string;
+      trendAvailable: boolean;
+    }[]
+  >([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+
+  const [trendVideos, setTrendVideos] = useState<TrendVideo[]>([]);
+  const [trendLoading, setTrendLoading] = useState(false);
+  const [trendError, setTrendError] = useState("");
+
+
+  useEffect(() => {
+    if (
+      activePlatform !== "youtube" ||
+      activeTab !== "trends" ||
+      trendScope !== "region" ||
+      trendDiscoveryMode !== "popular"
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadYoutubeCategories() {
+      setCategoriesLoading(true);
+
+      try {
+        const response = await fetch(
+          `/api/youtube/categories?region=${encodeURIComponent(
+            trendRegion
+          )}`,
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data?.error || "Failed to load YouTube categories"
+          );
+        }
+
+        setYoutubeCategories(data.categories ?? []);
+
+        const selectedCategoryStillAvailable =
+          trendCategory === "0" ||
+          (data.categories ?? []).some(
+            (category: any) =>
+              category.id === trendCategory &&
+              (trendDiscoveryMode === "niche" ||
+                category.trendAvailable)
+          );
+
+        if (!selectedCategoryStillAvailable) {
+          setTrendCategory("0");
+        }
+      } catch (error) {
+        if (
+          error instanceof DOMException &&
+          error.name === "AbortError"
+        ) {
+          return;
+        }
+
+        console.error(
+          "Failed to load YouTube categories:",
+          error
+        );
+
+        setYoutubeCategories([]);
+      } finally {
+        if (!controller.signal.aborted) {
+          setCategoriesLoading(false);
+        }
+      }
+    }
+
+    loadYoutubeCategories();
+
+    return () => controller.abort();
+  }, [
+    activePlatform,
+    activeTab,
+    trendScope,
+    trendRegion,
+    trendCategory,
+    trendDiscoveryMode,
+  ]);
+
+  useEffect(() => {
+    if (
+      activePlatform !== "youtube" ||
+      activeTab !== "trends" ||
+      trendScope !== "region"
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadRegionalTrends() {
+      setTrendLoading(true);
+      setTrendError("");
+
+      try {
+        const response = await fetch(
+          `/api/youtube/trends?scope=region&region=${encodeURIComponent(
+            trendRegion
+          )}&category=${encodeURIComponent(trendCategory)}`,
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data?.error || "Failed to load YouTube trends"
+          );
+        }
+
+        setTrendVideos(data.videos ?? []);
+      } catch (error) {
+        if (
+          error instanceof DOMException &&
+          error.name === "AbortError"
+        ) {
+          return;
+        }
+
+        setTrendVideos([]);
+
+        setTrendError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load YouTube trends"
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setTrendLoading(false);
+        }
+      }
+    }
+
+    loadRegionalTrends();
+
+    return () => controller.abort();
+  }, [
+    activePlatform,
+    activeTab,
+    trendScope,
+    trendRegion,
+    trendCategory,
+  ]);
+
+  useEffect(() => {
+    async function loadDashboard() {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
+
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("full_name, username, age, avatar_url")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (profile?.full_name) {
+          setProfileName(profile.full_name);
+        }
+
+        const { data: accounts } = await supabase
+          .from("connected_accounts")
+          .select("platform, platform_username, connected_at")
+          .eq("user_id", user.id);
+
+        setConnectedAccounts(accounts ?? []);
+
+        const hour = new Date().getHours();
+
+        if (hour >= 5 && hour < 12) {
+          setGreeting("Good morning");
+        } else if (hour >= 12 && hour < 17) {
+          setGreeting("Good afternoon");
+        } else if (hour >= 17 && hour < 21) {
+          setGreeting("Good evening");
+        } else {
+          setGreeting("Good night");
+        }
+
+        const response = await fetch("/api/queue");
+
+        if (!response.ok) {
+          throw new Error("Failed to load queue");
+        }
+
+        const data = await response.json();
+
+        const mappedPosts: Post[] = (data.posts ?? []).map(
+          (post: any) => ({
+            author:
+              post.author?.name ??
+              post.author ??
+              "Unknown",
+            role:
+              post.author?.headline ??
+              post.author?.role ??
+              "LinkedIn Creator",
+            engagement: `${post.likes ?? 0} reactions · ${
+              post.comments ?? 0
+            } comments`,
+            topic: post.topic ?? "General",
+            summary:
+              post.text?.slice(0, 180) ??
+              post.summary ??
+              "Relevant discussion from your LinkedIn discovery queue.",
+            url:
+              post.url ??
+              post.linkedin_url ??
+              "#",
+            relevance_score:
+              post.relevance_score ?? 0,
+            likes: post.likes ?? 0,
+            comments: post.comments ?? 0,
+          })
+        );
+
+        setPosts(mappedPosts);
+      } catch (err) {
+        console.error(err);
+        setError("Unable to load today's queue");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadDashboard();
+  }, [router, supabase]);
+
+  function copyText(text: string, label: string) {
+    navigator.clipboard.writeText(text);
+    setCopied(label);
+
+    setTimeout(() => {
+      setCopied("");
+    }, 1500);
+  }
+
+  async function handleLogout() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      console.error("Logout error:", error);
+      return;
+    }
+
+    setShowLogoutConfirm(false);
+
+    router.replace("/login");
+    router.refresh();
+  }
+
+  function openLinkedIn(url: string) {
+    if (!url || url === "#") {
+      return;
+    }
+
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  return (
+    <div className="appShell">
+      <aside className="sidebar">
+        <div className="sidebarBrand">
+          <div className="brandMark">A</div>
+
+          <div>
+            <strong>Automation Hub</strong>
+            <span>Multi-platform</span>
+          </div>
+        </div>
+
+        <div className="sidebarSection">
+          <span className="sidebarLabel">Workspace</span>
+
+          {activePlatform === "youtube" ? (
+            <>
+              <button
+                className={`navItem ${activeTab === "overview" ? "active" : ""}`}
+                onClick={() => setActiveTab("overview")}
+              >
+                <span>⌂</span>
+                Overview
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "videos" ? "active" : ""}`}
+                onClick={() => setActiveTab("videos")}
+              >
+                <span>▶</span>
+                Videos
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "trends" ? "active" : ""}`}
+                onClick={() => setActiveTab("trends")}
+              >
+                <span>↗</span>
+                Trends
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "ai-studio" ? "active" : ""}`}
+                onClick={() => setActiveTab("ai-studio")}
+              >
+                <span>✦</span>
+                AI Studio
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "growth" ? "active" : ""}`}
+                onClick={() => setActiveTab("growth")}
+              >
+                <span>↑</span>
+                Growth
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "comments" ? "active" : ""}`}
+                onClick={() => setActiveTab("comments")}
+              >
+                <span>◌</span>
+                Comments
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "analytics" ? "active" : ""}`}
+                onClick={() => setActiveTab("analytics")}
+              >
+                <span>▥</span>
+                Analytics
+              </button>
+            </>
+          ) : activePlatform === "linkedin" ? (
+            <>
+              <button
+                className={`navItem ${activeTab === "overview" ? "active" : ""}`}
+                onClick={() => setActiveTab("overview")}
+              >
+                <span>⌂</span>
+                Overview
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "posts" ? "active" : ""}`}
+                onClick={() => setActiveTab("posts")}
+              >
+                <span>◫</span>
+                Posts
+                <small>5</small>
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "comments" ? "active" : ""}`}
+                onClick={() => setActiveTab("comments")}
+              >
+                <span>◌</span>
+                Comments
+                <small>2</small>
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "networking" ? "active" : ""}`}
+                onClick={() => setActiveTab("networking")}
+              >
+                <span>◎</span>
+                Networking
+              </button>
+
+              <button
+                className={`navItem ${activeTab === "messages" ? "active" : ""}`}
+                onClick={() => setActiveTab("messages")}
+              >
+                <span>✉</span>
+                Messages
+              </button>
+            </>
+          ) : (
+            <button
+              className={`navItem ${activeTab === "overview" ? "active" : ""}`}
+              onClick={() => setActiveTab("overview")}
+            >
+              <span>⌂</span>
+              Overview
+            </button>
+          )}
+        </div>
+
+        <div className="sidebarSection">
+          <span className="sidebarLabel">System</span>
+
+          <button
+            className={`navItem ${activeTab === "settings" ? "active" : ""}`}
+            onClick={() => setActiveTab("settings")}
+          >
+            <span>⚙</span>
+            Settings
+          </button>
+        </div>
+
+        <div className="approvalStatus">
+          <div>
+            <strong>Human approval</strong>
+            <span>Always required</span>
+          </div>
+
+          <div className="statusDot" />
+        </div>
+
+        <div className="accountSwitcher">
+          <button
+            className="accountSwitcherTrigger"
+            onClick={() => {
+              setShowAccountMenu(!showAccountMenu);
+              setShowAddAccountMenu(false);
+            }}
+          >
+            <div className="profileAvatar">
+              {profileName.charAt(0).toUpperCase()}
+            </div>
+
+            <div className="profileDetails">
+              <strong>{profileName}</strong>
+              <span>Workspace owner</span>
+            </div>
+
+            <span className="accountChevron">
+              {showAccountMenu ? "▲" : "▼"}
+            </span>
+          </button>
+
+          {showAccountMenu && (
+            <div className="accountMenu">
+              <div className="accountMenuLabel">
+                Connected accounts
+              </div>
+
+              {(() => {
+                const activeConfig =
+                  platformConfig[
+                    activePlatform as keyof typeof platformConfig
+                  ];
+
+                const connectedPlatformNames = connectedAccounts.map(
+                  (account) => account.platform
+                );
+
+                const activeAccount = connectedAccounts.find(
+                  (account) => account.platform === activePlatform
+                );
+
+                const otherAccounts = connectedAccounts.filter(
+                  (account) => account.platform !== activePlatform
+                );
+
+                const availablePlatforms = allPlatforms.filter(
+                  (platform) =>
+                    platform !== activePlatform &&
+                    !connectedPlatformNames.includes(platform)
+                );
+
+                return (
+                  <>
+                    <button className="accountMenuItem activeAccount">
+                      <span className="accountMenuIcon">
+                        {activeConfig.icon}
+                      </span>
+
+                      <div>
+                        <strong>{activeConfig.label}</strong>
+                        <small>
+                          {activeAccount
+                            ? activeAccount.platform_username ||
+                              "Connected"
+                            : "Setup required"}
+                        </small>
+                      </div>
+
+                      <span className="connectedCheck">
+                        {activeAccount ? "✓" : "›"}
+                      </span>
+                    </button>
+
+                    {otherAccounts.map((account) => {
+                      const config =
+                        platformConfig[
+                          account.platform as keyof typeof platformConfig
+                        ];
+
+                      if (!config) {
+                        return null;
+                      }
+
+                      return (
+                        <button
+                          key={account.platform}
+                          className="accountMenuItem"
+                          onClick={() => {
+                            setActivePlatform(account.platform);
+                            setActiveTab("overview");
+                            setShowAccountMenu(false);
+                            setShowAddAccountMenu(false);
+                          }}
+                        >
+                          <span className="accountMenuIcon">
+                            {config.icon}
+                          </span>
+
+                          <div>
+                            <strong>{config.label}</strong>
+                            <small>
+                              {account.platform_username || "Connected"}
+                            </small>
+                          </div>
+
+                          <span>›</span>
+                        </button>
+                      );
+                    })}
+
+
+
+
+
+                    {availablePlatforms.length > 0 && (
+                      <>
+                        <button
+                          className="accountMenuItem"
+                          onClick={() =>
+                            setShowAddAccountMenu(!showAddAccountMenu)
+                          }
+                        >
+                          <span className="accountMenuIcon">＋</span>
+
+                          <div>
+                            <strong>Add account</strong>
+                            <small>Connect another platform</small>
+                          </div>
+
+                          <span>
+                            {showAddAccountMenu ? "▲" : "▼"}
+                          </span>
+                        </button>
+
+                        {showAddAccountMenu && (
+                          <div className="addAccountMenu">
+                            {availablePlatforms.map((platform) => {
+                              const config = platformConfig[platform];
+
+                              return (
+                                <button
+                                  key={platform}
+                                  onClick={() => {
+                                    if (platform === "youtube") {
+                                      window.location.href =
+                                        "/api/connect/youtube";
+                                      return;
+                                    }
+
+                                    setActivePlatform(platform);
+                                    setActiveTab("overview");
+                                    setShowAccountMenu(false);
+                                    setShowAddAccountMenu(false);
+                                  }}
+                                >
+                                  <span>{config.icon}</span>
+                                  {config.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </>
+                );
+              })()}
+
+              <div className="accountMenuDivider" />
+
+              <button
+                className="accountMenuItem logoutMenuItem"
+                onClick={() => {
+                  setShowAccountMenu(false);
+                  setShowLogoutConfirm(true);
+                }}
+              >
+                <span className="accountMenuIcon">↪</span>
+
+                <div>
+                  <strong>Log out</strong>
+                  <small>Sign out of Automation Hub</small>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <main className="mainContent">
+        <header className="topbar">
+          <div>
+            <span className="eyebrow">Automation workspace</span>
+            <h1>
+              Ready when you are, {profileName}.
+            </h1>
+
+            <p className="activePlatformContext">
+              {platformConfig[
+                activePlatform as keyof typeof platformConfig
+              ]?.label || "Automation Hub"}
+              {connectedAccounts.find(
+                (account) => account.platform === activePlatform
+              )?.platform_username
+                ? ` · ${
+                    connectedAccounts.find(
+                      (account) => account.platform === activePlatform
+                    )?.platform_username
+                  }`
+                : ""}
+            </p>
+          </div>
+
+          <div className="topbarStatus">
+            <span className="onlineDot" />
+            System operational
+          </div>
+        </header>
+
+        {activeTab === "overview" && activePlatform === "youtube" && (
+          <section className="platformWorkspace">
+            <div className="platformHero">
+              <div>
+                <span className="cardEyebrow">YOUTUBE WORKSPACE</span>
+                <h2>
+                  {connectedAccounts.find(
+                    (account) => account.platform === "youtube"
+                  )?.platform_username || "YouTube"}
+                </h2>
+                <p>
+                  Your YouTube command center is connected and ready.
+                </p>
+              </div>
+
+              <div className="platformStatus">
+                <span className="onlineDot" />
+                Connected
+              </div>
+            </div>
+
+            <div className="youtubeComingSoon">
+              <span className="cardEyebrow">CHANNEL INTELLIGENCE</span>
+              <h3>Let&apos;s put your channel data to work.</h3>
+              <p>
+                Analytics, recent videos, comments and AI workflows will appear
+                here as we connect the YouTube data layer.
+              </p>
+            </div>
+          </section>
+        )}
+
+        {activeTab === "overview" &&
+          (activePlatform === "x" || activePlatform === "telegram") && (
+            <section className="platformWorkspace">
+              <div className="platformHero">
+                <div>
+                  <span className="cardEyebrow">
+                    {platformConfig[
+                      activePlatform as keyof typeof platformConfig
+                    ]?.label.toUpperCase()} WORKSPACE
+                  </span>
+
+                  <h2>
+                    {platformConfig[
+                      activePlatform as keyof typeof platformConfig
+                    ]?.label}
+                  </h2>
+
+                  <p>
+                    This platform is not connected yet. Connect the account to
+                    unlock its automation workspace.
+                  </p>
+                </div>
+
+                <div className="platformStatus">
+                  Setup required
+                </div>
+              </div>
+            </section>
+          )}
+
+        {activeTab === "overview" && activePlatform === "linkedin" && (
+          <>
+            <section className="reviewCard">
+              <div className="reviewCopy">
+                <span className="cardEyebrow">
+                  DAILY REVIEW
+                </span>
+
+                <h2>Your LinkedIn queue is ready.</h2>
+
+                <p>
+                  Review the strongest conversations discovered today,
+                  refine AI drafts, and approve only what you want to
+                  publish.
+                </p>
+
+                <div className="reviewActions">
+                  <button
+                    className="primaryButton"
+                    onClick={() => setActiveTab("posts")}
+                  >
+                    Review posts →
+                  </button>
+
+                  <button
+                    className="secondaryButton"
+                    onClick={() => setActiveTab("comments")}
+                  >
+                    Review drafts
+                  </button>
+                </div>
+              </div>
+
+              <div className="reviewVisual">
+                <div className="reviewCircle">
+                  <strong>{posts.length || 5}</strong>
+                  <span>posts</span>
+                </div>
+              </div>
+            </section>
+
+            <section className="workflowSection">
+              <div className="sectionHeading">
+                <div>
+                  <span className="cardEyebrow">
+                    WORKFLOW
+                  </span>
+                  <h2>From discovery to approval</h2>
+                </div>
+              </div>
+
+              <div className="workflow">
+                <div className="workflowStep complete">
+                  <span className="workflowNumber">01</span>
+                  <div>
+                    <strong>Discover</strong>
+                    <small>Find relevant conversations</small>
+                  </div>
+                </div>
+
+                <div className="workflowLine" />
+
+                <div className="workflowStep complete">
+                  <span className="workflowNumber">02</span>
+                  <div>
+                    <strong>Draft</strong>
+                    <small>Prepare contextual responses</small>
+                  </div>
+                </div>
+
+                <div className="workflowLine" />
+
+                <div className="workflowStep">
+                  <span className="workflowNumber">03</span>
+                  <div>
+                    <strong>Validate</strong>
+                    <small>Check length and quality</small>
+                  </div>
+                </div>
+
+                <div className="workflowLine" />
+
+                <div className="workflowStep">
+                  <span className="workflowNumber">04</span>
+                  <div>
+                    <strong>Approve</strong>
+                    <small>You make the final decision</small>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section className="statsGrid">
+              <div className="statCard">
+                <span>Posts discovered</span>
+                <strong>{posts.length || 0}</strong>
+                <small>Today</small>
+              </div>
+
+              <div className="statCard">
+                <span>Comments drafted</span>
+                <strong>2</strong>
+                <small>Awaiting review</small>
+              </div>
+
+              <div className="statCard">
+                <span>Publishing mode</span>
+                <strong>Manual</strong>
+                <small>Approval required</small>
+              </div>
+            </section>
+
+            <section className="contentSection">
+              <div className="sectionHeading">
+                <div>
+                  <span className="cardEyebrow">
+                    PRIORITY QUEUE
+                  </span>
+
+                  <h2>Best conversations today</h2>
+                </div>
+
+                <button
+                  className="textButton"
+                  onClick={() => setActiveTab("posts")}
+                >
+                  View all →
+                </button>
+              </div>
+
+              {loading ? (
+                <div className="emptyState">
+                  Loading today&apos;s queue...
+                </div>
+              ) : error ? (
+                <div className="emptyState errorState">
+                  {error}
+                </div>
+              ) : posts.length === 0 ? (
+                <div className="emptyState">
+                  No posts available right now.
+                </div>
+              ) : (
+                <div className="postList">
+                  {posts.slice(0, 4).map((post) => (
+                    <article
+                      className="postCard"
+                      key={`${post.author}-${post.url}-${post.relevance_score ?? 0}`}
+                    >
+                      <div className="postHeader">
+                        <div className="postAvatar">
+                          {post.author
+                            .charAt(0)
+                            .toUpperCase()}
+                        </div>
+
+                        <div>
+                          <strong>{post.author}</strong>
+                          <span>{post.role}</span>
+                        </div>
+
+                        <span className="scoreBadge">
+                          {Math.round(
+                            post.relevance_score ?? 0
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="postTopic">
+                        {post.topic}
+                      </div>
+
+                      <p>{post.summary}</p>
+
+                      <div className="postMeta">
+                        <span>{post.engagement}</span>
+                      </div>
+
+                      <div className="postActions">
+                        <button
+                          className="secondaryButton"
+                          onClick={() =>
+                            openLinkedIn(post.url)
+                          }
+                        >
+                          Open LinkedIn
+                        </button>
+
+                        <button
+                          className="primaryButton"
+                          onClick={() =>
+                            copyText(
+                              post.url,
+                              post.author
+                            )
+                          }
+                        >
+                          {copied === post.author
+                            ? "Copied"
+                            : "Copy link"}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {activeTab === "posts" && (
+          <section className="contentSection">
+            <div className="pageIntro">
+              <span className="cardEyebrow">
+                DISCOVERY QUEUE
+              </span>
+              <h2>Today&apos;s LinkedIn posts</h2>
+              <p>
+                Ranked by relevance, discussion quality,
+                engagement and conversation potential.
+              </p>
+            </div>
+
+            {loading ? (
+              <div className="emptyState">
+                Loading posts...
+              </div>
+            ) : (
+              <div className="postList">
+                {posts.map((post) => (
+                  <article
+                    className="postCard"
+                    key={`${post.author}-${post.url}-${post.relevance_score ?? 0}`}
+                  >
+                    <div className="postHeader">
+                      <div className="postAvatar">
+                        {post.author
+                          .charAt(0)
+                          .toUpperCase()}
+                      </div>
+
+                      <div>
+                        <strong>{post.author}</strong>
+                        <span>{post.role}</span>
+                      </div>
+
+                      <span className="scoreBadge">
+                        {Math.round(
+                          post.relevance_score ?? 0
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="postTopic">
+                      {post.topic}
+                    </div>
+
+                    <p>{post.summary}</p>
+
+                    <div className="postMeta">
+                      <span>{post.engagement}</span>
+                    </div>
+
+                    <div className="postActions">
+                      <button
+                        className="secondaryButton"
+                        onClick={() =>
+                          openLinkedIn(post.url)
+                        }
+                      >
+                        Open LinkedIn
+                      </button>
+
+                      <button
+                        className="primaryButton"
+                        onClick={() =>
+                          copyText(
+                            post.url,
+                            post.author
+                          )
+                        }
+                      >
+                        {copied === post.author
+                          ? "Copied"
+                          : "Copy link"}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "trends" && activePlatform === "youtube" && (
+          <section className="contentSection">
+            <div className="pageIntro">
+              <span className="cardEyebrow">GLOBAL TREND SCOUT</span>
+              <h2>What is winning on YouTube right now</h2>
+              <p>
+                AI will scan global YouTube signals, rank high-momentum topics,
+                and surface the strongest opportunities for original content.
+              </p>
+            </div>
+
+            <div className="trendScopePanel">
+              <div className="trendScopeButtons">
+                <button
+                  className={`secondaryButton ${
+                    trendScope === "global" ? "activeScopeButton" : ""
+                  }`}
+                  onClick={() => setTrendScope("global")}
+                >
+                  Global
+                </button>
+
+                <button
+                  className={`secondaryButton ${
+                    trendScope === "region" ? "activeScopeButton" : ""
+                  }`}
+                  onClick={() => setTrendScope("region")}
+                >
+                  Region
+                </button>
+              </div>
+
+              {trendScope === "region" && (
+                <div className="trendRegionPicker">
+                  <label>Discovery type</label>
+
+                  <div className="trendScopeToggle">
+                    <button
+                      type="button"
+                      className={
+                        trendDiscoveryMode === "popular"
+                          ? "active"
+                          : ""
+                      }
+                      onClick={() =>
+                        setTrendDiscoveryMode("popular")
+                      }
+                    >
+                      Popular Trends
+                    </button>
+
+                    <button
+                      type="button"
+                      className={
+                        trendDiscoveryMode === "niche"
+                          ? "active"
+                          : ""
+                      }
+                      onClick={() =>
+                        setTrendDiscoveryMode("niche")
+                      }
+                    >
+                      Niche Discovery
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {trendScope === "region" && (
+                <div className="trendRegionPicker">
+                  <label htmlFor="trend-region">Country</label>
+
+                  <select
+                    id="trend-region"
+                    value={trendRegion}
+                    onChange={(event) => setTrendRegion(event.target.value)}
+                  >
+                    {youtubeRegions.map((region) => (
+                      <option key={region.code} value={region.code}>
+                        {region.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {trendScope === "region" && (
+                <div className="trendRegionPicker">
+                  <label htmlFor="trend-category">Niche / Category</label>
+
+                  <select
+                    id="trend-category"
+                    value={trendCategory}
+                    onChange={(event) =>
+                      setTrendCategory(event.target.value)
+                    }
+                    disabled={categoriesLoading}
+                  >
+                    <option value="0">
+                      {categoriesLoading
+                        ? "Loading categories..."
+                        : "All categories"}
+                    </option>
+
+                    {youtubeCategories.map((category) => (
+                      <option
+                        key={category.id}
+                        value={category.id}
+                        disabled={
+                          trendDiscoveryMode === "popular" &&
+                          !category.trendAvailable
+                        }
+                      >
+                        {category.title}
+                        {trendDiscoveryMode === "popular" &&
+                        !category.trendAvailable
+                          ? " — unavailable for popular trends"
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {trendScope === "region" &&
+                trendDiscoveryMode === "niche" && (
+                  <>
+                    <div className="trendRegionPicker">
+                      <label htmlFor="trend-query">
+                        Search niche
+                      </label>
+
+                      <input
+                        id="trend-query"
+                        type="text"
+                        value={trendQuery}
+                        onChange={(event) =>
+                          setTrendQuery(event.target.value)
+                        }
+                        placeholder="e.g. artificial intelligence"
+                        maxLength={100}
+                      />
+                    </div>
+
+                    <div className="trendRegionPicker">
+                      <label htmlFor="trend-days">
+                        Time range
+                      </label>
+
+                      <select
+                        id="trend-days"
+                        value={trendDays}
+                        onChange={(event) =>
+                          setTrendDays(event.target.value)
+                        }
+                      >
+                        <option value="1">Last 24 hours</option>
+                        <option value="3">Last 3 days</option>
+                        <option value="7">Last 7 days</option>
+                        <option value="14">Last 14 days</option>
+                        <option value="30">Last 30 days</option>
+                      </select>
+                    </div>
+
+                    <div className="trendRegionPicker">
+                      <label>&nbsp;</label>
+
+                      <button
+                        type="button"
+                        className="primaryButton"
+                        disabled={trendLoading}
+                        onClick={async () => {
+                          const query = trendQuery.trim();
+
+                          if (!query) {
+                            setTrendError(
+                              "Please enter a niche to search."
+                            );
+                            return;
+                          }
+
+                          setTrendLoading(true);
+                          setTrendError("");
+                          setTrendVideos([]);
+
+                          try {
+                            const response = await fetch(
+                              `/api/youtube/discovery?q=${encodeURIComponent(
+                                query
+                              )}&region=${encodeURIComponent(
+                                trendRegion
+                              )}&category=${encodeURIComponent(
+                                trendCategory
+                              )}&days=${encodeURIComponent(
+                                trendDays
+                              )}`,
+                              {
+                                cache: "no-store",
+                              }
+                            );
+
+                            const data = await response.json();
+
+                            if (!response.ok) {
+                              throw new Error(
+                                data?.error ||
+                                  "Failed to discover niche videos."
+                              );
+                            }
+
+                            setTrendVideos(data.videos ?? []);
+                          } catch (error) {
+                            setTrendVideos([]);
+
+                            setTrendError(
+                              error instanceof Error
+                                ? error.message
+                                : "Failed to discover niche videos."
+                            );
+                          } finally {
+                            setTrendLoading(false);
+                          }
+                        }}
+                      >
+                        {trendLoading ? "Discovering..." : "Discover"}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+              <div className="trendScopeSummary">
+                <span className="cardEyebrow">DISCOVERY MODE</span>
+                <strong>
+                  {trendScope === "global"
+                    ? "Global cross-region discovery"
+                    : `${
+                        youtubeRegions.find(
+                          (region) => region.code === trendRegion
+                        )?.name || trendRegion
+                      } discovery`}
+                </strong>
+                <small>
+                  {trendScope === "global"
+                    ? "Signals from multiple countries will be fetched separately and aggregated."
+                    : "This country will be fetched and scored independently from every other region."}
+                </small>
+              </div>
+            </div>
+
+            <div className="statsGrid">
+              <div className="statCard">
+                <span>Videos scanned</span>
+                <strong>{trendVideos.length}</strong>
+                <small>
+                  {trendLoading
+                    ? "Scanning candidates..."
+                    : "Current discovery result set"}
+                </small>
+              </div>
+
+              <div className="statCard">
+                <span>Top 5% opportunities</span>
+                <strong>
+                  {
+                    trendVideos.filter(
+                      (video) => video.topFivePercent
+                    ).length
+                  }
+                </strong>
+                <small>Highest ranked candidates</small>
+              </div>
+
+              <div className="statCard">
+                <span>Discovery scope</span>
+                <strong>
+                  {trendScope === "global"
+                    ? "Global"
+                    : trendDiscoveryMode === "niche"
+                      ? "Niche"
+                      : "Popular"}
+                </strong>
+                <small>
+                  {trendScope === "region"
+                    ? `${
+                        youtubeRegions.find(
+                          (region) =>
+                            region.code === trendRegion
+                        )?.name || trendRegion
+                      } · ${
+                        trendDiscoveryMode === "niche"
+                          ? trendQuery
+                          : "Most popular"
+                      }`
+                    : "Cross-region discovery"}
+                </small>
+              </div>
+
+              <div className="statCard">
+                <span>AI mode</span>
+                <strong>Assisted</strong>
+                <small>Approval before publish</small>
+              </div>
+            </div>
+
+            {trendScope === "region" ? (
+              <>
+                <div
+                  className="pageIntro"
+                  style={{ marginTop: "28px" }}
+                >
+                  <span className="cardEyebrow">
+                    REAL TOP 5% CANDIDATES
+                  </span>
+
+                  <h2>
+                    {trendDiscoveryMode === "niche"
+                      ? `Opportunities for "${trendQuery}"`
+                      : "Trend opportunities"}
+                  </h2>
+
+                  <p>
+                    {trendDiscoveryMode === "niche"
+                      ? "Search-discovered YouTube candidates ranked by Trend Score v1."
+                      : "Live YouTube regional popular videos ranked by Trend Score v1."}
+                  </p>
+                </div>
+
+                {trendLoading && (
+                  <div className="commentBox">
+                    Loading live YouTube trends...
+                  </div>
+                )}
+
+                {!trendLoading && trendError && (
+                  <div className="commentBox">
+                    {trendError}
+                  </div>
+                )}
+
+                {!trendLoading &&
+                  !trendError &&
+                  trendVideos.length > 0 && (
+                    <div className="draftList">
+                      {trendVideos.map((video) => (
+                        <article
+                          className="draftCard"
+                          key={video.id}
+                        >
+                          {video.thumbnail && (
+                            <a
+                              href={`https://www.youtube.com/watch?v=${video.id}`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <img
+                                src={video.thumbnail}
+                                alt={video.title}
+                                style={{
+                                  width: "100%",
+                                  maxHeight: "320px",
+                                  objectFit: "cover",
+                                  borderRadius: "14px",
+                                  marginBottom: "18px",
+                                }}
+                              />
+                            </a>
+                          )}
+
+                          <div className="draftHeader">
+                            <div>
+                              <strong>
+                                #{video.rank} · {video.title}
+                              </strong>
+
+                              <div className="draftTags">
+                                <span>
+                                  {video.channelTitle}
+                                </span>
+
+                                {video.topFivePercent && (
+                                  <span>TOP 5%</span>
+                                )}
+
+                                <span>
+                                  Trend score{" "}
+                                  {video.trendScore}
+                                </span>
+
+                                <span>
+                                  {video.opportunity}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="commentBox">
+                            <strong>
+                              Momentum:
+                            </strong>{" "}
+                            {video.momentum}
+                            <br />
+
+                            <strong>
+                              Engagement:
+                            </strong>{" "}
+                            {video.engagementRate.toFixed(2)}%
+                            <br />
+
+                            <strong>
+                              Approx. views/hour:
+                            </strong>{" "}
+                            {Math.round(
+                              video.viewsPerHour
+                            ).toLocaleString()}
+                            <br />
+
+                            <strong>
+                              Freshness:
+                            </strong>{" "}
+                            {video.freshness}
+                            <br />
+
+                            <strong>
+                              Opportunity:
+                            </strong>{" "}
+                            {video.opportunity}
+                            <br />
+
+                            <strong>
+                              Saturation:
+                            </strong>{" "}
+                            Pending clustering
+                            <br />
+                            <br />
+
+                            <strong>
+                              Views:
+                            </strong>{" "}
+                            {video.views.toLocaleString()}
+                            <br />
+
+                            <strong>
+                              Likes:
+                            </strong>{" "}
+                            {video.likes.toLocaleString()}
+                            <br />
+
+                            <strong>
+                              Comments:
+                            </strong>{" "}
+                            {video.comments.toLocaleString()}
+                          </div>
+
+                          <div className="draftActions">
+                            <a
+                              className="secondaryButton"
+                              href={`https://www.youtube.com/watch?v=${video.id}`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Watch ↗
+                            </a>
+
+                            <button className="secondaryButton">
+                              Analyze trend
+                            </button>
+
+                            <button
+                              className="primaryButton"
+                              onClick={() =>
+                                setActiveTab("ai-studio")
+                              }
+                            >
+                              Create video →
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+
+                {!trendLoading &&
+                  !trendError &&
+                  trendVideos.length === 0 && (
+                    <div className="commentBox">
+                      No videos returned for this
+                      region.
+                    </div>
+                  )}
+              </>
+            ) : (
+              <div
+                className="youtubeComingSoon"
+                style={{ marginTop: "28px" }}
+              >
+                <span className="cardEyebrow">
+                  GLOBAL DISCOVERY
+                </span>
+
+                <h3>
+                  Global aggregation coming next.
+                </h3>
+
+                <p>
+                  Region mode is using live YouTube
+                  data first.
+                </p>
+              </div>
+            )}
+
+          </section>
+        )}
+
+        {activeTab === "comments" && activePlatform === "youtube" && (
+          <section className="contentSection">
+            <div className="pageIntro">
+              <span className="cardEyebrow">YOUTUBE COMMENTS</span>
+              <h2>Audience conversations</h2>
+              <p>
+                Review comments from your YouTube channel, identify questions
+                and high-value conversations, and prepare AI-assisted replies.
+              </p>
+            </div>
+
+            <div className="youtubeComingSoon">
+              <span className="cardEyebrow">COMMENT INTELLIGENCE</span>
+              <h3>Connect comment data next.</h3>
+              <p>
+                Latest comments, unanswered questions, sentiment, spam signals,
+                high-engagement conversations and AI reply drafts will appear
+                here using authenticated YouTube data.
+              </p>
+            </div>
+          </section>
+        )}
+
+        {activeTab === "comments" && activePlatform === "linkedin" && (
+          <section className="contentSection">
+            <div className="pageIntro">
+              <span className="cardEyebrow">
+                AI DRAFTS
+              </span>
+
+              <h2>Comments awaiting review</h2>
+
+              <p>
+                AI prepares the response. You decide
+                whether it should be used.
+              </p>
+            </div>
+
+            <div className="draftList">
+              {drafts
+                .filter(
+                  (draft) =>
+                    !skippedDrafts.includes(
+                      draft.author
+                    )
+                )
+                .map((draft) => (
+                  <article
+                    className="draftCard"
+                    key={draft.author}
+                  >
+                    <div className="draftHeader">
+                      <div>
+                        <strong>{draft.author}</strong>
+
+                        <div className="draftTags">
+                          <span>{draft.reaction}</span>
+                          <span>{draft.pattern}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {editingDraft === draft.author ? (
+                      <textarea
+                        id={`edit-${draft.author}`}
+                        defaultValue={draft.comment}
+                        className="draftTextarea"
+                      />
+                    ) : (
+                      <div className="commentBox">
+                        {draft.comment}
+                      </div>
+                    )}
+
+                    <div className="draftActions">
+                      {editingDraft === draft.author ? (
+                        <button
+                          className="primaryButton"
+                          onClick={() => {
+                            const textarea =
+                              document.getElementById(
+                                `edit-${draft.author}`
+                              ) as HTMLTextAreaElement;
+
+                            if (textarea) {
+                              draft.comment =
+                                textarea.value;
+                            }
+
+                            setEditingDraft(null);
+                          }}
+                        >
+                          Save
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            className="secondaryButton"
+                            onClick={() =>
+                              copyText(
+                                draft.comment,
+                                draft.author
+                              )
+                            }
+                          >
+                            {copied === draft.author
+                              ? "Copied"
+                              : "Copy comment"}
+                          </button>
+
+                          <button
+                            className="secondaryButton"
+                            onClick={() =>
+                              setEditingDraft(
+                                draft.author
+                              )
+                            }
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            className="dangerButton"
+                            onClick={() =>
+                              setSkippedDrafts([
+                                ...skippedDrafts,
+                                draft.author,
+                              ])
+                            }
+                          >
+                            Skip
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </article>
+                ))}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "networking" && (
+          <section className="contentSection">
+            <div className="pageIntro">
+              <span className="cardEyebrow">
+                NETWORKING
+              </span>
+
+              <h2>Daily networking opportunities</h2>
+
+              <p>
+                Suggested people and connection notes.
+                You remain in control of every request.
+              </p>
+            </div>
+
+            <div className="networkList">
+              {networkingOpportunities.map(
+                (opportunity) => (
+                  <article
+                    className="networkCard"
+                    key={opportunity.title}
+                  >
+                    <div className="networkTop">
+                      <div className="networkAvatar">
+                        {opportunity.title
+                          .charAt(0)
+                          .toUpperCase()}
+                      </div>
+
+                      <div>
+                        <strong>
+                          {opportunity.title}
+                        </strong>
+
+                        <span>
+                          {opportunity.degree}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="networkReason">
+                      {opportunity.reason}
+                    </p>
+
+                    <div className="commentBox">
+                      {opportunity.note}
+                    </div>
+
+                    <div className="draftActions">
+                      <button
+                        className="secondaryButton"
+                        onClick={() =>
+                          copyText(
+                            opportunity.note,
+                            opportunity.title
+                          )
+                        }
+                      >
+                        {copied ===
+                        opportunity.title
+                          ? "Copied"
+                          : "Copy note"}
+                      </button>
+
+                      <button
+                        className="primaryButton"
+                        onClick={() =>
+                          openLinkedIn(
+                            "https://www.linkedin.com/"
+                          )
+                        }
+                      >
+                        Open LinkedIn
+                      </button>
+                    </div>
+                  </article>
+                )
+              )}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "messages" && (
+          <section className="comingSoon">
+            <div className="comingSoonIcon">✉</div>
+
+            <span className="cardEyebrow">
+              MESSAGES
+            </span>
+
+            <h2>Personalized messaging is coming.</h2>
+
+            <p>
+              The workspace will prepare personalized
+              messages while keeping sending under your
+              control.
+            </p>
+          </section>
+        )}
+
+        {activeTab === "settings" && (
+          <section className="contentSection">
+            <div className="pageIntro">
+              <span className="cardEyebrow">
+                SETTINGS
+              </span>
+
+              <h2>Workspace settings</h2>
+
+              <p>
+                Control automation behavior and approval
+                requirements.
+              </p>
+            </div>
+
+            <div className="settingsCard">
+              <div className="settingItem">
+                <div>
+                  <strong>Human approval</strong>
+                  <span>
+                    Every publishing action requires your
+                    approval.
+                  </span>
+                </div>
+
+                <div className="settingStatus enabled">
+                  Always required
+                </div>
+              </div>
+
+              <div className="settingItem">
+                <div>
+                  <strong>AI comment drafting</strong>
+                  <span>
+                    Generate contextual comment drafts
+                    for review.
+                  </span>
+                </div>
+
+                <div className="settingStatus enabled">
+                  Enabled
+                </div>
+              </div>
+
+              <div className="settingItem">
+                <div>
+                  <strong>Daily discovery</strong>
+                  <span>
+                    Discover relevant conversations every
+                    day.
+                  </span>
+                </div>
+
+                <div className="settingStatus enabled">
+                  Active
+                </div>
+              </div>
+
+              <div className="settingItem">
+                <div>
+                  <strong>Automatic publishing</strong>
+                  <span>
+                    Posts and comments are never published
+                    automatically.
+                  </span>
+                </div>
+
+                <div className="settingStatus disabled">
+                  Disabled
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+      </main>
+
+      {showLogoutConfirm && (
+        <div className="logoutOverlay">
+          <div className="logoutModal">
+            <h3>Log out?</h3>
+
+            <p>
+              You&apos;ll need to sign in again to access
+              your Automation Hub workspace.
+            </p>
+
+            <div className="draftActions">
+              <button
+                className="secondaryButton"
+                onClick={() =>
+                  setShowLogoutConfirm(false)
+                }
+              >
+                Cancel
+              </button>
+
+              <button
+                className="primaryButton"
+                onClick={handleLogout}
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
