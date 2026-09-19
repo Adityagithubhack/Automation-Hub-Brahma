@@ -1,0 +1,223 @@
+import { NextRequest, NextResponse } from "next/server";
+import { open, readFile, stat } from "fs/promises";
+import path from "path";
+
+import { createClient } from "@/lib/supabase/server";
+
+export const runtime = "nodejs";
+
+type VoiceManifest = {
+  jobId: string;
+  userId: string;
+  projectId: string;
+  status: string;
+  render?: {
+    fileName?: string;
+    relativePath?: string;
+  };
+};
+
+export async function GET(request: NextRequest) {
+  try {
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
+    const jobId =
+      request.nextUrl.searchParams.get("jobId")?.trim();
+
+    if (!jobId || !/^[0-9a-f-]{36}$/i.test(jobId)) {
+      return NextResponse.json(
+        { error: "Invalid video job ID." },
+        { status: 400 }
+      );
+    }
+
+    const jobDirectory = path.join(
+      process.cwd(),
+      ".brahma",
+      "video-jobs",
+      jobId
+    );
+
+    const manifestPath = path.join(
+      jobDirectory,
+      "manifest.json"
+    );
+
+    const manifest = JSON.parse(
+      await readFile(manifestPath, "utf8")
+    ) as VoiceManifest;
+
+    if (
+      manifest.jobId !== jobId ||
+      manifest.userId !== user.id
+    ) {
+      return NextResponse.json(
+        { error: "Video job not found." },
+        { status: 404 }
+      );
+    }
+
+    if (
+      manifest.status !== "render-ready" ||
+      !manifest.render?.fileName
+    ) {
+      return NextResponse.json(
+        { error: "Rendered video is not ready." },
+        { status: 409 }
+      );
+    }
+
+    const safeFileName = path.basename(
+      manifest.render.fileName
+    );
+
+    if (safeFileName !== "final-video.mp4") {
+      return NextResponse.json(
+        { error: "Invalid rendered video file." },
+        { status: 400 }
+      );
+    }
+
+    const videoPath = path.join(
+      jobDirectory,
+      safeFileName
+    );
+
+    const fileStats = await stat(videoPath);
+    const fileSize = fileStats.size;
+
+    const range = request.headers.get("range");
+
+    const commonHeaders = {
+      "Content-Type": "video/mp4",
+      "Accept-Ranges": "bytes",
+      "Content-Disposition":
+        'inline; filename="final-video.mp4"',
+      "Cache-Control": "private, no-store",
+    };
+
+    if (!range) {
+      const video = await readFile(videoPath);
+
+      return new NextResponse(video, {
+        status: 200,
+        headers: {
+          ...commonHeaders,
+          "Content-Length": String(fileSize),
+        },
+      });
+    }
+
+    const match =
+      /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+
+    if (!match) {
+      return new NextResponse(null, {
+        status: 416,
+        headers: {
+          ...commonHeaders,
+          "Content-Range": `bytes */${fileSize}`,
+        },
+      });
+    }
+
+    let start: number;
+    let end: number;
+
+    if (match[1] === "" && match[2] !== "") {
+      const suffixLength = Number(match[2]);
+
+      if (
+        !Number.isFinite(suffixLength) ||
+        suffixLength <= 0
+      ) {
+        return new NextResponse(null, {
+          status: 416,
+          headers: {
+            ...commonHeaders,
+            "Content-Range": `bytes */${fileSize}`,
+          },
+        });
+      }
+
+      start = Math.max(fileSize - suffixLength, 0);
+      end = fileSize - 1;
+    } else {
+      start = Number(match[1]);
+      end =
+        match[2] !== ""
+          ? Number(match[2])
+          : fileSize - 1;
+    }
+
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start < 0 ||
+      start >= fileSize ||
+      end < start
+    ) {
+      return new NextResponse(null, {
+        status: 416,
+        headers: {
+          ...commonHeaders,
+          "Content-Range": `bytes */${fileSize}`,
+        },
+      });
+    }
+
+    end = Math.min(end, fileSize - 1);
+
+    const chunkSize = end - start + 1;
+
+    const file = await open(videoPath, "r");
+
+    try {
+      const buffer = Buffer.alloc(chunkSize);
+
+      await file.read(
+        buffer,
+        0,
+        chunkSize,
+        start
+      );
+
+      return new NextResponse(buffer, {
+        status: 206,
+        headers: {
+          ...commonHeaders,
+          "Content-Length": String(chunkSize),
+          "Content-Range":
+            `bytes ${start}-${end}/${fileSize}`,
+        },
+      });
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    console.error(
+      "Brahma video file error:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          "Rendered video could not be loaded.",
+      },
+      { status: 500 }
+    );
+  }
+}

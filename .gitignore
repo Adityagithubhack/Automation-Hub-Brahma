@@ -30,3 +30,14 @@ node_modules/
 *.backup
 *.backup-*
 *.before-*
+
+# Brahma local AI music environments / generated dependencies
+web/.venv-music/
+web/tools/stable-audio-3/.git/
+web/tools/stable-audio-3/optimized/mlx/.venv/
+
+# Stable Audio local/generated files
+web/tools/stable-audio-3/optimized/mlx/output/
+web/tools/stable-audio-3/optimized/tensorRT/
+web/tools/stable-audio-3/optimized/tflite/
+web/tools/stable-audio-3/.git-upstream-backup/

@@ -30,6 +30,10 @@ const ALLOWED_VOICES = new Set([
 type Scene = {
   sceneNumber: number;
   narration: string;
+  visualQuery?: string;
+  visualPrompt?: string;
+  caption?: string;
+  transition?: string;
 };
 
 type GenerateVoiceoverRequest = {
@@ -181,6 +185,10 @@ export async function POST(request: Request) {
       fileName: string;
       durationSeconds: number;
       narration: string;
+      visualQuery: string;
+      visualPrompt: string;
+      caption: string;
+      transition: string;
     }[] = [];
 
     for (const scene of body.scenes) {
@@ -217,6 +225,10 @@ export async function POST(request: Request) {
         fileName,
         durationSeconds,
         narration: scene.narration.trim(),
+        visualQuery: scene.visualQuery?.trim() || "",
+        visualPrompt: scene.visualPrompt?.trim() || "",
+        caption: scene.caption?.trim() || "",
+        transition: scene.transition?.trim() || "cut",
       });
     }
 

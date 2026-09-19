@@ -131,6 +131,45 @@ const youtubeRegions = [
   { code: "SA", name: "Saudi Arabia" },
 ] as const;
 
+type SavedYoutubeProject = {
+  id: string;
+  source_video_id: string;
+  source_video_title: string;
+  source_channel_title: string;
+  trend_score: number;
+  momentum: TrendVideo["momentum"];
+  freshness: TrendVideo["freshness"];
+  opportunity: TrendVideo["opportunity"];
+  saturation: TrendVideo["saturation"] | null;
+  cluster_keywords: string[] | null;
+  recommended_angle: string;
+  why_this_angle: string;
+  titles: string[];
+  hooks: string[];
+  video_angles: {
+    name: string;
+    concept: string;
+    differentiation: string;
+  }[];
+  outline: {
+    section: string;
+    purpose: string;
+  }[];
+  status: string;
+  target_video_minutes: number | null;
+  generated_script: any | null;
+  scene_plan: any | null;
+  voice_settings: {
+    voice?: string;
+    rate?: number;
+    pitch?: number;
+  } | null;
+  voiceover_job_id: string | null;
+  voiceover_result: any | null;
+  render_result: any | null;
+  updated_at: string;
+};
+
 export default function Home() {
   const router = useRouter();
   const supabase = createClient();
@@ -259,6 +298,63 @@ export default function Home() {
       durationSeconds: number;
     }[];
   } | null>(null);
+  const [visualsResolving, setVisualsResolving] =
+    useState(false);
+  const [visualsResolveError, setVisualsResolveError] =
+    useState("");
+  const [visualsResolveResult, setVisualsResolveResult] =
+    useState<{
+      jobId: string;
+      status: string;
+      sceneCount: number;
+      resolvedCount: number;
+      failedCount: number;
+      failures: {
+        sceneNumber: number;
+        reason: string;
+      }[];
+    } | null>(null);
+
+  const [bgmGenerating, setBgmGenerating] =
+    useState(false);
+  const [bgmError, setBgmError] =
+    useState("");
+  const [bgmResult, setBgmResult] = useState<{
+    jobId: string;
+    status: string;
+    bgm: {
+      enabled: boolean;
+      provider: string;
+      model: string;
+      fileName: string;
+      relativePath: string;
+      durationSeconds: number;
+      prompt: string;
+    };
+  } | null>(null);
+
+  const [videoRendering, setVideoRendering] =
+    useState(false);
+  const [videoRenderError, setVideoRenderError] =
+    useState("");
+  const [videoRenderResult, setVideoRenderResult] =
+    useState<{
+      jobId: string;
+      status: string;
+      fileName: string;
+      sceneCount: number;
+      totalDurationSeconds: number;
+    } | null>(null);
+
+  const [savedYoutubeProjects, setSavedYoutubeProjects] =
+    useState<SavedYoutubeProject[]>([]);
+  const [savedProjectsLoading, setSavedProjectsLoading] =
+    useState(false);
+  const [savedProjectsError, setSavedProjectsError] =
+    useState("");
+  const [deletingProjectId, setDeletingProjectId] =
+    useState<string | null>(null);
+
   const [scenePlan, setScenePlan] = useState<{
     videoTitle: string;
     estimatedDurationSeconds: number;
@@ -518,6 +614,199 @@ export default function Home() {
 
     loadDashboard();
   }, [router, supabase]);
+
+  async function loadSavedYoutubeProjects() {
+    setSavedProjectsLoading(true);
+    setSavedProjectsError("");
+
+    try {
+      const response = await fetch(
+        "/api/youtube/ai-studio/projects",
+        {
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error || "Failed to load saved projects."
+        );
+      }
+
+      setSavedYoutubeProjects(data.projects ?? []);
+    } catch (error) {
+      setSavedProjectsError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load saved projects."
+      );
+    } finally {
+      setSavedProjectsLoading(false);
+    }
+  }
+
+  async function deleteYoutubeProject(
+    project: SavedYoutubeProject
+  ) {
+    const confirmed = window.confirm(
+      `Delete "${project.source_video_title}"? This removes the saved project from Brahma.`
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingProjectId(project.id);
+    setSavedProjectsError("");
+
+    try {
+      const response = await fetch(
+        "/api/youtube/ai-studio/projects",
+        {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            projectId: project.id,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error || "Failed to delete project."
+        );
+      }
+
+      setSavedYoutubeProjects((current) =>
+        current.filter(
+          (savedProject) =>
+            savedProject.id !== project.id
+        )
+      );
+
+      if (approvedProjectId === project.id) {
+        setApprovedProjectId(null);
+        setSelectedTrendVideo(null);
+        setAiStrategyVideoId(null);
+        setAiStrategy(null);
+        setAiScript(null);
+        setScenePlan(null);
+        setVoiceoverResult(null);
+        setVideoRenderResult(null);
+      }
+    } catch (error) {
+      setSavedProjectsError(
+        error instanceof Error
+          ? error.message
+          : "Failed to delete project."
+      );
+    } finally {
+      setDeletingProjectId(null);
+    }
+  }
+
+  function continueYoutubeProject(
+    project: SavedYoutubeProject
+  ) {
+    setApprovedProjectId(project.id);
+
+    setSelectedTrendVideo({
+      id: project.source_video_id,
+      title: project.source_video_title,
+      description: "",
+      channelId: "",
+      channelTitle: project.source_channel_title,
+      categoryId: "",
+      publishedAt: project.updated_at,
+      thumbnail: null,
+      views: 0,
+      likes: 0,
+      comments: 0,
+      rank: 0,
+      trendScore: project.trend_score ?? 0,
+      topFivePercent: false,
+      ageHours: 0,
+      viewsPerHour: 0,
+      engagementRate: 0,
+      commentRate: 0,
+      momentum: project.momentum ?? "Medium",
+      freshness: project.freshness ?? "Recent",
+      opportunity: project.opportunity ?? "Moderate",
+      clusterKeywords: project.cluster_keywords ?? [],
+      saturation: project.saturation ?? undefined,
+    });
+
+    setAiStrategyVideoId(project.source_video_id);
+
+    setAiStrategy({
+      recommendedAngle: project.recommended_angle,
+      whyThisAngle: project.why_this_angle,
+      titles: project.titles ?? [],
+      hooks: project.hooks ?? [],
+      videoAngles: project.video_angles ?? [],
+      outline: project.outline ?? [],
+    });
+
+    setTargetVideoMinutes(
+      project.target_video_minutes ?? 10
+    );
+
+    setAiScript(project.generated_script ?? null);
+    setScenePlan(project.scene_plan ?? null);
+
+    if (project.voice_settings) {
+      if (project.voice_settings.voice) {
+        setVoiceName(project.voice_settings.voice);
+      }
+
+      if (
+        typeof project.voice_settings.rate === "number"
+      ) {
+        setVoiceRate(project.voice_settings.rate);
+      }
+
+      if (
+        typeof project.voice_settings.pitch === "number"
+      ) {
+        setVoicePitch(project.voice_settings.pitch);
+      }
+    }
+
+    setVoiceoverResult(
+      project.voiceover_result ?? null
+    );
+
+    setVideoRenderResult(
+      project.render_result ?? null
+    );
+
+    setAiGenerationError("");
+    setAiApprovalError("");
+    setAiScriptError("");
+    setScenePlanError("");
+    setVoiceoverError("");
+    setVideoRenderError("");
+
+    setActivePlatform("youtube");
+    setActiveTab("ai-studio");
+  }
+
+  useEffect(() => {
+    if (
+      activePlatform !== "youtube" ||
+      activeTab !== "ai-studio"
+    ) {
+      return;
+    }
+
+    loadSavedYoutubeProjects();
+  }, [activePlatform, activeTab]);
 
   function copyText(text: string, label: string) {
     navigator.clipboard.writeText(text);
@@ -1911,6 +2200,141 @@ export default function Home() {
               </p>
             </div>
 
+            <div
+              className="commentBox"
+              style={{ marginBottom: "22px" }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div>
+                  <span className="cardEyebrow">
+                    SAVED PROJECTS
+                  </span>
+
+                  <h3 style={{ marginTop: "8px" }}>
+                    Continue previous work
+                  </h3>
+
+                  <p>
+                    Restore your saved script, scenes,
+                    voiceover and rendered video.
+                  </p>
+                </div>
+
+                <button
+                  className="secondaryButton"
+                  disabled={savedProjectsLoading}
+                  onClick={loadSavedYoutubeProjects}
+                >
+                  {savedProjectsLoading
+                    ? "Loading..."
+                    : "Refresh projects"}
+                </button>
+              </div>
+
+              {savedProjectsError && (
+                <div
+                  className="emptyState errorState"
+                  style={{ marginTop: "14px" }}
+                >
+                  {savedProjectsError}
+                </div>
+              )}
+
+              {!savedProjectsLoading &&
+                savedYoutubeProjects.length === 0 && (
+                  <div
+                    className="emptyState"
+                    style={{ marginTop: "14px" }}
+                  >
+                    Click Refresh projects to load your
+                    saved Brahma projects.
+                  </div>
+                )}
+
+              {savedYoutubeProjects.length > 0 && (
+                <div
+                  style={{
+                    display: "grid",
+                    gap: "12px",
+                    marginTop: "16px",
+                  }}
+                >
+                  {savedYoutubeProjects.map((project) => (
+                    <div
+                      key={project.id}
+                      className="emptyState"
+                      style={{ textAlign: "left" }}
+                    >
+                      <strong>
+                        {project.source_video_title}
+                      </strong>
+
+                      <div style={{ marginTop: "6px" }}>
+                        {project.source_channel_title}
+                      </div>
+
+                      <div
+                        className="draftTags"
+                        style={{ marginTop: "10px" }}
+                      >
+                        {project.generated_script && (
+                          <span>Script ✓</span>
+                        )}
+
+                        {project.scene_plan && (
+                          <span>Scenes ✓</span>
+                        )}
+
+                        {project.voiceover_result && (
+                          <span>Voice ✓</span>
+                        )}
+
+                        {project.render_result && (
+                          <span>Video ✓</span>
+                        )}
+                      </div>
+
+                      <div
+                        className="draftActions"
+                        style={{ marginTop: "12px" }}
+                      >
+                        <button
+                          className="primaryButton"
+                          onClick={() =>
+                            continueYoutubeProject(project)
+                          }
+                        >
+                          Continue Project →
+                        </button>
+
+                        <button
+                          className="secondaryButton"
+                          disabled={
+                            deletingProjectId === project.id
+                          }
+                          onClick={() =>
+                            deleteYoutubeProject(project)
+                          }
+                        >
+                          {deletingProjectId === project.id
+                            ? "Deleting..."
+                            : "Delete"}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {selectedTrendVideo ? (
               <>
                 <div className="reviewCard">
@@ -2430,6 +2854,24 @@ export default function Home() {
                                       }
 
                                       setAiScript(data.script);
+
+                                      const { error: persistenceError } =
+                                        await supabase
+                                          .from("youtube_ai_projects")
+                                          .update({
+                                            generated_script: data.script,
+                                            target_video_minutes:
+                                              targetVideoMinutes,
+                                            updated_at:
+                                              new Date().toISOString(),
+                                          })
+                                          .eq("id", approvedProjectId);
+
+                                      if (persistenceError) {
+                                        throw new Error(
+                                          `Script generated but could not be saved: ${persistenceError.message}`
+                                        );
+                                      }
                                     } catch (error) {
                                       setAiScriptError(
                                         error instanceof Error
@@ -2608,6 +3050,22 @@ export default function Home() {
                                         setScenePlan(
                                           data.scenePlan
                                         );
+
+                                        const { error: persistenceError } =
+                                          await supabase
+                                            .from("youtube_ai_projects")
+                                            .update({
+                                              scene_plan: data.scenePlan,
+                                              updated_at:
+                                                new Date().toISOString(),
+                                            })
+                                            .eq("id", approvedProjectId);
+
+                                        if (persistenceError) {
+                                          throw new Error(
+                                            `Video plan generated but could not be saved: ${persistenceError.message}`
+                                          );
+                                        }
                                       } catch (error) {
                                         setScenePlanError(
                                           error instanceof Error
@@ -3166,6 +3624,14 @@ export default function Home() {
                                                               scene.sceneNumber,
                                                             narration:
                                                               scene.narration,
+                                                            visualQuery:
+                                                              scene.visualQuery,
+                                                            visualPrompt:
+                                                              scene.visualPrompt,
+                                                            caption:
+                                                              scene.caption,
+                                                            transition:
+                                                              scene.transition,
                                                           })
                                                         ),
                                                       voice: voiceName,
@@ -3186,6 +3652,33 @@ export default function Home() {
                                               }
 
                                               setVoiceoverResult(data);
+
+                                              const {
+                                                error: persistenceError,
+                                              } = await supabase
+                                                .from("youtube_ai_projects")
+                                                .update({
+                                                  voice_settings: {
+                                                    voice: voiceName,
+                                                    rate: voiceRate,
+                                                    pitch: voicePitch,
+                                                  },
+                                                  voiceover_job_id:
+                                                    data.jobId,
+                                                  voiceover_result: data,
+                                                  updated_at:
+                                                    new Date().toISOString(),
+                                                })
+                                                .eq(
+                                                  "id",
+                                                  approvedProjectId
+                                                );
+
+                                              if (persistenceError) {
+                                                throw new Error(
+                                                  `Voiceover generated but could not be saved: ${persistenceError.message}`
+                                                );
+                                              }
                                             } catch (error) {
                                               setVoiceoverError(
                                                 error instanceof Error
@@ -3356,6 +3849,358 @@ export default function Home() {
                                               the selected{" "}
                                               {targetVideoMinutes}-minute
                                               target.
+                                            </div>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {voiceoverResult && (
+                                        <div
+                                          style={{
+                                            marginTop: "18px",
+                                          }}
+                                        >
+                                          {!visualsResolveResult && (
+                                          <div
+                                            className="draftActions"
+                                            style={{ marginTop: "22px" }}
+                                          >
+                                            <button
+                                            className="primaryButton"
+                                            disabled={
+                                              visualsResolving ||
+                                              videoRendering
+                                            }
+                                            onClick={async () => {
+                                              setVisualsResolving(true);
+                                              setVisualsResolveError("");
+                                              setVisualsResolveResult(null);
+
+                                              try {
+                                                const response =
+                                                  await fetch(
+                                                    "/api/youtube/ai-studio/resolve-visuals",
+                                                    {
+                                                      method: "POST",
+                                                      headers: {
+                                                        "Content-Type":
+                                                          "application/json",
+                                                      },
+                                                      body: JSON.stringify({
+                                                        jobId:
+                                                          voiceoverResult.jobId,
+                                                      }),
+                                                    }
+                                                  );
+
+                                                const data =
+                                                  await response.json();
+
+                                                if (!response.ok) {
+                                                  throw new Error(
+                                                    data.error ||
+                                                      "Visual resolution failed."
+                                                  );
+                                                }
+
+                                                setVisualsResolveResult(data);
+                                              } catch (error) {
+                                                setVisualsResolveError(
+                                                  error instanceof Error
+                                                    ? error.message
+                                                    : "Visual resolution failed."
+                                                );
+                                              } finally {
+                                                setVisualsResolving(false);
+                                              }
+                                            }}
+                                          >
+                                            {visualsResolving
+                                              ? "Resolving visuals..."
+                                              : "Resolve Visuals 🎞️"}
+                                          </button>
+                                          </div>
+                                          )}
+
+                                          {visualsResolveError && (
+                                            <div
+                                              className="emptyState errorState"
+                                              style={{ marginTop: "14px" }}
+                                            >
+                                              {visualsResolveError}
+                                            </div>
+                                          )}
+
+                                          {visualsResolveResult && (
+                                            <div
+                                              className="emptyState"
+                                              style={{
+                                                marginTop: "14px",
+                                                marginBottom: "14px",
+                                              }}
+                                            >
+                                              <strong>VISUALS READY ✓</strong>
+                                              <div style={{ marginTop: "6px" }}>
+                                                {visualsResolveResult.resolvedCount} /{" "}
+                                                {visualsResolveResult.sceneCount} scenes resolved
+                                                {visualsResolveResult.failedCount > 0 &&
+                                                  ` · ${visualsResolveResult.failedCount} failed`}
+                                              </div>
+                                            </div>
+                                          )}
+
+                                          {visualsResolveResult &&
+                                            visualsResolveResult.failedCount === 0 &&
+                                            !bgmResult && (
+                                          <div
+                                            className="draftActions"
+                                            style={{ marginTop: "22px" }}
+                                          >
+                                            <button
+                                            className="primaryButton"
+                                            disabled={
+                                              bgmGenerating ||
+                                              videoRendering ||
+                                              !visualsResolveResult ||
+                                              visualsResolveResult.failedCount > 0
+                                            }
+                                            onClick={async () => {
+                                              setBgmGenerating(true);
+                                              setBgmError("");
+                                              setBgmResult(null);
+
+                                              try {
+                                                const response =
+                                                  await fetch(
+                                                    "/api/youtube/ai-studio/generate-bgm",
+                                                    {
+                                                      method: "POST",
+                                                      headers: {
+                                                        "Content-Type":
+                                                          "application/json",
+                                                      },
+                                                      body: JSON.stringify({
+                                                        jobId:
+                                                          voiceoverResult.jobId,
+                                                      }),
+                                                    }
+                                                  );
+
+                                                const data =
+                                                  await response.json();
+
+                                                if (!response.ok) {
+                                                  throw new Error(
+                                                    data.error ||
+                                                      "AI music generation failed."
+                                                  );
+                                                }
+
+                                                setBgmResult(data);
+                                              } catch (error) {
+                                                setBgmError(
+                                                  error instanceof Error
+                                                    ? error.message
+                                                    : "AI music generation failed."
+                                                );
+                                              } finally {
+                                                setBgmGenerating(false);
+                                              }
+                                            }}
+                                          >
+                                            {bgmGenerating
+                                              ? "Generating AI Music..."
+                                              : "Generate AI Music 🎵"}
+                                          </button>
+                                          </div>
+                                          )}
+
+                                          {bgmError && (
+                                            <div
+                                              className="emptyState errorState"
+                                              style={{
+                                                marginBottom: "14px",
+                                              }}
+                                            >
+                                              {bgmError}
+                                            </div>
+                                          )}
+
+                                          {bgmResult && (
+                                            <div
+                                              className="emptyState"
+                                              style={{
+                                                marginBottom: "14px",
+                                              }}
+                                            >
+                                              <strong>
+                                                AI MUSIC READY ✓
+                                              </strong>
+                                              <div
+                                                style={{
+                                                  marginTop: "6px",
+                                                }}
+                                              >
+                                                {
+                                                  bgmResult.bgm
+                                                    .durationSeconds
+                                                }
+                                                s ·{" "}
+                                                {
+                                                  bgmResult.bgm
+                                                    .model
+                                                }
+                                              </div>
+                                            </div>
+                                          )}
+
+                                          {visualsResolveResult &&
+                                            visualsResolveResult.failedCount === 0 &&
+                                            bgmResult &&
+                                            !videoRenderResult && (
+                                          <div
+                                            className="draftActions"
+                                            style={{ marginTop: "22px" }}
+                                          >
+                                            <button
+                                            className="primaryButton"
+                                            disabled={
+                                              videoRendering ||
+                                              !visualsResolveResult ||
+                                              visualsResolveResult.failedCount > 0 ||
+                                              !bgmResult
+                                            }
+                                            onClick={async () => {
+                                              setVideoRendering(true);
+                                              setVideoRenderError("");
+                                              setVideoRenderResult(null);
+
+                                              try {
+                                                const response =
+                                                  await fetch(
+                                                    "/api/youtube/ai-studio/render-video",
+                                                    {
+                                                      method: "POST",
+                                                      headers: {
+                                                        "Content-Type":
+                                                          "application/json",
+                                                      },
+                                                      body: JSON.stringify({
+                                                        jobId:
+                                                          voiceoverResult.jobId,
+                                                      }),
+                                                    }
+                                                  );
+
+                                                const data =
+                                                  await response.json();
+
+                                                if (!response.ok) {
+                                                  throw new Error(
+                                                    data.error ||
+                                                      "Video rendering failed."
+                                                  );
+                                                }
+
+                                                setVideoRenderResult(data);
+
+                                                if (!approvedProjectId) {
+                                                  throw new Error(
+                                                    "Approved project ID is missing."
+                                                  );
+                                                }
+
+                                                const {
+                                                  error: persistenceError,
+                                                } = await supabase
+                                                  .from("youtube_ai_projects")
+                                                  .update({
+                                                    render_result: data,
+                                                    updated_at:
+                                                      new Date().toISOString(),
+                                                  })
+                                                  .eq(
+                                                    "id",
+                                                    approvedProjectId
+                                                  );
+
+                                                if (persistenceError) {
+                                                  throw new Error(
+                                                    `Video rendered but could not be saved: ${persistenceError.message}`
+                                                  );
+                                                }
+                                              } catch (error) {
+                                                setVideoRenderError(
+                                                  error instanceof Error
+                                                    ? error.message
+                                                    : "Video rendering failed."
+                                                );
+                                              } finally {
+                                                setVideoRendering(false);
+                                              }
+                                            }}
+                                          >
+                                            {videoRendering
+                                              ? "Rendering video..."
+                                              : "Render Final Video 🎬"}
+                                          </button>
+                                          </div>
+                                          )}
+
+                                          {videoRenderError && (
+                                            <div
+                                              className="emptyState errorState"
+                                              style={{
+                                                marginTop: "14px",
+                                              }}
+                                            >
+                                              {videoRenderError}
+                                            </div>
+                                          )}
+
+                                          {videoRenderResult && (
+                                            <div
+                                              className="emptyState"
+                                              style={{
+                                                marginTop: "14px",
+                                              }}
+                                            >
+                                              <strong>
+                                                VIDEO READY ✓
+                                              </strong>
+                                              <div
+                                                style={{
+                                                  marginTop: "6px",
+                                                }}
+                                              >
+                                                {
+                                                  videoRenderResult.sceneCount
+                                                }{" "}
+                                                scenes rendered ·{" "}
+                                                {
+                                                  videoRenderResult.fileName
+                                                }
+                                              </div>
+
+                                              <video
+                                                key={
+                                                  videoRenderResult.jobId
+                                                }
+                                                controls
+                                                preload="metadata"
+                                                style={{
+                                                  width: "100%",
+                                                  marginTop: "16px",
+                                                  borderRadius: "12px",
+                                                  background: "#000",
+                                                }}
+                                                src={`/api/youtube/ai-studio/video-file?jobId=${encodeURIComponent(
+                                                  videoRenderResult.jobId
+                                                )}`}
+                                              >
+                                                Your browser does not support
+                                                video playback.
+                                              </video>
                                             </div>
                                           )}
                                         </div>

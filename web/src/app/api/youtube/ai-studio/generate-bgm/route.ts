@@ -1,0 +1,230 @@
+import { execFile } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+
+import { NextResponse } from "next/server";
+
+import { createClient } from "@/lib/supabase/server";
+
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
+const execFileAsync = promisify(execFile);
+
+type GenerateBgmRequest = {
+  jobId: string;
+  prompt?: string;
+};
+
+type JobManifest = {
+  jobId: string;
+  userId: string;
+  projectId: string;
+  status: string;
+  totalDurationSeconds: number;
+  [key: string]: unknown;
+};
+
+export async function POST(request: Request) {
+  try {
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const body = (await request.json()) as GenerateBgmRequest;
+
+    if (
+      !body.jobId ||
+      !/^[0-9a-f-]{36}$/i.test(body.jobId)
+    ) {
+      return NextResponse.json(
+        { error: "Valid jobId is required." },
+        { status: 400 }
+      );
+    }
+
+    const jobDirectory = path.join(
+      process.cwd(),
+      ".brahma",
+      "video-jobs",
+      body.jobId
+    );
+
+    const manifestPath = path.join(
+      jobDirectory,
+      "manifest.json"
+    );
+
+    const manifest = JSON.parse(
+      await readFile(manifestPath, "utf8")
+    ) as JobManifest;
+
+    if (
+      manifest.jobId !== body.jobId ||
+      manifest.userId !== user.id
+    ) {
+      return NextResponse.json(
+        { error: "Video job not found." },
+        { status: 404 }
+      );
+    }
+
+    const { data: project, error: projectError } =
+      await supabase
+        .from("youtube_ai_projects")
+        .select(
+          "id, status, source_video_title, recommended_angle, cluster_keywords"
+        )
+        .eq("id", manifest.projectId)
+        .eq("user_id", user.id)
+        .eq("status", "approved")
+        .single();
+
+    if (projectError || !project) {
+      return NextResponse.json(
+        { error: "Approved AI project not found." },
+        { status: 404 }
+      );
+    }
+
+    const bgmDirectory = path.join(
+      jobDirectory,
+      "bgm"
+    );
+
+    await mkdir(bgmDirectory, {
+      recursive: true,
+    });
+
+    const bgmPath = path.join(
+      bgmDirectory,
+      "background.wav"
+    );
+
+    const topicParts = [
+      project.source_video_title,
+      project.recommended_angle,
+      ...(Array.isArray(project.cluster_keywords)
+        ? project.cluster_keywords.slice(0, 5)
+        : []),
+    ]
+      .filter(
+        (value): value is string =>
+          typeof value === "string" &&
+          value.trim().length > 0
+      )
+      .map((value) => value.trim());
+
+    const topicContext =
+      topicParts.join(", ").slice(0, 280) ||
+      "modern technology documentary";
+
+    const dynamicPrompt =
+      `Instrumental background music for a YouTube documentary about: ${topicContext}. ` +
+      "Match the subject's mood while remaining subtle beneath narration. " +
+      "Cinematic, professional, atmospheric, evolving arrangement, gentle rhythm, " +
+      "clean background underscore, no vocals.";
+
+    const prompt =
+      body.prompt?.trim().slice(0, 500) ||
+      dynamicPrompt.slice(0, 500);
+
+    const negativePrompt =
+      "vocals, singing, speech, dialogue, aggressive drums, harsh sounds, abrupt ending, silence";
+
+    const sa3Directory = path.join(
+      process.cwd(),
+      "tools",
+      "stable-audio-3",
+      "optimized",
+      "mlx"
+    );
+
+    const sa3Path = path.join(
+      sa3Directory,
+      "sa3"
+    );
+
+    await execFileAsync(
+      sa3Path,
+      [
+        "--prompt",
+        prompt,
+        "--negative-prompt",
+        negativePrompt,
+        "--cfg",
+        "3.0",
+        "--dit",
+        "sm-music",
+        "--decoder",
+        "same-s",
+        "--seconds",
+        "30",
+        "--out",
+        bgmPath,
+      ],
+      {
+        cwd: sa3Directory,
+        timeout: 240_000,
+        maxBuffer: 10 * 1024 * 1024,
+      }
+    );
+
+    const updatedManifest = {
+      ...manifest,
+
+      bgm: {
+        enabled: true,
+        provider: "stable-audio-3-mlx",
+        model: "sm-music",
+        fileName: "background.wav",
+        relativePath: "bgm/background.wav",
+        durationSeconds: 30,
+        prompt,
+        negativePrompt,
+        cfg: 3,
+        generatedAt: new Date().toISOString(),
+      },
+    };
+
+    await writeFile(
+      manifestPath,
+      JSON.stringify(updatedManifest, null, 2),
+      "utf8"
+    );
+
+    return NextResponse.json({
+      jobId: body.jobId,
+      status: "bgm-ready",
+      bgm: updatedManifest.bgm,
+    });
+  } catch (error) {
+    console.error(
+      "Brahma BGM generation error:",
+      error
+    );
+
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Unknown BGM generation error.";
+
+    return NextResponse.json(
+      {
+        error: `BGM generation failed: ${message}`,
+      },
+      { status: 500 }
+    );
+  }
+}

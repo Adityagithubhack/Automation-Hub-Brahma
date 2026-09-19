@@ -1,0 +1,505 @@
+import { NextRequest, NextResponse } from "next/server";
+import { mkdir, readFile, writeFile } from "fs/promises";
+import path from "path";
+import { spawn } from "child_process";
+
+import sharp from "sharp";
+
+import { createClient } from "@/lib/supabase/server";
+
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
+type VoiceManifest = {
+  jobId: string;
+  userId: string;
+  projectId: string;
+  status: string;
+  totalDurationSeconds: number;
+  bgm?: {
+    enabled: boolean;
+    provider: string;
+    model: string;
+    fileName: string;
+    relativePath: string;
+    durationSeconds: number;
+    prompt: string;
+    negativePrompt?: string;
+    cfg?: number;
+    generatedAt?: string;
+  };
+  scenes: {
+    sceneNumber: number;
+    fileName: string;
+    durationSeconds: number;
+    narration: string;
+    caption?: string;
+    visualAsset?: {
+      provider: "pexels";
+      pexelsVideoId: number;
+      fileName: string;
+      relativePath: string;
+      sourceUrl: string;
+      creatorName: string;
+      creatorUrl: string;
+      width: number;
+      height: number;
+      durationSeconds: number;
+      resolvedQuery: string;
+    };
+  }[];
+};
+
+function escapeXml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function buildCaptionLines(text: string) {
+  const words = text
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 14);
+
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const candidate = current
+      ? `${current} ${word}`
+      : word;
+
+    if (candidate.length > 34 && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+
+  if (current) {
+    lines.push(current);
+  }
+
+  return lines.slice(0, 2);
+}
+
+async function createCaptionPng(
+  outputPath: string,
+  caption: string
+) {
+  const lines = buildCaptionLines(caption);
+
+  if (!lines.length) {
+    return;
+  }
+
+  const lineHeight = 74;
+  const firstY = lines.length === 1 ? 132 : 96;
+
+  const textSvg = lines
+    .map(
+      (line, index) =>
+        `<text x="800" y="${firstY + index * lineHeight}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="58" font-weight="700" fill="white" stroke="black" stroke-width="5" paint-order="stroke">${escapeXml(line)}</text>`
+    )
+    .join("");
+
+  const svg = `
+    <svg width="1600" height="220"
+      xmlns="http://www.w3.org/2000/svg">
+      <rect
+        x="40"
+        y="20"
+        width="1520"
+        height="180"
+        rx="28"
+        fill="black"
+        fill-opacity="0.58"
+      />
+      ${textSvg}
+    </svg>
+  `;
+
+  await sharp(Buffer.from(svg))
+    .png()
+    .toFile(outputPath);
+}
+
+function runCommand(
+  command: string,
+  args: string[]
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+
+    let stderr = "";
+
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+
+    child.on("error", reject);
+
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve();
+        return;
+      }
+
+      reject(
+        new Error(
+          `FFmpeg exited with code ${code}: ${stderr.slice(-3000)}`
+        )
+      );
+    });
+  });
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
+    const body = (await request.json()) as {
+      jobId?: string;
+    };
+
+    const jobId = body.jobId?.trim();
+
+    if (
+      !jobId ||
+      !/^[0-9a-f-]{36}$/i.test(jobId)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid video job ID." },
+        { status: 400 }
+      );
+    }
+
+    const jobDirectory = path.join(
+      process.cwd(),
+      ".brahma",
+      "video-jobs",
+      jobId
+    );
+
+    const manifestPath = path.join(
+      jobDirectory,
+      "manifest.json"
+    );
+
+    const manifest = JSON.parse(
+      await readFile(manifestPath, "utf8")
+    ) as VoiceManifest;
+
+    if (
+      manifest.jobId !== jobId ||
+      manifest.userId !== user.id
+    ) {
+      return NextResponse.json(
+        { error: "Video job not found." },
+        { status: 404 }
+      );
+    }
+
+    const {
+      data: project,
+      error: projectError,
+    } = await supabase
+      .from("youtube_ai_projects")
+      .select("id, user_id, status")
+      .eq("id", manifest.projectId)
+      .eq("user_id", user.id)
+      .eq("status", "approved")
+      .single();
+
+    if (projectError || !project) {
+      return NextResponse.json(
+        { error: "Approved AI Studio project not found." },
+        { status: 404 }
+      );
+    }
+
+    if (!manifest.scenes.length) {
+      return NextResponse.json(
+        { error: "Voiceover job contains no scenes." },
+        { status: 400 }
+      );
+    }
+
+    const ffmpegPath = "/opt/homebrew/bin/ffmpeg";
+
+    const renderDirectory = path.join(
+      jobDirectory,
+      "render"
+    );
+
+    await mkdir(renderDirectory, {
+      recursive: true,
+    });
+
+    const captionDirectory = path.join(
+      renderDirectory,
+      "captions"
+    );
+
+    await mkdir(captionDirectory, {
+      recursive: true,
+    });
+
+    const renderedScenes: string[] = [];
+
+    for (const scene of manifest.scenes) {
+      const audioPath = path.join(
+        jobDirectory,
+        "audio",
+        scene.fileName
+      );
+
+      const sceneFileName = `scene-${String(
+        scene.sceneNumber
+      ).padStart(3, "0")}.mp4`;
+
+      const sceneOutputPath = path.join(
+        renderDirectory,
+        sceneFileName
+      );
+
+      if (!scene.visualAsset?.relativePath) {
+        throw new Error(
+          `Scene ${scene.sceneNumber} has no resolved visual asset.`
+        );
+      }
+
+      const visualPath = path.join(
+        jobDirectory,
+        scene.visualAsset.relativePath
+      );
+
+      const sceneDuration = Math.max(
+        0.1,
+        scene.durationSeconds
+      );
+
+      const captionText =
+        scene.caption?.trim() ||
+        scene.narration
+          .replace(/\s+/g, " ")
+          .trim()
+          .split(" ")
+          .slice(0, 9)
+          .join(" ");
+
+      const captionPath = path.join(
+        captionDirectory,
+        `scene-${String(
+          scene.sceneNumber
+        ).padStart(3, "0")}.png`
+      );
+
+      await createCaptionPng(
+        captionPath,
+        captionText
+      );
+
+      await runCommand(ffmpegPath, [
+        "-y",
+        "-stream_loop",
+        "-1",
+        "-i",
+        visualPath,
+        "-i",
+        audioPath,
+        "-filter_complex",
+        `[0:v]scale=2048:1152:force_original_aspect_ratio=increase,crop=2048:1152,zoompan=z='min(zoom+0.00035,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30,setsar=1,fade=t=in:st=0:d=0.20,fade=t=out:st=${Math.max(0, sceneDuration - 0.20).toFixed(3)}:d=0.20[v]`,
+        "-map",
+        "[v]",
+        "-map",
+        "1:a:0",
+        "-t",
+        sceneDuration.toFixed(3),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        sceneOutputPath,
+      ]);
+
+      renderedScenes.push(sceneFileName);
+    }
+
+    const concatPath = path.join(
+      renderDirectory,
+      "concat.txt"
+    );
+
+    const concatContents = renderedScenes
+      .map(
+        (fileName) =>
+          `file '${fileName.replace(/'/g, "'\\''")}'`
+      )
+      .join("\n");
+
+    await writeFile(
+      concatPath,
+      `${concatContents}\n`,
+      "utf8"
+    );
+
+    const finalFileName = "final-video.mp4";
+
+    const finalOutputPath = path.join(
+      jobDirectory,
+      finalFileName
+    );
+
+    const concatenatedVideoPath = path.join(
+      renderDirectory,
+      "concatenated-video.mp4"
+    );
+
+    await runCommand(ffmpegPath, [
+      "-y",
+      "-f",
+      "concat",
+      "-safe",
+      "0",
+      "-i",
+      concatPath,
+      "-c",
+      "copy",
+      "-movflags",
+      "+faststart",
+      concatenatedVideoPath,
+    ]);
+
+    const bgmRelativePath =
+      manifest.bgm?.enabled
+        ? manifest.bgm.relativePath
+        : null;
+
+    if (bgmRelativePath) {
+      const bgmPath = path.join(
+        jobDirectory,
+        bgmRelativePath
+      );
+
+      const totalDuration =
+        Math.max(
+          0.1,
+          manifest.totalDurationSeconds
+        );
+
+      const fadeOutStart =
+        Math.max(0, totalDuration - 2);
+
+      await runCommand(ffmpegPath, [
+        "-y",
+        "-i",
+        concatenatedVideoPath,
+        "-stream_loop",
+        "-1",
+        "-i",
+        bgmPath,
+        "-filter_complex",
+        `[1:a]volume=0.08,afade=t=in:st=0:d=1.5,afade=t=out:st=${fadeOutStart.toFixed(
+          3
+        )}:d=2[bgm];[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=0[aout]`,
+        "-map",
+        "0:v:0",
+        "-map",
+        "[aout]",
+        "-t",
+        totalDuration.toFixed(3),
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        finalOutputPath,
+      ]);
+    } else {
+      await runCommand(ffmpegPath, [
+        "-y",
+        "-i",
+        concatenatedVideoPath,
+        "-c",
+        "copy",
+        "-movflags",
+        "+faststart",
+        finalOutputPath,
+      ]);
+    }
+
+    const updatedManifest = {
+      ...manifest,
+      status: "render-ready",
+      render: {
+        fileName: finalFileName,
+        relativePath: finalFileName,
+        sceneCount: renderedScenes.length,
+        renderedAt: new Date().toISOString(),
+      },
+    };
+
+    await writeFile(
+      manifestPath,
+      JSON.stringify(updatedManifest, null, 2),
+      "utf8"
+    );
+
+    return NextResponse.json({
+      jobId,
+      status: "render-ready",
+      fileName: finalFileName,
+      sceneCount: renderedScenes.length,
+      totalDurationSeconds:
+        manifest.totalDurationSeconds,
+    });
+  } catch (error) {
+    console.error(
+      "Brahma video render error:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Video rendering failed.",
+      },
+      { status: 500 }
+    );
+  }
+}
