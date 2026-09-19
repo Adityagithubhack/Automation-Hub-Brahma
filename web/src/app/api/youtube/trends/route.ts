@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
   calculateTrendRanking,
+  calculateTopicClustering,
   type RawYouTubeVideo,
 } from "@/lib/youtube/trend-ranking";
 
@@ -505,9 +506,14 @@ export async function GET(
         })
       );
 
-    const videos =
+    const rankedVideos =
       calculateTrendRanking(
         rawVideos
+      );
+
+    const videos =
+      calculateTopicClustering(
+        rankedVideos
       );
 
     const topFiveCount =

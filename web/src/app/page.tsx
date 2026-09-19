@@ -1766,9 +1766,10 @@ export default function Home() {
 
                             <button
                               className="primaryButton"
-                              onClick={() =>
-                                setActiveTab("ai-studio")
-                              }
+                              onClick={() => {
+                                setSelectedTrendVideo(video);
+                                setActiveTab("ai-studio");
+                              }}
                             >
                               Create video →
                             </button>
