@@ -38,6 +38,7 @@ type Scene = {
 
 type GenerateVoiceoverRequest = {
   projectId: string;
+  targetVideoMinutes?: number;
   scenes: Scene[];
   voice?: string;
   rate?: number;
@@ -84,6 +85,24 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json()) as GenerateVoiceoverRequest;
+
+    const requestedVideoMinutes = Number(
+      body.targetVideoMinutes ?? 10
+    );
+
+    const targetVideoMinutes = Math.max(
+      0.5,
+      Math.min(
+        30,
+        Number.isFinite(requestedVideoMinutes)
+          ? requestedVideoMinutes
+          : 10
+      )
+    );
+
+    const targetDurationSeconds = Math.round(
+      targetVideoMinutes * 60
+    );
 
     if (!body.projectId) {
       return NextResponse.json(
@@ -278,6 +297,55 @@ export async function POST(request: Request) {
         .toFixed(3)
     );
 
+    const totalNarrationWords = generatedScenes.reduce(
+      (sum, scene) =>
+        sum +
+        scene.narration
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean).length,
+      0
+    );
+
+    const durationDifferenceSeconds = Number(
+      (
+        totalDurationSeconds -
+        targetDurationSeconds
+      ).toFixed(3)
+    );
+
+    const durationDifferencePercent = Number(
+      (
+        (durationDifferenceSeconds /
+          targetDurationSeconds) *
+        100
+      ).toFixed(2)
+    );
+
+    const effectiveWpm =
+      totalDurationSeconds > 0
+        ? Number(
+            (
+              totalNarrationWords /
+              (totalDurationSeconds / 60)
+            ).toFixed(1)
+          )
+        : 0;
+
+    const durationTargetMet =
+      Math.abs(durationDifferencePercent) <= 5;
+
+    const durationDiagnostics = {
+      targetVideoMinutes,
+      targetDurationSeconds,
+      actualDurationSeconds: totalDurationSeconds,
+      durationDifferenceSeconds,
+      durationDifferencePercent,
+      durationTargetMet,
+      totalNarrationWords,
+      effectiveWpm,
+    };
+
     const manifest = {
       jobId,
       userId: user.id,
@@ -290,6 +358,7 @@ export async function POST(request: Request) {
       },
       audioDirectory: "audio",
       totalDurationSeconds,
+      durationDiagnostics,
       scenes: generatedScenes,
       createdAt: new Date().toISOString(),
     };
@@ -305,6 +374,7 @@ export async function POST(request: Request) {
       status: "voiceover-ready",
       voice: manifest.voice,
       totalDurationSeconds,
+      durationDiagnostics,
       sceneCount: generatedScenes.length,
       scenes: generatedScenes.map((scene) => ({
         sceneNumber: scene.sceneNumber,

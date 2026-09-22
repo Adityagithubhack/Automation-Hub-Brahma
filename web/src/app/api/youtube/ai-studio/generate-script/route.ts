@@ -22,7 +22,7 @@ const outputSchema = {
     },
     sections: {
       type: "array",
-      minItems: 5,
+      minItems: 1,
       maxItems: 10,
       items: {
         type: "object",
@@ -184,7 +184,17 @@ export async function POST(request: Request) {
       },
     };
 
-    const response = await fetch(
+    let response: Response | null = null;
+    let data: any = null;
+
+    const maxInitialGenerationAttempts = 3;
+
+    for (
+      let initialGenerationAttempt = 1;
+      initialGenerationAttempt <= maxInitialGenerationAttempts;
+      initialGenerationAttempt += 1
+    ) {
+      response = await fetch(
       "https://api.groq.com/openai/v1/chat/completions",
       {
         method: "POST",
@@ -233,7 +243,12 @@ Produce:
 - one final title
 - one strong opening hook
 - a concise intro
-- 5 to 10 main sections
+- Use a section count appropriate for the requested duration:
+  - 0.5 to 2 minutes: 1 to 3 main sections
+  - over 2 to 8 minutes: 3 to 6 main sections
+  - over 8 to 15 minutes: 4 to 8 main sections
+  - over 15 to 30 minutes: 5 to 10 main sections
+- The total spoken-word target is more important than maximizing the number of sections
 - full spoken narration for every section
 - visual/B-roll notes for every section
 - an outro
@@ -264,20 +279,44 @@ VIDEO DURATION REQUIREMENT:
           },
         }),
       }
-    );
+    );;
 
-    const data = await response.json();
+      data = await response.json();
 
-    if (!response.ok) {
+      if (response.ok) {
+        break;
+      }
+
+      const providerCode = data?.error?.code;
+      const isSchemaGenerationFailure =
+        response.status === 400 &&
+        providerCode === "json_validate_failed";
+
+      const isRetryable =
+        isSchemaGenerationFailure ||
+        response.status >= 500;
+
       console.error(
-        "Groq script generation failed:",
-        data
+        `[BRAHMA GROQ ERROR] attempt=${initialGenerationAttempt} status=${response.status} statusText=${response.statusText} code=${providerCode ?? "unknown"} retryable=${isRetryable} body=${JSON.stringify(data)}`
       );
 
+      if (
+        !isRetryable ||
+        initialGenerationAttempt >= maxInitialGenerationAttempts
+      ) {
+        break;
+      }
+
+      await new Promise((resolve) =>
+        setTimeout(resolve, initialGenerationAttempt * 1500)
+      );
+    }
+
+    if (!response || !response.ok) {
       return NextResponse.json(
         {
           error: "AI script generation failed.",
-          providerStatus: response.status,
+          providerStatus: response?.status ?? 502,
         },
         { status: 502 }
       );
@@ -307,7 +346,7 @@ VIDEO DURATION REQUIREMENT:
       );
     }
 
-    // AUTO LONG-FORM REPAIR
+    // SCRIPT DURATION DIAGNOSTICS
     const countSpokenWords = (candidate: any) => {
       const spoken = [
         candidate?.hook,
@@ -330,124 +369,11 @@ VIDEO DURATION REQUIREMENT:
         .filter(Boolean).length;
     };
 
-    const targetWordCountMin = minimumWordCount;
-    const targetWordCountMax = maximumWordCount;
-
-    let expansionAttempts = 0;
-
-    while (
-      countSpokenWords(script) < minimumWordCount &&
-      expansionAttempts < 2
-    ) {
-      expansionAttempts += 1;
-
-      const currentWordCount =
-        countSpokenWords(script);
-
-      const expansionResponse = await fetch(
-        "https://api.groq.com/openai/v1/chat/completions",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: "openai/gpt-oss-20b",
-            reasoning_effort: "low",
-
-            messages: [
-              {
-                role: "system",
-                content: `You are the long-form script repair engine inside Automation Hub — Brahma.
-
-Your job is to expand an already approved and generated YouTube script without changing its core concept.
-
-Rules:
-
-- Preserve the approved creative direction.
-- Preserve the overall meaning and factual boundaries.
-- Do not copy the source trend video.
-- Do not invent unsupported factual claims.
-- Do not add filler, repetition, fake suspense, or meaningless padding.
-- Add useful explanation, context, examples, comparisons, implications, transitions, and practical takeaways.
-- Keep narration natural for professional spoken delivery.
-- Keep visual notes useful and concise.
-- Return the COMPLETE repaired script, not only the added text.
-- Target approximately ${targetWordCountMin}–${targetWordCountMax} spoken words.
-- The finished script must be suitable for approximately ${targetVideoMinutes} minutes of narration.
-- Human approval remains required before publishing.`,
-              },
-              {
-                role: "user",
-                content: `The current script is too short.
-
-Current spoken word count: ${currentWordCount}
-Minimum acceptable spoken word count: ${minimumWordCount}
-Preferred range: ${targetWordCountMin}–${targetWordCountMax}
-
-Approved project context:
-
-${JSON.stringify(context, null, 2)}
-
-Current script:
-
-${JSON.stringify(script, null, 2)}
-
-Rewrite and expand the COMPLETE script.
-
-Important:
-- Keep the same approved concept.
-- Expand weak or short sections substantially.
-- Prefer useful depth over adding many unnecessary sections.
-- Do not merely repeat existing sentences using different wording.
-- Make the narration genuinely long enough for long-form YouTube delivery.`,
-              },
-            ],
-
-            response_format: {
-              type: "json_schema",
-              json_schema: {
-                name: "youtube_full_script_expanded",
-                strict: true,
-                schema: outputSchema,
-              },
-            },
-          }),
-        }
-      );
-
-      const expansionData =
-        await expansionResponse.json();
-
-      if (!expansionResponse.ok) {
-        console.error(
-          "Groq script expansion failed:",
-          expansionData
-        );
-        break;
-      }
-
-      const expandedOutput =
-        expansionData.choices?.[0]?.message?.content;
-
-      if (!expandedOutput) {
-        console.error(
-          "Groq expansion returned no content."
-        );
-        break;
-      }
-
-      try {
-        script = JSON.parse(expandedOutput);
-      } catch (error) {
-        console.error(
-          "Groq expansion returned invalid JSON:",
-          error
-        );
-        break;
-      }
-    }
+    // Duration repair is intentionally disabled.
+    // Brahma accepts the first valid generated script to conserve AI tokens.
+    // Word-count and duration diagnostics are still calculated below.
+    const expansionAttempts = 0;
+    const shorteningAttempts = 0;
 
     const spokenText = [
       script.hook,
@@ -487,6 +413,7 @@ Important:
         wordCount >= minimumWordCount &&
         wordCount <= maximumWordCount,
       expansionAttempts,
+      shorteningAttempts,
       script,
     });
   } catch (error) {

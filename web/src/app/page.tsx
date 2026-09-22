@@ -256,6 +256,18 @@ export default function Home() {
     callToAction: string;
   } | null>(null);
 
+  const [aiScriptDiagnostics, setAiScriptDiagnostics] = useState<{
+    wordCount: number;
+    estimatedMinutes: number;
+    targetVideoMinutes: number;
+    targetWordCount: number;
+    minimumWordCount: number;
+    maximumWordCount: number;
+    durationTargetMet: boolean;
+    expansionAttempts: number;
+    shorteningAttempts: number;
+  } | null>(null);
+
   const [scenePlanLoading, setScenePlanLoading] = useState(false);
   const [scenePlanError, setScenePlanError] = useState("");
 
@@ -286,6 +298,16 @@ export default function Home() {
     jobId: string;
     status: string;
     totalDurationSeconds: number;
+    durationDiagnostics: {
+      targetVideoMinutes: number;
+      targetDurationSeconds: number;
+      actualDurationSeconds: number;
+      durationDifferenceSeconds: number;
+      durationDifferencePercent: number;
+      durationTargetMet: boolean;
+      totalNarrationWords: number;
+      effectiveWpm: number;
+    };
     sceneCount: number;
     voice: {
       name: string;
@@ -2938,6 +2960,26 @@ export default function Home() {
 
                                       setAiScript(data.script);
 
+                                      setAiScriptDiagnostics({
+                                        wordCount: data.wordCount,
+                                        estimatedMinutes:
+                                          data.estimatedMinutes,
+                                        targetVideoMinutes:
+                                          data.targetVideoMinutes,
+                                        targetWordCount:
+                                          data.targetWordCount,
+                                        minimumWordCount:
+                                          data.minimumWordCount,
+                                        maximumWordCount:
+                                          data.maximumWordCount,
+                                        durationTargetMet:
+                                          data.durationTargetMet,
+                                        expansionAttempts:
+                                          data.expansionAttempts,
+                                        shorteningAttempts:
+                                          data.shorteningAttempts,
+                                      });
+
                                       const { error: persistenceError } =
                                         await supabase
                                           .from("youtube_ai_projects")
@@ -3006,6 +3048,45 @@ export default function Home() {
                                 <span className="cardEyebrow">
                                   GENERATED SCRIPT
                                 </span>
+
+                                {aiScriptDiagnostics && (
+                                  <div
+                                    className="emptyState"
+                                    style={{
+                                      marginTop: "12px",
+                                      textAlign: "left",
+                                    }}
+                                  >
+                                    <strong>
+                                      {aiScriptDiagnostics.durationTargetMet
+                                        ? "DURATION TARGET MET"
+                                        : "OUT OF DURATION RANGE"}
+                                    </strong>
+
+                                    <div style={{ marginTop: "8px" }}>
+                                      Target:{" "}
+                                      {aiScriptDiagnostics.targetWordCount} words
+                                      {" · "}
+                                      Generated:{" "}
+                                      {aiScriptDiagnostics.wordCount} words
+                                      {" · "}
+                                      Allowed:{" "}
+                                      {aiScriptDiagnostics.minimumWordCount}–
+                                      {aiScriptDiagnostics.maximumWordCount}
+                                      {" · "}
+                                      Estimated:{" "}
+                                      {aiScriptDiagnostics.estimatedMinutes} min
+                                    </div>
+
+                                    <div style={{ marginTop: "6px" }}>
+                                      Expansion attempts:{" "}
+                                      {aiScriptDiagnostics.expansionAttempts}
+                                      {" · "}
+                                      Shortening attempts:{" "}
+                                      {aiScriptDiagnostics.shorteningAttempts}
+                                    </div>
+                                  </div>
+                                )}
 
                                 <h3 style={{ marginTop: "10px" }}>
                                   {aiScript.title}
@@ -3602,6 +3683,13 @@ export default function Home() {
                                             setVoiceoverError("");
                                             setVoiceoverResult(null);
 
+                                            // A new voiceover creates a new media job.
+                                            // Invalidate all downstream artifacts from the previous job.
+                                            setVisualsResolveResult(null);
+                                            setVisualsResolveError("");
+                                            setBgmResult(null);
+                                            setVideoRenderResult(null);
+
                                             try {
                                               const response =
                                                 await fetch(
@@ -3615,6 +3703,7 @@ export default function Home() {
                                                     body: JSON.stringify({
                                                       projectId:
                                                         approvedProjectId,
+                                                      targetVideoMinutes,
                                                       scenes:
                                                         scenePlan.scenes.map(
                                                           (scene) => ({
@@ -3793,62 +3882,63 @@ export default function Home() {
                                             )
                                           )}
 
-                                          {voiceoverResult.totalDurationSeconds <
-                                            targetVideoMinutes *
-                                              60 *
-                                              0.9 && (
-                                            <div
-                                              className="emptyState errorState"
-                                              style={{
-                                                marginTop: "14px",
-                                              }}
-                                            >
-                                              Narration is shorter than
-                                              the selected{" "}
-                                              {targetVideoMinutes}-minute
-                                              target. Script expansion is
-                                              recommended before final
-                                              render.
+                                          <div
+                                            className="emptyState"
+                                            style={{
+                                              marginTop: "14px",
+                                            }}
+                                          >
+                                            <div>
+                                              Target:{" "}
+                                              {voiceoverResult.durationDiagnostics.targetVideoMinutes} min
                                             </div>
-                                          )}
+                                            <div>
+                                              Actual narration:{" "}
+                                              {(
+                                                voiceoverResult.durationDiagnostics.actualDurationSeconds /
+                                                60
+                                              ).toFixed(2)} min
+                                            </div>
+                                            <div>
+                                              Difference:{" "}
+                                              {voiceoverResult.durationDiagnostics.durationDifferenceSeconds > 0
+                                                ? "+"
+                                                : ""}
+                                              {voiceoverResult.durationDiagnostics.durationDifferenceSeconds.toFixed(
+                                                1
+                                              )}s ({voiceoverResult.durationDiagnostics.durationDifferencePercent > 0
+                                                ? "+"
+                                                : ""}
+                                              {voiceoverResult.durationDiagnostics.durationDifferencePercent.toFixed(
+                                                2
+                                              )}%)
+                                            </div>
+                                            <div>
+                                              Voice speed:{" "}
+                                              {voiceoverResult.durationDiagnostics.effectiveWpm} WPM
+                                            </div>
+                                          </div>
 
-                                          {voiceoverResult.totalDurationSeconds >=
-                                            targetVideoMinutes *
-                                              60 *
-                                              0.9 &&
-                                            voiceoverResult.totalDurationSeconds <
-                                              targetVideoMinutes *
-                                                60 *
-                                                1.1 && (
-                                              <div
-                                                className="emptyState"
-                                                style={{
-                                                  marginTop: "14px",
-                                                }}
-                                              >
-                                                Duration target reached ✓
-                                                {" "}
-                                                Selected target:{" "}
-                                                {targetVideoMinutes} min.
-                                              </div>
-                                            )}
-
-                                          {voiceoverResult.totalDurationSeconds >=
-                                            targetVideoMinutes *
-                                              60 *
-                                              1.1 && (
+                                          {voiceoverResult.durationDiagnostics.durationTargetMet ? (
                                             <div
                                               className="emptyState"
                                               style={{
                                                 marginTop: "14px",
                                               }}
                                             >
-                                              Narration is longer than
-                                              the selected{" "}
-                                              {targetVideoMinutes}-minute
-                                              target.
+                                              Duration target reached ✓
                                             </div>
-                                          )}
+                                          ) : voiceoverResult.durationDiagnostics.durationDifferenceSeconds < 0 ? (
+                                            <div
+                                              className="emptyState errorState"
+                                              style={{
+                                                marginTop: "14px",
+                                              }}
+                                            >
+                                              Narration is shorter than the selected target. Script
+                                              expansion is recommended before final render.
+                                            </div>
+                                          ) : null}
                                         </div>
                                       )}
 

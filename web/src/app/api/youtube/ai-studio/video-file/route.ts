@@ -43,12 +43,25 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const jobDirectory = path.join(
+    const jobsRoot = path.resolve(
       process.cwd(),
       ".brahma",
-      "video-jobs",
+      "video-jobs"
+    );
+
+    const jobDirectory = path.resolve(
+      jobsRoot,
       jobId
     );
+
+    if (
+      path.dirname(jobDirectory) !== jobsRoot
+    ) {
+      return NextResponse.json(
+        { error: "Invalid video job path." },
+        { status: 400 }
+      );
+    }
 
     const manifestPath = path.join(
       jobDirectory,
@@ -92,7 +105,7 @@ export async function GET(request: NextRequest) {
 
     const videoPath = path.join(
       jobDirectory,
-      safeFileName
+      "final-video.mp4"
     );
 
     const fileStats = await stat(videoPath);

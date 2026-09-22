@@ -195,12 +195,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const jobDirectory = path.join(
+    const jobsRoot = path.resolve(
       process.cwd(),
       ".brahma",
-      "video-jobs",
+      "video-jobs"
+    );
+
+    const jobDirectory = path.resolve(
+      jobsRoot,
       jobId
     );
+
+    if (
+      path.dirname(jobDirectory) !== jobsRoot
+    ) {
+      return NextResponse.json(
+        { error: "Invalid video job path." },
+        { status: 400 }
+      );
+    }
 
     const manifestPath = path.join(
       jobDirectory,
@@ -290,9 +303,14 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const visualFileName = `scene-${String(
+        scene.sceneNumber
+      ).padStart(3, "0")}.mp4`;
+
       const visualPath = path.join(
         jobDirectory,
-        scene.visualAsset.relativePath
+        "visuals",
+        visualFileName
       );
 
       const sceneDuration = Math.max(
@@ -408,7 +426,8 @@ export async function POST(request: NextRequest) {
     if (bgmRelativePath) {
       const bgmPath = path.join(
         jobDirectory,
-        bgmRelativePath
+        "bgm",
+        "background.wav"
       );
 
       const totalDuration =
