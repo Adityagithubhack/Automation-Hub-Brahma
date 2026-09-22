@@ -522,6 +522,194 @@ export async function GET(
     );
 
     /*
+     * Previous equal-length period for comparison.
+     * Lifetime intentionally has no previous period.
+     */
+    let comparison: {
+      startDate: string;
+      endDate: string;
+      analytics: {
+        views: number;
+        estimatedMinutesWatched: number;
+        likes: number;
+        comments: number;
+        shares: number;
+        subscribersGained: number;
+        subscribersLost: number;
+        netSubscribers: number;
+      };
+    } | null = null;
+
+    if (range !== "lifetime") {
+      const periodDays =
+        range === "7d"
+          ? 7
+          : range === "90d"
+            ? 90
+            : 28;
+
+      const previousEndDate =
+        new Date(startDate);
+
+      previousEndDate.setUTCDate(
+        previousEndDate.getUTCDate() - 1
+      );
+
+      const previousStartDate =
+        new Date(previousEndDate);
+
+      previousStartDate.setUTCDate(
+        previousStartDate.getUTCDate() -
+          (periodDays - 1)
+      );
+
+      const previousStartDateString =
+        previousStartDate
+          .toISOString()
+          .slice(0, 10);
+
+      const previousEndDateString =
+        previousEndDate
+          .toISOString()
+          .slice(0, 10);
+
+      const comparisonUrl =
+        new URL(
+          "https://youtubeanalytics.googleapis.com/v2/reports"
+        );
+
+      comparisonUrl.searchParams.set(
+        "ids",
+        "channel==MINE"
+      );
+
+      comparisonUrl.searchParams.set(
+        "startDate",
+        previousStartDateString
+      );
+
+      comparisonUrl.searchParams.set(
+        "endDate",
+        previousEndDateString
+      );
+
+      comparisonUrl.searchParams.set(
+        "metrics",
+        [
+          "views",
+          "estimatedMinutesWatched",
+          "likes",
+          "comments",
+          "shares",
+          "subscribersGained",
+          "subscribersLost",
+        ].join(",")
+      );
+
+      comparisonUrl.searchParams.set(
+        "filters",
+        `video==${videoId}`
+      );
+
+      const comparisonResponse =
+        await authorizedFetch(
+          comparisonUrl
+        );
+
+      const comparisonData =
+        await comparisonResponse.json();
+
+      if (comparisonResponse.ok) {
+        const comparisonHeaders =
+          Array.isArray(
+            comparisonData?.columnHeaders
+          )
+            ? comparisonData.columnHeaders
+            : [];
+
+        const comparisonRow =
+          Array.isArray(
+            comparisonData?.rows?.[0]
+          )
+            ? comparisonData.rows[0]
+            : [];
+
+        const comparisonMetrics:
+          Record<string, number> = {};
+
+        comparisonHeaders.forEach(
+          (
+            header: {
+              name?: string;
+            },
+            index: number
+          ) => {
+            if (!header?.name) {
+              return;
+            }
+
+            comparisonMetrics[
+              header.name
+            ] = Number(
+              comparisonRow[index] ?? 0
+            );
+          }
+        );
+
+        const subscribersGained =
+          comparisonMetrics.subscribersGained ??
+          0;
+
+        const subscribersLost =
+          comparisonMetrics.subscribersLost ??
+          0;
+
+        comparison = {
+          startDate:
+            previousStartDateString,
+          endDate:
+            previousEndDateString,
+
+          analytics: {
+            views:
+              comparisonMetrics.views ??
+              0,
+
+            estimatedMinutesWatched:
+              comparisonMetrics
+                .estimatedMinutesWatched ??
+              0,
+
+            likes:
+              comparisonMetrics.likes ??
+              0,
+
+            comments:
+              comparisonMetrics.comments ??
+              0,
+
+            shares:
+              comparisonMetrics.shares ??
+              0,
+
+            subscribersGained,
+
+            subscribersLost,
+
+            netSubscribers:
+              subscribersGained -
+              subscribersLost,
+          },
+        };
+      } else {
+        console.error(
+          "YouTube Analytics comparison error:",
+          comparisonData
+        );
+      }
+    }
+
+    /*
      * Daily time-series for charts.
      */
     const timeSeriesUrl =
@@ -779,6 +967,8 @@ export async function GET(
       },
 
       timeSeries,
+
+      comparison,
 
       fetchedAt:
         new Date().toISOString(),

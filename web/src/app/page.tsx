@@ -86,6 +86,21 @@ type YouTubeVideoAnalyticsResponse = {
 
   timeSeries: YouTubeVideoAnalyticsPoint[];
 
+  comparison: {
+    startDate: string;
+    endDate: string;
+    analytics: {
+      views: number;
+      estimatedMinutesWatched: number;
+      likes: number;
+      comments: number;
+      shares: number;
+      subscribersGained: number;
+      subscribersLost: number;
+      netSubscribers: number;
+    };
+  } | null;
+
   fetchedAt: string;
 };
 
@@ -2498,6 +2513,202 @@ export default function Home() {
                               </h3>
                             </div>
                           </div>
+
+                          {youtubeVideoAnalytics.comparison && (
+                            <div
+                              className="youtubeComingSoon"
+                              style={{
+                                marginTop: "18px",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "flex-start",
+                                  gap: "12px",
+                                  flexWrap: "wrap",
+                                  marginBottom: "16px",
+                                }}
+                              >
+                                <div>
+                                  <span className="cardEyebrow">
+                                    PERIOD COMPARISON
+                                  </span>
+
+                                  <h3
+                                    style={{
+                                      marginTop: "7px",
+                                      marginBottom: "4px",
+                                    }}
+                                  >
+                                    vs previous{" "}
+                                    {youtubeVideoAnalyticsRange === "7d"
+                                      ? "7 days"
+                                      : youtubeVideoAnalyticsRange === "90d"
+                                        ? "90 days"
+                                        : "28 days"}
+                                  </h3>
+                                </div>
+
+                                <span
+                                  style={{
+                                    opacity: 0.7,
+                                    fontSize: "13px",
+                                  }}
+                                >
+                                  {
+                                    youtubeVideoAnalytics.comparison
+                                      .startDate
+                                  }
+                                  {" → "}
+                                  {
+                                    youtubeVideoAnalytics.comparison
+                                      .endDate
+                                  }
+                                </span>
+                              </div>
+
+                              {(() => {
+                                const comparisonItems = [
+                                  {
+                                    label: "Views",
+                                    current:
+                                      youtubeVideoAnalytics.analytics
+                                        .views,
+                                    previous:
+                                      youtubeVideoAnalytics.comparison
+                                        .analytics.views,
+                                  },
+                                  {
+                                    label: "Watch Time",
+                                    current:
+                                      youtubeVideoAnalytics.analytics
+                                        .estimatedMinutesWatched,
+                                    previous:
+                                      youtubeVideoAnalytics.comparison
+                                        .analytics
+                                        .estimatedMinutesWatched,
+                                    suffix: " min",
+                                  },
+                                  {
+                                    label: "Likes",
+                                    current:
+                                      youtubeVideoAnalytics.analytics
+                                        .likes,
+                                    previous:
+                                      youtubeVideoAnalytics.comparison
+                                        .analytics.likes,
+                                  },
+                                  {
+                                    label: "Shares",
+                                    current:
+                                      youtubeVideoAnalytics.analytics
+                                        .shares,
+                                    previous:
+                                      youtubeVideoAnalytics.comparison
+                                        .analytics.shares,
+                                  },
+                                  {
+                                    label: "Net Subscribers",
+                                    current:
+                                      youtubeVideoAnalytics.analytics
+                                        .netSubscribers,
+                                    previous:
+                                      youtubeVideoAnalytics.comparison
+                                        .analytics.netSubscribers,
+                                  },
+                                ];
+
+                                return (
+                                  <div
+                                    style={{
+                                      display: "grid",
+                                      gridTemplateColumns:
+                                        "repeat(auto-fit, minmax(150px, 1fr))",
+                                      gap: "12px",
+                                    }}
+                                  >
+                                    {comparisonItems.map((item) => {
+                                      const difference =
+                                        item.current - item.previous;
+
+                                      let changeLabel =
+                                        "No change";
+
+                                      if (
+                                        item.previous === 0 &&
+                                        item.current !== 0
+                                      ) {
+                                        changeLabel =
+                                          item.current > 0
+                                            ? "New ↑"
+                                            : "New ↓";
+                                      } else if (
+                                        item.previous !== 0
+                                      ) {
+                                        const percentage =
+                                          (difference /
+                                            Math.abs(
+                                              item.previous
+                                            )) *
+                                          100;
+
+                                        changeLabel = `${
+                                          difference > 0
+                                            ? "↑ "
+                                            : difference < 0
+                                              ? "↓ "
+                                              : ""
+                                        }${Math.abs(
+                                          percentage
+                                        ).toFixed(1)}%`;
+                                      }
+
+                                      return (
+                                        <div
+                                          key={item.label}
+                                          style={{
+                                            padding: "14px",
+                                            border:
+                                              "1px solid rgba(255,255,255,0.08)",
+                                            borderRadius: "12px",
+                                          }}
+                                        >
+                                          <span className="cardEyebrow">
+                                            {item.label}
+                                          </span>
+
+                                          <h3
+                                            style={{
+                                              marginTop: "8px",
+                                              marginBottom: "4px",
+                                            }}
+                                          >
+                                            {item.current.toLocaleString()}
+                                            {item.suffix ?? ""}
+                                          </h3>
+
+                                          <div
+                                            style={{
+                                              fontSize: "13px",
+                                              opacity: 0.75,
+                                            }}
+                                          >
+                                            {changeLabel}
+                                            {" · "}
+                                            prev{" "}
+                                            {item.previous.toLocaleString()}
+                                            {item.suffix ?? ""}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                );
+                              })()}
+                            </div>
+                          )}
 
                           <div
                             className="youtubeComingSoon"
