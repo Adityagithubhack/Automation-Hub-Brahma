@@ -2809,6 +2809,89 @@ export default function Home() {
                               </p>
 
                               <div
+                                className="commentBox"
+                                style={{ marginTop: "14px" }}
+                              >
+                                <span className="cardEyebrow">
+                                  VIDEO LENGTH
+                                </span>
+
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    marginTop: "10px",
+                                    gap: "16px",
+                                  }}
+                                >
+                                  <strong>
+                                    Target:{" "}
+                                    {targetVideoMinutes === 0.5
+                                      ? "30 sec"
+                                      : `${targetVideoMinutes} min`}
+                                  </strong>
+
+                                  <span style={{ opacity: 0.7 }}>
+                                    30 sec–30 min
+                                  </span>
+                                </div>
+
+                                <input
+                                  type="range"
+                                  min="1"
+                                  max="60"
+                                  step="1"
+                                  value={Math.round(
+                                    targetVideoMinutes * 2
+                                  )}
+                                  onChange={(event) => {
+                                    setTargetVideoMinutes(
+                                      Number(event.target.value) / 2
+                                    );
+
+                                    setAiScript(null);
+                                    setAiScriptError("");
+                                    setScenePlan(null);
+                                    setScenePlanError("");
+                                    setVoiceoverResult(null);
+                                    setVoiceoverError("");
+                                  }}
+                                  style={{
+                                    width: "100%",
+                                    marginTop: "14px",
+                                  }}
+                                />
+
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    marginTop: "6px",
+                                    opacity: 0.65,
+                                    fontSize: "12px",
+                                  }}
+                                >
+                                  <span>30 sec</span>
+                                  <span>7.5 min</span>
+                                  <span>15 min</span>
+                                  <span>22.5 min</span>
+                                  <span>30 min</span>
+                                </div>
+
+                                <p
+                                  style={{
+                                    marginTop: "10px",
+                                    opacity: 0.7,
+                                  }}
+                                >
+                                  Choose the target video duration before
+                                  generating the script. Brahma will build the
+                                  script and video plan around this duration.
+                                </p>
+                              </div>
+
+                              <div
                                 className="draftActions"
                                 style={{ marginTop: "14px" }}
                               >
@@ -3033,7 +3116,8 @@ export default function Home() {
                                               projectId:
                                                 approvedProjectId,
                                               script: aiScript,
-                                            }),
+                                      targetVideoMinutes,
+                                    }),
                                           }
                                         );
 
@@ -3402,92 +3486,6 @@ export default function Home() {
                                         </label>
                                       </div>
 
-                                      <div
-                                        className="commentBox"
-                                        style={{
-                                          marginTop: "18px",
-                                        }}
-                                      >
-                                        <span className="cardEyebrow">
-                                          VIDEO LENGTH
-                                        </span>
-
-                                        <div
-                                          style={{
-                                            display: "flex",
-                                            justifyContent:
-                                              "space-between",
-                                            alignItems: "center",
-                                            marginTop: "10px",
-                                            gap: "16px",
-                                          }}
-                                        >
-                                          <strong>
-                                            Target:{" "}
-                                            {targetVideoMinutes} min
-                                          </strong>
-
-                                          <span
-                                            style={{
-                                              opacity: 0.7,
-                                            }}
-                                          >
-                                            2–40 minutes
-                                          </span>
-                                        </div>
-
-                                        <input
-                                          type="range"
-                                          min="2"
-                                          max="40"
-                                          step="1"
-                                          value={
-                                            targetVideoMinutes
-                                          }
-                                          onChange={(event) => {
-                                            setTargetVideoMinutes(
-                                              Number(
-                                                event.target.value
-                                              )
-                                            );
-
-                                            setVoiceoverResult(null);
-                                            setVoiceoverError("");
-                                          }}
-                                          style={{
-                                            width: "100%",
-                                            marginTop: "14px",
-                                          }}
-                                        />
-
-                                        <div
-                                          style={{
-                                            display: "flex",
-                                            justifyContent:
-                                              "space-between",
-                                            marginTop: "6px",
-                                            opacity: 0.65,
-                                            fontSize: "12px",
-                                          }}
-                                        >
-                                          <span>2 min</span>
-                                          <span>10 min</span>
-                                          <span>20 min</span>
-                                          <span>30 min</span>
-                                          <span>40 min</span>
-                                        </div>
-
-                                        <p
-                                          style={{
-                                            marginTop: "10px",
-                                            opacity: 0.7,
-                                          }}
-                                        >
-                                          Brahma will generate the
-                                          script and narration around
-                                          this target duration.
-                                        </p>
-                                      </div>
 
                                       <div
                                         className="draftActions"

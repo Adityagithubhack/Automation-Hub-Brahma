@@ -201,18 +201,54 @@ export async function POST(request: Request) {
         fileName
       );
 
-      await execFileAsync(edgeTtsPath, [
-        "--voice",
-        voice,
-        "--rate",
-        `${rate >= 0 ? "+" : ""}${rate}%`,
-        "--pitch",
-        `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
-        "--text",
-        scene.narration.trim(),
-        "--write-media",
-        outputPath,
-      ]);
+      let ttsSucceeded = false;
+      let lastTtsError: unknown = null;
+
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await execFileAsync(edgeTtsPath, [
+            "--voice",
+            voice,
+            "--rate",
+            `${rate >= 0 ? "+" : ""}${rate}%`,
+            "--pitch",
+            `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+            "--text",
+            scene.narration.trim(),
+            "--write-media",
+            outputPath,
+          ]);
+
+          ttsSucceeded = true;
+          break;
+        } catch (error) {
+          lastTtsError = error;
+
+          console.warn(
+            `Edge TTS failed for scene ${scene.sceneNumber} (attempt ${attempt}/3).`
+          );
+
+          if (attempt < 3) {
+            const waitMs = 2000 * attempt;
+
+            console.warn(
+              `Retrying scene ${scene.sceneNumber} in ${waitMs / 1000}s...`
+            );
+
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, waitMs)
+            );
+          }
+        }
+      }
+
+      if (!ttsSucceeded) {
+        throw lastTtsError instanceof Error
+          ? lastTtsError
+          : new Error(
+              `Edge TTS failed for scene ${scene.sceneNumber} after 3 attempts.`
+            );
+      }
 
       const durationSeconds =
         await getAudioDuration(

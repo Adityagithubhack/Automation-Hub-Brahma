@@ -85,24 +85,33 @@ export async function POST(request: Request) {
 
     const body = (await request.json()) as GenerateScriptRequest;
 
+    const requestedVideoMinutes =
+      Number(body.targetVideoMinutes ?? 10);
+
     const targetVideoMinutes = Math.max(
-      2,
+      0.5,
       Math.min(
-        40,
-        Math.round(body.targetVideoMinutes ?? 10)
+        30,
+        Number.isFinite(requestedVideoMinutes)
+          ? requestedVideoMinutes
+          : 10
       )
     );
 
-    const wordsPerMinute = 145;
+    const wordsPerMinute = 154;
+
     const targetWordCount = Math.round(
       targetVideoMinutes * wordsPerMinute
     );
+
     const minimumWordCount = Math.max(
-      220,
-      Math.round(targetWordCount * 0.9)
+      50,
+      Math.round(targetWordCount * 0.97)
     );
-    const maximumWordCount = Math.round(
-      targetWordCount * 1.15
+
+    const maximumWordCount = Math.max(
+      minimumWordCount,
+      Math.round(targetWordCount * 1.05)
     );
 
     if (!body.projectId?.trim()) {
@@ -461,7 +470,7 @@ Important:
       .filter(Boolean).length;
 
     const estimatedMinutes = Number(
-      (wordCount / 145).toFixed(1)
+      (wordCount / wordsPerMinute).toFixed(1)
     );
 
     return NextResponse.json({
@@ -475,7 +484,8 @@ Important:
       minimumWordCount,
       maximumWordCount,
       durationTargetMet:
-        wordCount >= minimumWordCount,
+        wordCount >= minimumWordCount &&
+        wordCount <= maximumWordCount,
       expansionAttempts,
       script,
     });
