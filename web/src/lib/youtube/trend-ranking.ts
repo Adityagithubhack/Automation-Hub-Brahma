@@ -10,6 +10,10 @@ export type RawYouTubeVideo = {
   views: number;
   likes: number;
   comments: number;
+
+  // Present only for worldwide multi-region aggregation.
+  regionCount?: number;
+  regions?: string[];
 };
 
 export type RankedYouTubeVideo = RawYouTubeVideo & {

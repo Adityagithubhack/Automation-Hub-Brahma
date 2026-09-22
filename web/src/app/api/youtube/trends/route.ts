@@ -534,13 +534,23 @@ export async function GET(
 
       /*
        * A video can appear in several regional charts.
-       * Keep one canonical copy per YouTube video ID.
+       * Keep one canonical copy per YouTube video ID while
+       * preserving its cross-region discovery footprint.
        */
+      type GlobalRawYouTubeVideo =
+        RawYouTubeVideo & {
+          regionCount: number;
+          regions: string[];
+        };
+
       const uniqueVideos =
-        new Map<string, RawYouTubeVideo>();
+        new Map<
+          string,
+          GlobalRawYouTubeVideo
+        >();
 
       for (
-        const { data }
+        const { region, data }
         of successfulResults
       ) {
         const regionalVideos =
@@ -552,16 +562,36 @@ export async function GET(
           const video
           of regionalVideos
         ) {
-          if (
-            !uniqueVideos.has(
+          const existingVideo =
+            uniqueVideos.get(
               video.id
-            )
-          ) {
-            uniqueVideos.set(
-              video.id,
-              video
             );
+
+          if (existingVideo) {
+            if (
+              !existingVideo.regions.includes(
+                region
+              )
+            ) {
+              existingVideo.regions.push(
+                region
+              );
+
+              existingVideo.regionCount =
+                existingVideo.regions.length;
+            }
+
+            continue;
           }
+
+          uniqueVideos.set(
+            video.id,
+            {
+              ...video,
+              regionCount: 1,
+              regions: [region],
+            }
+          );
         }
       }
 
@@ -628,10 +658,93 @@ export async function GET(
         );
     }
 
-    const rankedVideos =
+    const baseRankedVideos =
       calculateTrendRanking(
         rawVideos
       );
+
+    /*
+     * Global Trend Score V2
+     *
+     * Preserve the existing Trend Score V1 and add a
+     * controlled cross-region reach bonus only for the
+     * worldwide aggregation.
+     *
+     * A video appearing in one region gets no bonus.
+     * Broader regional reach can add up to 10 points.
+     * Region mode remains completely unchanged.
+     */
+    const rankedVideos =
+      scope === "global"
+        ? baseRankedVideos
+            .map((video) => {
+              const regionCount =
+                Math.max(
+                  1,
+                  video.regionCount ?? 1
+                );
+
+              const maxRegionCount =
+                GLOBAL_TREND_REGIONS.length;
+
+              const globalReachScore =
+                maxRegionCount > 1
+                  ? Math.min(
+                      1,
+                      (regionCount - 1) /
+                        (maxRegionCount - 1)
+                    )
+                  : 0;
+
+              const globalReachBonus =
+                Math.round(
+                  globalReachScore * 10
+                );
+
+              return {
+                ...video,
+                baseTrendScore:
+                  video.trendScore,
+                globalReachScore:
+                  Number(
+                    globalReachScore.toFixed(
+                      4
+                    )
+                  ),
+                globalReachBonus,
+                trendScore:
+                  Math.min(
+                    100,
+                    video.trendScore +
+                      globalReachBonus
+                  ),
+              };
+            })
+            .sort(
+              (a, b) =>
+                b.trendScore -
+                  a.trendScore ||
+                (b.regionCount ?? 1) -
+                  (a.regionCount ?? 1) ||
+                b.viewsPerHour -
+                  a.viewsPerHour ||
+                b.views - a.views
+            )
+            .map(
+              (video, index, all) => ({
+                ...video,
+                rank: index + 1,
+                topFivePercent:
+                  index <
+                  Math.max(
+                    1,
+                    Math.ceil(
+                      all.length * 0.05
+                    )
+                  ),
+              })
+            )
+        : baseRankedVideos;
 
     const videos =
       calculateTopicClustering(
@@ -677,7 +790,9 @@ export async function GET(
 
         scoring: {
           version:
-            "trend-score-v1",
+            scope === "global"
+              ? "global-trend-score-v2"
+              : "trend-score-v1",
 
           velocityWeight:
             0.45,
@@ -690,6 +805,16 @@ export async function GET(
 
           discussionWeight:
             0.1,
+
+          ...(scope === "global"
+            ? {
+                globalReachBonusMax:
+                  10,
+
+                globalReachRegionCount:
+                  GLOBAL_TREND_REGIONS.length,
+              }
+            : {}),
         },
 
         videos,

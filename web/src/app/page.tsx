@@ -32,6 +32,13 @@ type TrendVideo = {
   clusterKeywords?: string[];
   saturationScore?: number;
   saturation?: "Low" | "Medium" | "High";
+
+  // Worldwide discovery metadata.
+  regionCount?: number;
+  regions?: string[];
+  baseTrendScore?: number;
+  globalReachScore?: number;
+  globalReachBonus?: number;
 };
 
 type Post = {
@@ -207,6 +214,7 @@ export default function Home() {
   const [categoriesLoading, setCategoriesLoading] = useState(false);
 
   const [trendVideos, setTrendVideos] = useState<TrendVideo[]>([]);
+  const [trendRegionCount, setTrendRegionCount] = useState(0);
   const [trendLoading, setTrendLoading] = useState(false);
   const [trendError, setTrendError] = useState("");
 
@@ -522,6 +530,12 @@ export default function Home() {
 
         setTrendVideos(
           data.videos ?? []
+        );
+
+        setTrendRegionCount(
+          Array.isArray(data.regions)
+            ? data.regions.length
+            : 0
         );
       } catch (error) {
         if (
@@ -1987,6 +2001,16 @@ export default function Home() {
                                   Trend score{" "}
                                   {video.trendScore}
                                 </span>
+
+                                {trendScope === "global" &&
+                                  typeof video.regionCount === "number" &&
+                                  trendRegionCount > 0 && (
+                                    <span>
+                                      Trending in{" "}
+                                      {video.regionCount}/
+                                      {trendRegionCount} regions
+                                    </span>
+                                  )}
 
                                 <span>
                                   {video.opportunity}
