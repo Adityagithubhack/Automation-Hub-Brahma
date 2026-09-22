@@ -13,6 +13,7 @@ export async function GET() {
 
   const scope = [
     "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/yt-analytics.readonly",
     "openid",
     "email",
     "profile",
@@ -25,6 +26,7 @@ export async function GET() {
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("scope", scope);
   authUrl.searchParams.set("access_type", "offline");
+  authUrl.searchParams.set("include_granted_scopes", "true");
   authUrl.searchParams.set("prompt", "consent");
 
   return NextResponse.redirect(authUrl.toString());

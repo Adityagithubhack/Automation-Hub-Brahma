@@ -4,6 +4,49 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
+type YouTubeChannelSummary = {
+  id: string;
+  title: string;
+  description: string;
+  thumbnail: string | null;
+  subscribers: number;
+  views: number;
+  videoCount: number;
+};
+
+type YouTubeUploadedVideo = {
+  id: string;
+  title: string;
+  description: string;
+  publishedAt: string | null;
+  thumbnail: string | null;
+  duration: string | null;
+  definition: string | null;
+  privacyStatus: string | null;
+  categoryId: string | null;
+  tags: string[];
+  liveBroadcastContent: string | null;
+  madeForKids: boolean | null;
+  embeddable: boolean | null;
+  license: string | null;
+  views: number;
+  likes: number;
+  comments: number;
+};
+
+type YouTubeVideosResponse = {
+  channel: YouTubeChannelSummary;
+  videos: YouTubeUploadedVideo[];
+  returnedVideos: number;
+  pagination: {
+    pageSize: number;
+    nextPageToken: string | null;
+    prevPageToken: string | null;
+    totalResults: number;
+  };
+  fetchedAt: string;
+};
+
 type TrendVideo = {
   id: string;
   title: string;
@@ -214,9 +257,414 @@ export default function Home() {
   const [categoriesLoading, setCategoriesLoading] = useState(false);
 
   const [trendVideos, setTrendVideos] = useState<TrendVideo[]>([]);
+
+  const [youtubeVideosData, setYoutubeVideosData] =
+    useState<YouTubeVideosResponse | null>(null);
+  const [youtubeVideosLoading, setYoutubeVideosLoading] = useState(false);
+  const [youtubeVideosError, setYoutubeVideosError] = useState("");
+  const [
+    youtubeVideosReconnectRequired,
+    setYoutubeVideosReconnectRequired,
+  ] = useState(false);
+
+  const [youtubeVideoSearch, setYoutubeVideoSearch] =
+    useState("");
+
+  const [youtubeVisibilityFilter, setYoutubeVisibilityFilter] =
+    useState<"all" | "public" | "private" | "unlisted">("all");
+
+  const [youtubeContentFilter, setYoutubeContentFilter] =
+    useState<"all" | "shorts" | "videos" | "live">("all");
+
+  const [youtubeVideoSort, setYoutubeVideoSort] =
+    useState<
+      "newest" |
+      "oldest" |
+      "views" |
+      "likes" |
+      "comments" |
+      "engagement"
+    >("newest");
+
+  const [youtubeVideosLoadingMore, setYoutubeVideosLoadingMore] =
+    useState(false);
+
+  const [youtubeVideosRefreshKey, setYoutubeVideosRefreshKey] =
+    useState(0);
+
   const [trendRegionCount, setTrendRegionCount] = useState(0);
   const [trendLoading, setTrendLoading] = useState(false);
   const [trendError, setTrendError] = useState("");
+
+  useEffect(() => {
+    if (
+      activePlatform !== "youtube" ||
+      activeTab !== "videos"
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadYouTubeVideos() {
+      setYoutubeVideosLoading(true);
+      setYoutubeVideosError("");
+      setYoutubeVideosReconnectRequired(false);
+
+      try {
+        const response = await fetch(
+          "/api/youtube/videos?pageSize=25",
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          setYoutubeVideosReconnectRequired(
+            Boolean(data?.reconnectRequired)
+          );
+
+          throw new Error(
+            data?.error ??
+              "Failed to load YouTube videos."
+          );
+        }
+
+        setYoutubeVideosData(
+          data as YouTubeVideosResponse
+        );
+      } catch (loadError) {
+        if (
+          loadError instanceof DOMException &&
+          loadError.name === "AbortError"
+        ) {
+          return;
+        }
+
+        setYoutubeVideosData(null);
+
+        setYoutubeVideosError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Failed to load YouTube videos."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setYoutubeVideosLoading(false);
+        }
+      }
+    }
+
+    loadYouTubeVideos();
+
+    return () => controller.abort();
+  }, [
+    activePlatform,
+    activeTab,
+    youtubeVideosRefreshKey,
+  ]);
+
+  async function loadMoreYouTubeVideos() {
+    const nextPageToken =
+      youtubeVideosData?.pagination
+        ?.nextPageToken;
+
+    if (
+      !nextPageToken ||
+      youtubeVideosLoadingMore
+    ) {
+      return;
+    }
+
+    setYoutubeVideosLoadingMore(true);
+    setYoutubeVideosError("");
+
+    try {
+      const response = await fetch(
+        `/api/youtube/videos?pageSize=25&pageToken=${encodeURIComponent(
+          nextPageToken
+        )}`,
+        {
+          cache: "no-store",
+        }
+      );
+
+      const data =
+        (await response.json()) as
+          YouTubeVideosResponse & {
+            error?: string;
+            reconnectRequired?: boolean;
+          };
+
+      if (!response.ok) {
+        setYoutubeVideosReconnectRequired(
+          Boolean(
+            data.reconnectRequired
+          )
+        );
+
+        throw new Error(
+          data.error ??
+            "Failed to load more YouTube videos."
+        );
+      }
+
+      setYoutubeVideosData(
+        (current) => {
+          if (!current) {
+            return data;
+          }
+
+          const existingIds =
+            new Set(
+              current.videos.map(
+                (video) => video.id
+              )
+            );
+
+          const newVideos =
+            data.videos.filter(
+              (video) =>
+                !existingIds.has(
+                  video.id
+                )
+            );
+
+          return {
+            ...data,
+            channel:
+              current.channel,
+            videos: [
+              ...current.videos,
+              ...newVideos,
+            ],
+            returnedVideos:
+              current.videos.length +
+              newVideos.length,
+          };
+        }
+      );
+    } catch (loadError) {
+      setYoutubeVideosError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Failed to load more YouTube videos."
+      );
+    } finally {
+      setYoutubeVideosLoadingMore(false);
+    }
+  }
+
+  function refreshYouTubeVideos() {
+    setYoutubeVideosData(null);
+    setYoutubeVideosError("");
+    setYoutubeVideosReconnectRequired(false);
+    setYoutubeVideosRefreshKey(
+      (current) => current + 1
+    );
+  }
+
+  function parseYouTubeDurationSeconds(
+    duration: string | null
+  ) {
+    if (!duration) {
+      return 0;
+    }
+
+    const match = duration.match(
+      /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/
+    );
+
+    if (!match) {
+      return 0;
+    }
+
+    return (
+      Number(match[1] ?? 0) * 3600 +
+      Number(match[2] ?? 0) * 60 +
+      Number(match[3] ?? 0)
+    );
+  }
+
+  function formatYouTubeDuration(
+    duration: string | null
+  ) {
+    const totalSeconds =
+      parseYouTubeDurationSeconds(duration);
+
+    if (!duration || totalSeconds === 0) {
+      return duration === "PT0S"
+        ? "0:00"
+        : "—";
+    }
+
+    const hours =
+      Math.floor(totalSeconds / 3600);
+
+    const minutes =
+      Math.floor(
+        (totalSeconds % 3600) / 60
+      );
+
+    const seconds =
+      totalSeconds % 60;
+
+    if (hours > 0) {
+      return `${hours}:${String(minutes).padStart(
+        2,
+        "0"
+      )}:${String(seconds).padStart(2, "0")}`;
+    }
+
+    return `${minutes}:${String(seconds).padStart(
+      2,
+      "0"
+    )}`;
+  }
+
+  function getYouTubeEngagementRate(
+    video: YouTubeUploadedVideo
+  ) {
+    if (video.views <= 0) {
+      return 0;
+    }
+
+    return (
+      ((video.likes + video.comments) /
+        video.views) *
+      100
+    );
+  }
+
+  const filteredYouTubeVideos =
+    (youtubeVideosData?.videos ?? [])
+      .filter((video) => {
+        const query =
+          youtubeVideoSearch
+            .trim()
+            .toLowerCase();
+
+        if (
+          query &&
+          !video.title
+            .toLowerCase()
+            .includes(query) &&
+          !video.description
+            .toLowerCase()
+            .includes(query) &&
+          !video.tags.some((tag) =>
+            tag
+              .toLowerCase()
+              .includes(query)
+          )
+        ) {
+          return false;
+        }
+
+        if (
+          youtubeVisibilityFilter !==
+            "all" &&
+          video.privacyStatus !==
+            youtubeVisibilityFilter
+        ) {
+          return false;
+        }
+
+        if (
+          youtubeContentFilter ===
+          "live"
+        ) {
+          return (
+            video.liveBroadcastContent ===
+              "live" ||
+            video.liveBroadcastContent ===
+              "upcoming"
+          );
+        }
+
+        const durationSeconds =
+          parseYouTubeDurationSeconds(
+            video.duration
+          );
+
+        if (
+          youtubeContentFilter ===
+          "shorts"
+        ) {
+          return (
+            video.liveBroadcastContent !==
+              "live" &&
+            video.liveBroadcastContent !==
+              "upcoming" &&
+            durationSeconds > 0 &&
+            durationSeconds <= 180
+          );
+        }
+
+        if (
+          youtubeContentFilter ===
+          "videos"
+        ) {
+          return (
+            video.liveBroadcastContent !==
+              "live" &&
+            video.liveBroadcastContent !==
+              "upcoming" &&
+            durationSeconds > 180
+          );
+        }
+
+        return true;
+      })
+      .sort((a, b) => {
+        switch (youtubeVideoSort) {
+          case "oldest":
+            return (
+              new Date(
+                a.publishedAt ?? 0
+              ).getTime() -
+              new Date(
+                b.publishedAt ?? 0
+              ).getTime()
+            );
+
+          case "views":
+            return b.views - a.views;
+
+          case "likes":
+            return b.likes - a.likes;
+
+          case "comments":
+            return (
+              b.comments -
+              a.comments
+            );
+
+          case "engagement":
+            return (
+              getYouTubeEngagementRate(
+                b
+              ) -
+              getYouTubeEngagementRate(
+                a
+              )
+            );
+
+          case "newest":
+          default:
+            return (
+              new Date(
+                b.publishedAt ?? 0
+              ).getTime() -
+              new Date(
+                a.publishedAt ?? 0
+              ).getTime()
+            );
+        }
+      });
 
   const [selectedTrendVideo, setSelectedTrendVideo] =
     useState<TrendVideo | null>(null);
@@ -1252,6 +1700,410 @@ export default function Home() {
             System operational
           </div>
         </header>
+
+        {activeTab === "videos" && activePlatform === "youtube" && (
+          <section className="platformWorkspace">
+            {youtubeVideosLoading && !youtubeVideosData && (
+              <div className="youtubeComingSoon">
+                <span className="cardEyebrow">YOUTUBE VIDEOS</span>
+                <h3>Loading your channel videos...</h3>
+                <p>
+                  Fetching uploads and performance data from your
+                  connected YouTube channel.
+                </p>
+              </div>
+            )}
+
+            {!youtubeVideosLoading && youtubeVideosError && (
+              <div className="youtubeComingSoon">
+                <span className="cardEyebrow">YOUTUBE VIDEOS</span>
+                <h3>Couldn&apos;t load your videos.</h3>
+                <p>{youtubeVideosError}</p>
+
+                {youtubeVideosReconnectRequired && (
+                  <a
+                    href="/api/connect/youtube"
+                    className="primaryButton"
+                  >
+                    Reconnect YouTube
+                  </a>
+                )}
+              </div>
+            )}
+
+            {youtubeVideosData && (
+              <>
+                <div className="platformHero">
+                  <div>
+                    <span className="cardEyebrow">
+                      CHANNEL VIDEOS
+                    </span>
+
+                    <h2>
+                      {youtubeVideosData.channel.title}
+                    </h2>
+
+                    <p>
+                      Your uploaded videos and current channel
+                      performance.
+                    </p>
+                  </div>
+
+                  <div className="platformStatus">
+                    <span className="onlineDot" />
+                    {youtubeVideosData.returnedVideos} loaded
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns:
+                      "repeat(auto-fit, minmax(180px, 1fr))",
+                    gap: "12px",
+                    marginBottom: "18px",
+                  }}
+                >
+                  <div className="youtubeComingSoon">
+                    <span className="cardEyebrow">
+                      SUBSCRIBERS
+                    </span>
+                    <h3>
+                      {youtubeVideosData.channel.subscribers.toLocaleString()}
+                    </h3>
+                  </div>
+
+                  <div className="youtubeComingSoon">
+                    <span className="cardEyebrow">
+                      CHANNEL VIEWS
+                    </span>
+                    <h3>
+                      {youtubeVideosData.channel.views.toLocaleString()}
+                    </h3>
+                  </div>
+
+                  <div className="youtubeComingSoon">
+                    <span className="cardEyebrow">
+                      TOTAL VIDEOS
+                    </span>
+                    <h3>
+                      {youtubeVideosData.channel.videoCount.toLocaleString()}
+                    </h3>
+                  </div>
+                </div>
+
+                <div
+                  className="youtubeComingSoon"
+                  style={{
+                    marginBottom: "18px",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
+                      flexWrap: "wrap",
+                      marginBottom: "14px",
+                    }}
+                  >
+                    <div>
+                      <span className="cardEyebrow">
+                        CONTENT MANAGER
+                      </span>
+                      <h3>
+                        {filteredYouTubeVideos.length} of{" "}
+                        {youtubeVideosData.videos.length} loaded videos
+                      </h3>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      onClick={refreshYouTubeVideos}
+                      disabled={youtubeVideosLoading}
+                    >
+                      {youtubeVideosLoading
+                        ? "Refreshing..."
+                        : "Refresh"}
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "minmax(220px, 2fr) repeat(3, minmax(150px, 1fr))",
+                      gap: "10px",
+                    }}
+                  >
+                    <input
+                      type="search"
+                      value={youtubeVideoSearch}
+                      onChange={(event) =>
+                        setYoutubeVideoSearch(
+                          event.target.value
+                        )
+                      }
+                      placeholder="Search title, description or tags..."
+                      aria-label="Search YouTube videos"
+                    />
+
+                    <select
+                      value={youtubeVisibilityFilter}
+                      onChange={(event) =>
+                        setYoutubeVisibilityFilter(
+                          event.target.value as
+                            | "all"
+                            | "public"
+                            | "private"
+                            | "unlisted"
+                        )
+                      }
+                      aria-label="Filter by visibility"
+                    >
+                      <option value="all">
+                        All visibility
+                      </option>
+                      <option value="public">
+                        Public
+                      </option>
+                      <option value="private">
+                        Private
+                      </option>
+                      <option value="unlisted">
+                        Unlisted
+                      </option>
+                    </select>
+
+                    <select
+                      value={youtubeContentFilter}
+                      onChange={(event) =>
+                        setYoutubeContentFilter(
+                          event.target.value as
+                            | "all"
+                            | "shorts"
+                            | "videos"
+                            | "live"
+                        )
+                      }
+                      aria-label="Filter by content type"
+                    >
+                      <option value="all">
+                        All content
+                      </option>
+                      <option value="shorts">
+                        Short-form ≤ 3 min
+                      </option>
+                      <option value="videos">
+                        Videos &gt; 3 min
+                      </option>
+                      <option value="live">
+                        Live / upcoming
+                      </option>
+                    </select>
+
+                    <select
+                      value={youtubeVideoSort}
+                      onChange={(event) =>
+                        setYoutubeVideoSort(
+                          event.target.value as
+                            | "newest"
+                            | "oldest"
+                            | "views"
+                            | "likes"
+                            | "comments"
+                            | "engagement"
+                        )
+                      }
+                      aria-label="Sort YouTube videos"
+                    >
+                      <option value="newest">
+                        Newest first
+                      </option>
+                      <option value="oldest">
+                        Oldest first
+                      </option>
+                      <option value="views">
+                        Most views
+                      </option>
+                      <option value="likes">
+                        Most likes
+                      </option>
+                      <option value="comments">
+                        Most comments
+                      </option>
+                      <option value="engagement">
+                        Highest engagement
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                {youtubeVideosData.videos.length === 0 ? (
+                  <div className="youtubeComingSoon">
+                    <span className="cardEyebrow">UPLOADS</span>
+                    <h3>No uploaded videos found.</h3>
+                    <p>
+                      Videos uploaded to this connected channel
+                      will appear here automatically.
+                    </p>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: "grid",
+                      gap: "14px",
+                    }}
+                  >
+                    {filteredYouTubeVideos.map((video) => (
+                      <article
+                        key={video.id}
+                        className="youtubeComingSoon"
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "minmax(180px, 260px) 1fr",
+                          gap: "18px",
+                          alignItems: "start",
+                        }}
+                      >
+                        {video.thumbnail ? (
+                          <img
+                            src={video.thumbnail}
+                            alt=""
+                            style={{
+                              width: "100%",
+                              aspectRatio: "16 / 9",
+                              objectFit: "cover",
+                              borderRadius: "12px",
+                            }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: "100%",
+                              aspectRatio: "16 / 9",
+                              borderRadius: "12px",
+                              background:
+                                "rgba(255,255,255,0.06)",
+                            }}
+                          />
+                        )}
+
+                        <div>
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: "8px",
+                              flexWrap: "wrap",
+                              marginBottom: "8px",
+                            }}
+                          >
+                            <span className="cardEyebrow">
+                              {video.privacyStatus ?? "unknown"}
+                            </span>
+
+                            {video.definition && (
+                              <span className="cardEyebrow">
+                                {video.definition.toUpperCase()}
+                              </span>
+                            )}
+
+                            {video.duration && (
+                              <span className="cardEyebrow">
+                                {formatYouTubeDuration(
+                                  video.duration
+                                )}
+                              </span>
+                            )}
+                          </div>
+
+                          <h3>{video.title}</h3>
+
+                          <p>
+                            {video.publishedAt
+                              ? new Date(
+                                  video.publishedAt
+                                ).toLocaleDateString(undefined, {
+                                  year: "numeric",
+                                  month: "short",
+                                  day: "numeric",
+                                })
+                              : "Publish date unavailable"}
+                          </p>
+
+                          <p>
+                            {video.views.toLocaleString()} views
+                            {" · "}
+                            {video.likes.toLocaleString()} likes
+                            {" · "}
+                            {video.comments.toLocaleString()} comments
+                            {" · "}
+                            {getYouTubeEngagementRate(video).toFixed(1)}% engagement
+                          </p>
+
+                          <a
+                            href={`https://www.youtube.com/watch?v=${encodeURIComponent(
+                              video.id
+                            )}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Open on YouTube →
+                          </a>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                {youtubeVideosData.videos.length > 0 &&
+                  filteredYouTubeVideos.length === 0 && (
+                    <div
+                      className="youtubeComingSoon"
+                      style={{
+                        marginTop: "14px",
+                      }}
+                    >
+                      <span className="cardEyebrow">
+                        NO MATCHES
+                      </span>
+                      <h3>
+                        No videos match these filters.
+                      </h3>
+                      <p>
+                        Try changing the search, visibility,
+                        content type or sort options.
+                      </p>
+                    </div>
+                  )}
+
+                {youtubeVideosData.pagination.nextPageToken && (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "center",
+                      marginTop: "18px",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      onClick={loadMoreYouTubeVideos}
+                      disabled={youtubeVideosLoadingMore}
+                    >
+                      {youtubeVideosLoadingMore
+                        ? "Loading..."
+                        : "Load more videos"}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        )}
 
         {activeTab === "overview" && activePlatform === "youtube" && (
           <section className="platformWorkspace">
