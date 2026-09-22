@@ -2187,7 +2187,15 @@ export default function Home() {
       </aside>
 
       <main className="mainContent">
-        <header className="topbar">
+        <header
+          className={`topbar ${
+            activePlatform === "youtube" &&
+            activeTab === "videos" &&
+            selectedYouTubeAnalyticsVideo
+              ? "analyticsTopbarHidden"
+              : ""
+          }`}
+        >
           <div>
             <span className="eyebrow">Automation workspace</span>
             <h1>
@@ -2248,6 +2256,8 @@ export default function Home() {
 
             {youtubeVideosData && (
               <>
+                {!selectedYouTubeAnalyticsVideo && (
+                  <>
                 <div className="platformHero">
                   <div>
                     <span className="cardEyebrow">
@@ -2574,15 +2584,9 @@ export default function Home() {
                               onClick={() =>
                                 loadYouTubeVideoAnalytics(video)
                               }
-                              disabled={
-                                youtubeVideoAnalyticsLoading &&
-                                selectedYouTubeAnalyticsVideo?.id ===
-                                  video.id
-                              }
+                              disabled={youtubeVideoAnalyticsLoading}
                             >
-                              {youtubeVideoAnalyticsLoading &&
-                              selectedYouTubeAnalyticsVideo?.id ===
-                                video.id
+                              {youtubeVideoAnalyticsLoading
                                 ? "Loading analytics..."
                                 : "View Analytics"}
                             </button>
@@ -2603,61 +2607,112 @@ export default function Home() {
                   </div>
                 )}
 
+                  </>
+                )}
+
                 {selectedYouTubeAnalyticsVideo && (
-                  <div
-                    className="youtubeComingSoon"
-                    style={{
-                      marginTop: "18px",
-                    }}
-                  >
+                  <div className="videoAnalyticsPage">
                     <div
                       style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        gap: "16px",
-                        flexWrap: "wrap",
-                        marginBottom: "18px",
+                        marginBottom: "24px",
                       }}
                     >
-                      <div>
-                        <span className="cardEyebrow">
-                          VIDEO ANALYTICS
-                        </span>
-
-                        <h3
-                          style={{
-                            marginTop: "8px",
-                            marginBottom: "6px",
-                          }}
-                        >
-                          {selectedYouTubeAnalyticsVideo.title}
-                        </h3>
-
-                        <p>
-                          Performance data from YouTube Analytics.
-                        </p>
-                      </div>
-
                       <button
                         type="button"
+                        className="analyticsBackButton"
                         onClick={closeYouTubeVideoAnalytics}
                       >
-                        Close
+                        <span>←</span>
+                        Back to Videos
                       </button>
+
+                      <div className="videoAnalyticsHero">
+                        {selectedYouTubeAnalyticsVideo.thumbnail ? (
+                          <img
+                            src={
+                              selectedYouTubeAnalyticsVideo.thumbnail
+                            }
+                            alt=""
+                            className="videoAnalyticsThumbnail"
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: "100%",
+                              aspectRatio: "16 / 9",
+                              borderRadius: "14px",
+                              background:
+                                "rgba(255,255,255,0.06)",
+                            }}
+                          />
+                        )}
+
+                        <div>
+                          <span className="cardEyebrow">
+                            VIDEO ANALYTICS
+                          </span>
+
+                          <h2
+                            style={{
+                              marginTop: "10px",
+                              marginBottom: "8px",
+                            }}
+                          >
+                            {selectedYouTubeAnalyticsVideo.title}
+                          </h2>
+
+                          <p
+                            style={{
+                              marginTop: 0,
+                              marginBottom: "12px",
+                              opacity: 0.7,
+                            }}
+                          >
+                            Performance data from YouTube Analytics.
+                          </p>
+
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: "8px",
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                            }}
+                          >
+                            <span className="cardEyebrow">
+                              {selectedYouTubeAnalyticsVideo.privacyStatus ??
+                                "unknown"}
+                            </span>
+
+                            {selectedYouTubeAnalyticsVideo.definition && (
+                              <span className="cardEyebrow">
+                                {selectedYouTubeAnalyticsVideo.definition.toUpperCase()}
+                              </span>
+                            )}
+
+                            {selectedYouTubeAnalyticsVideo.duration && (
+                              <span className="cardEyebrow">
+                                {formatYouTubeDuration(
+                                  selectedYouTubeAnalyticsVideo.duration
+                                )}
+                              </span>
+                            )}
+
+                            <span
+                              style={{
+                                opacity: 0.65,
+                                fontSize: "13px",
+                              }}
+                            >
+                              {selectedYouTubeAnalyticsVideo.views.toLocaleString()}{" "}
+                              views
+                            </span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
 
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                        marginBottom: "18px",
-                        paddingBottom: "12px",
-                        borderBottom:
-                          "1px solid rgba(255,255,255,0.08)",
-                      }}
-                    >
+                    <div className="analyticsTabs">
                       {(
                         [
                           ["overview", "Overview"],
@@ -2670,11 +2725,11 @@ export default function Home() {
                         <button
                           key={tab}
                           type="button"
-                          className={
+                          className={`analyticsTab ${
                             youtubeVideoAnalyticsTab === tab
-                              ? "primaryButton"
+                              ? "active"
                               : ""
-                          }
+                          }`}
                           onClick={() => {
                             setYoutubeVideoAnalyticsTab(tab);
 
@@ -2704,24 +2759,8 @@ export default function Home() {
                       ))}
                     </div>
 
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "12px",
-                        flexWrap: "wrap",
-                        marginBottom: "18px",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "8px",
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                        }}
-                      >
+                    <div className="analyticsPeriodBar">
+                      <div className="analyticsPeriodControls">
                         <span
                           style={{
                             opacity: 0.65,
@@ -2743,11 +2782,11 @@ export default function Home() {
                           <button
                             key={range}
                             type="button"
-                            className={
+                            className={`analyticsPeriodButton ${
                               youtubeVideoAnalyticsRange === range
-                                ? "primaryButton"
+                                ? "active"
                                 : ""
-                            }
+                            }`}
                             onClick={() =>
                               changeYouTubeVideoAnalyticsRange(
                                 range
