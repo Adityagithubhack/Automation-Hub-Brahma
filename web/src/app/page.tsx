@@ -34,13 +34,43 @@ type YouTubeUploadedVideo = {
   comments: number;
 };
 
+type YouTubeAnalyticsRange =
+  | "7d"
+  | "28d"
+  | "90d"
+  | "lifetime";
+
+type YouTubeAnalyticsChartMetric =
+  | "views"
+  | "watchTime"
+  | "subscribers";
+
+type YouTubeVideoAnalyticsPoint = {
+  date: string;
+  views: number;
+  estimatedMinutesWatched: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  subscribersGained: number;
+  subscribersLost: number;
+  netSubscribers: number;
+};
+
 type YouTubeVideoAnalyticsResponse = {
+  range: {
+    key: YouTubeAnalyticsRange;
+    startDate: string;
+    endDate: string;
+  };
+
   video: {
     id: string;
     title: string;
     channelId: string;
     privacyStatus: string | null;
   };
+
   analytics: {
     views: number;
     estimatedMinutesWatched: number;
@@ -53,6 +83,9 @@ type YouTubeVideoAnalyticsResponse = {
     subscribersLost: number;
     netSubscribers: number;
   };
+
+  timeSeries: YouTubeVideoAnalyticsPoint[];
+
   fetchedAt: string;
 };
 
@@ -339,6 +372,16 @@ export default function Home() {
     setYoutubeVideoAnalyticsReconnectRequired,
   ] = useState(false);
 
+  const [
+    youtubeVideoAnalyticsRange,
+    setYoutubeVideoAnalyticsRange,
+  ] = useState<YouTubeAnalyticsRange>("28d");
+
+  const [
+    youtubeVideoAnalyticsChartMetric,
+    setYoutubeVideoAnalyticsChartMetric,
+  ] = useState<YouTubeAnalyticsChartMetric>("views");
+
   const [trendRegionCount, setTrendRegionCount] = useState(0);
   const [trendLoading, setTrendLoading] = useState(false);
   const [trendError, setTrendError] = useState("");
@@ -415,19 +458,21 @@ export default function Home() {
   ]);
 
   async function loadYouTubeVideoAnalytics(
-    video: YouTubeUploadedVideo
+    video: YouTubeUploadedVideo,
+    range: YouTubeAnalyticsRange = youtubeVideoAnalyticsRange
   ) {
     setSelectedYouTubeAnalyticsVideo(video);
     setYoutubeVideoAnalytics(null);
     setYoutubeVideoAnalyticsError("");
     setYoutubeVideoAnalyticsReconnectRequired(false);
     setYoutubeVideoAnalyticsLoading(true);
+    setYoutubeVideoAnalyticsRange(range);
 
     try {
       const response = await fetch(
         `/api/youtube/videos/${encodeURIComponent(
           video.id
-        )}/analytics`,
+        )}/analytics?range=${encodeURIComponent(range)}`,
         {
           cache: "no-store",
         }
@@ -460,11 +505,29 @@ export default function Home() {
     }
   }
 
+  function changeYouTubeVideoAnalyticsRange(
+    range: YouTubeAnalyticsRange
+  ) {
+    if (
+      !selectedYouTubeAnalyticsVideo ||
+      youtubeVideoAnalyticsLoading
+    ) {
+      return;
+    }
+
+    void loadYouTubeVideoAnalytics(
+      selectedYouTubeAnalyticsVideo,
+      range
+    );
+  }
+
   function closeYouTubeVideoAnalytics() {
     setSelectedYouTubeAnalyticsVideo(null);
     setYoutubeVideoAnalytics(null);
     setYoutubeVideoAnalyticsError("");
     setYoutubeVideoAnalyticsReconnectRequired(false);
+    setYoutubeVideoAnalyticsRange("28d");
+    setYoutubeVideoAnalyticsChartMetric("views");
   }
 
   async function loadMoreYouTubeVideos() {
@@ -2261,6 +2324,64 @@ export default function Home() {
                         <>
                           <div
                             style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "12px",
+                              flexWrap: "wrap",
+                              marginBottom: "18px",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                gap: "8px",
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              {(
+                                [
+                                  ["7d", "7D"],
+                                  ["28d", "28D"],
+                                  ["90d", "90D"],
+                                  ["lifetime", "Lifetime"],
+                                ] as const
+                              ).map(([range, label]) => (
+                                <button
+                                  key={range}
+                                  type="button"
+                                  className={
+                                    youtubeVideoAnalyticsRange === range
+                                      ? "primaryButton"
+                                      : ""
+                                  }
+                                  onClick={() =>
+                                    changeYouTubeVideoAnalyticsRange(
+                                      range
+                                    )
+                                  }
+                                  disabled={
+                                    youtubeVideoAnalyticsLoading
+                                  }
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+
+                            <span
+                              style={{
+                                opacity: 0.7,
+                                fontSize: "13px",
+                              }}
+                            >
+                              {youtubeVideoAnalytics.range.startDate}
+                              {" → "}
+                              {youtubeVideoAnalytics.range.endDate}
+                            </span>
+                          </div>
+                          <div
+                            style={{
                               display: "grid",
                               gridTemplateColumns:
                                 "repeat(auto-fit, minmax(160px, 1fr))",
@@ -2376,6 +2497,331 @@ export default function Home() {
                                 {youtubeVideoAnalytics.analytics.netSubscribers.toLocaleString()}
                               </h3>
                             </div>
+                          </div>
+
+                          <div
+                            className="youtubeComingSoon"
+                            style={{
+                              marginTop: "18px",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: "12px",
+                                flexWrap: "wrap",
+                                marginBottom: "18px",
+                              }}
+                            >
+                              <div>
+                                <span className="cardEyebrow">
+                                  PERFORMANCE TREND
+                                </span>
+
+                                <h3
+                                  style={{
+                                    marginTop: "7px",
+                                    marginBottom: 0,
+                                  }}
+                                >
+                                  {youtubeVideoAnalyticsChartMetric ===
+                                  "views"
+                                    ? "Daily views"
+                                    : youtubeVideoAnalyticsChartMetric ===
+                                        "watchTime"
+                                      ? "Daily watch time"
+                                      : "Daily net subscribers"}
+                                </h3>
+                              </div>
+
+                              <div
+                                style={{
+                                  display: "flex",
+                                  gap: "8px",
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                {(
+                                  [
+                                    ["views", "Views"],
+                                    ["watchTime", "Watch Time"],
+                                    [
+                                      "subscribers",
+                                      "Subscribers",
+                                    ],
+                                  ] as const
+                                ).map(([metric, label]) => (
+                                  <button
+                                    key={metric}
+                                    type="button"
+                                    className={
+                                      youtubeVideoAnalyticsChartMetric ===
+                                      metric
+                                        ? "primaryButton"
+                                        : ""
+                                    }
+                                    onClick={() =>
+                                      setYoutubeVideoAnalyticsChartMetric(
+                                        metric
+                                      )
+                                    }
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {(() => {
+                              const rawPoints =
+                                youtubeVideoAnalytics.timeSeries;
+
+                              const values = rawPoints.map(
+                                (point) =>
+                                  youtubeVideoAnalyticsChartMetric ===
+                                  "views"
+                                    ? point.views
+                                    : youtubeVideoAnalyticsChartMetric ===
+                                        "watchTime"
+                                      ? point.estimatedMinutesWatched
+                                      : point.netSubscribers
+                              );
+
+                              const maxValue = Math.max(
+                                1,
+                                ...values.map((value) =>
+                                  Math.abs(value)
+                                )
+                              );
+
+                              const width = 900;
+                              const height = 260;
+                              const paddingX = 34;
+                              const paddingY = 28;
+                              const chartWidth =
+                                width - paddingX * 2;
+                              const chartHeight =
+                                height - paddingY * 2;
+
+                              const points =
+                                rawPoints.length <= 1
+                                  ? ""
+                                  : rawPoints
+                                      .map((point, index) => {
+                                        const value =
+                                          youtubeVideoAnalyticsChartMetric ===
+                                          "views"
+                                            ? point.views
+                                            : youtubeVideoAnalyticsChartMetric ===
+                                                "watchTime"
+                                              ? point.estimatedMinutesWatched
+                                              : point.netSubscribers;
+
+                                        const x =
+                                          paddingX +
+                                          (index /
+                                            Math.max(
+                                              1,
+                                              rawPoints.length - 1
+                                            )) *
+                                            chartWidth;
+
+                                        const normalized =
+                                          youtubeVideoAnalyticsChartMetric ===
+                                          "subscribers"
+                                            ? (value + maxValue) /
+                                              (maxValue * 2)
+                                            : value / maxValue;
+
+                                        const y =
+                                          paddingY +
+                                          chartHeight -
+                                          normalized *
+                                            chartHeight;
+
+                                        return `${x},${y}`;
+                                      })
+                                      .join(" ");
+
+                              return (
+                                <>
+                                  {rawPoints.length === 0 ? (
+                                    <div
+                                      style={{
+                                        minHeight: "220px",
+                                        display: "grid",
+                                        placeItems: "center",
+                                        textAlign: "center",
+                                        opacity: 0.7,
+                                      }}
+                                    >
+                                      No activity recorded in this
+                                      period.
+                                    </div>
+                                  ) : (
+                                    <div
+                                      style={{
+                                        width: "100%",
+                                        overflowX: "auto",
+                                      }}
+                                    >
+                                      <svg
+                                        viewBox={`0 0 ${width} ${height}`}
+                                        role="img"
+                                        aria-label="YouTube video performance trend"
+                                        style={{
+                                          width: "100%",
+                                          minWidth: "620px",
+                                          height: "280px",
+                                          display: "block",
+                                        }}
+                                      >
+                                        {[0, 0.25, 0.5, 0.75, 1].map(
+                                          (fraction) => {
+                                            const y =
+                                              paddingY +
+                                              fraction *
+                                                chartHeight;
+
+                                            return (
+                                              <line
+                                                key={fraction}
+                                                x1={paddingX}
+                                                x2={
+                                                  width -
+                                                  paddingX
+                                                }
+                                                y1={y}
+                                                y2={y}
+                                                stroke="currentColor"
+                                                strokeOpacity="0.1"
+                                                strokeWidth="1"
+                                              />
+                                            );
+                                          }
+                                        )}
+
+                                        {youtubeVideoAnalyticsChartMetric ===
+                                          "subscribers" && (
+                                          <line
+                                            x1={paddingX}
+                                            x2={
+                                              width -
+                                              paddingX
+                                            }
+                                            y1={
+                                              paddingY +
+                                              chartHeight / 2
+                                            }
+                                            y2={
+                                              paddingY +
+                                              chartHeight / 2
+                                            }
+                                            stroke="currentColor"
+                                            strokeOpacity="0.3"
+                                            strokeDasharray="6 6"
+                                          />
+                                        )}
+
+                                        {points && (
+                                          <polyline
+                                            points={points}
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth="3"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                          />
+                                        )}
+
+                                        {rawPoints.map(
+                                          (point, index) => {
+                                            const value =
+                                              values[index] ?? 0;
+
+                                            const x =
+                                              paddingX +
+                                              (index /
+                                                Math.max(
+                                                  1,
+                                                  rawPoints.length -
+                                                    1
+                                                )) *
+                                                chartWidth;
+
+                                            const normalized =
+                                              youtubeVideoAnalyticsChartMetric ===
+                                              "subscribers"
+                                                ? (value +
+                                                    maxValue) /
+                                                  (maxValue * 2)
+                                                : value /
+                                                  maxValue;
+
+                                            const y =
+                                              paddingY +
+                                              chartHeight -
+                                              normalized *
+                                                chartHeight;
+
+                                            return (
+                                              <circle
+                                                key={`${point.date}-${index}`}
+                                                cx={x}
+                                                cy={y}
+                                                r="4"
+                                                fill="currentColor"
+                                              >
+                                                <title>
+                                                  {point.date}:{" "}
+                                                  {value.toLocaleString()}
+                                                  {youtubeVideoAnalyticsChartMetric ===
+                                                  "watchTime"
+                                                    ? " min"
+                                                    : ""}
+                                                </title>
+                                              </circle>
+                                            );
+                                          }
+                                        )}
+                                      </svg>
+                                    </div>
+                                  )}
+
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      justifyContent:
+                                        "space-between",
+                                      gap: "12px",
+                                      flexWrap: "wrap",
+                                      marginTop: "8px",
+                                      fontSize: "13px",
+                                      opacity: 0.7,
+                                    }}
+                                  >
+                                    <span>
+                                      {youtubeVideoAnalytics.range.startDate}
+                                    </span>
+
+                                    <span>
+                                      Peak:{" "}
+                                      {maxValue.toLocaleString()}
+                                      {youtubeVideoAnalyticsChartMetric ===
+                                      "watchTime"
+                                        ? " min"
+                                        : ""}
+                                    </span>
+
+                                    <span>
+                                      {youtubeVideoAnalytics.range.endDate}
+                                    </span>
+                                  </div>
+                                </>
+                              );
+                            })()}
                           </div>
 
                           <p

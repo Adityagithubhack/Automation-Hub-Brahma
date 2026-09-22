@@ -79,12 +79,27 @@ async function googleFetch(
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: RouteContext
 ) {
   try {
     const { videoId } =
       await context.params;
+
+    const { searchParams } =
+      new URL(request.url);
+
+    const requestedRange =
+      searchParams.get("range") ??
+      "28d";
+
+    const range =
+      requestedRange === "7d" ||
+      requestedRange === "28d" ||
+      requestedRange === "90d" ||
+      requestedRange === "lifetime"
+        ? requestedRange
+        : "28d";
 
     if (!videoId) {
       return NextResponse.json(
@@ -362,16 +377,61 @@ export async function GET(
       "channel==MINE"
     );
 
+    const endDate =
+      new Date();
+
+    const startDate =
+      new Date(endDate);
+
+    if (range === "7d") {
+      startDate.setUTCDate(
+        startDate.getUTCDate() - 6
+      );
+    } else if (range === "28d") {
+      startDate.setUTCDate(
+        startDate.getUTCDate() - 27
+      );
+    } else if (range === "90d") {
+      startDate.setUTCDate(
+        startDate.getUTCDate() - 89
+      );
+    } else {
+      const publishedAt =
+        video.snippet?.publishedAt;
+
+      if (publishedAt) {
+        startDate.setTime(
+          new Date(
+            publishedAt
+          ).getTime()
+        );
+      } else {
+        startDate.setUTCFullYear(
+          2005,
+          0,
+          1
+        );
+      }
+    }
+
+    const startDateString =
+      startDate
+        .toISOString()
+        .slice(0, 10);
+
+    const endDateString =
+      endDate
+        .toISOString()
+        .slice(0, 10);
+
     analyticsUrl.searchParams.set(
       "startDate",
-      "2005-01-01"
+      startDateString
     );
 
     analyticsUrl.searchParams.set(
       "endDate",
-      new Date()
-        .toISOString()
-        .slice(0, 10)
+      endDateString
     );
 
     analyticsUrl.searchParams.set(
@@ -461,7 +521,211 @@ export async function GET(
       }
     );
 
+    /*
+     * Daily time-series for charts.
+     */
+    const timeSeriesUrl =
+      new URL(
+        "https://youtubeanalytics.googleapis.com/v2/reports"
+      );
+
+    timeSeriesUrl.searchParams.set(
+      "ids",
+      "channel==MINE"
+    );
+
+    timeSeriesUrl.searchParams.set(
+      "startDate",
+      startDateString
+    );
+
+    timeSeriesUrl.searchParams.set(
+      "endDate",
+      endDateString
+    );
+
+    timeSeriesUrl.searchParams.set(
+      "metrics",
+      [
+        "views",
+        "estimatedMinutesWatched",
+        "likes",
+        "comments",
+        "shares",
+        "subscribersGained",
+        "subscribersLost",
+      ].join(",")
+    );
+
+    timeSeriesUrl.searchParams.set(
+      "dimensions",
+      "day"
+    );
+
+    timeSeriesUrl.searchParams.set(
+      "filters",
+      `video==${videoId}`
+    );
+
+    timeSeriesUrl.searchParams.set(
+      "sort",
+      "day"
+    );
+
+    const timeSeriesResponse =
+      await authorizedFetch(
+        timeSeriesUrl
+      );
+
+    const timeSeriesData =
+      await timeSeriesResponse.json();
+
+    let timeSeries: Array<{
+      date: string;
+      views: number;
+      estimatedMinutesWatched: number;
+      likes: number;
+      comments: number;
+      shares: number;
+      subscribersGained: number;
+      subscribersLost: number;
+      netSubscribers: number;
+    }> = [];
+
+    if (timeSeriesResponse.ok) {
+      const seriesHeaders =
+        Array.isArray(
+          timeSeriesData?.columnHeaders
+        )
+          ? timeSeriesData.columnHeaders
+          : [];
+
+      const headerIndexes =
+        new Map<string, number>();
+
+      seriesHeaders.forEach(
+        (
+          header: {
+            name?: string;
+          },
+          index: number
+        ) => {
+          if (header?.name) {
+            headerIndexes.set(
+              header.name,
+              index
+            );
+          }
+        }
+      );
+
+      const getValue = (
+        row: unknown[],
+        name: string
+      ) => {
+        const index =
+          headerIndexes.get(name);
+
+        if (index === undefined) {
+          return 0;
+        }
+
+        return Number(
+          row[index] ?? 0
+        );
+      };
+
+      timeSeries =
+        Array.isArray(
+          timeSeriesData?.rows
+        )
+          ? timeSeriesData.rows.map(
+              (row: unknown[]) => {
+                const dayIndex =
+                  headerIndexes.get(
+                    "day"
+                  );
+
+                const subscribersGained =
+                  getValue(
+                    row,
+                    "subscribersGained"
+                  );
+
+                const subscribersLost =
+                  getValue(
+                    row,
+                    "subscribersLost"
+                  );
+
+                return {
+                  date:
+                    dayIndex ===
+                    undefined
+                      ? ""
+                      : String(
+                          row[
+                            dayIndex
+                          ] ?? ""
+                        ),
+
+                  views:
+                    getValue(
+                      row,
+                      "views"
+                    ),
+
+                  estimatedMinutesWatched:
+                    getValue(
+                      row,
+                      "estimatedMinutesWatched"
+                    ),
+
+                  likes:
+                    getValue(
+                      row,
+                      "likes"
+                    ),
+
+                  comments:
+                    getValue(
+                      row,
+                      "comments"
+                    ),
+
+                  shares:
+                    getValue(
+                      row,
+                      "shares"
+                    ),
+
+                  subscribersGained,
+
+                  subscribersLost,
+
+                  netSubscribers:
+                    subscribersGained -
+                    subscribersLost,
+                };
+              }
+            )
+          : [];
+    } else {
+      console.error(
+        "YouTube Analytics time-series error:",
+        timeSeriesData
+      );
+    }
+
     return NextResponse.json({
+      range: {
+        key: range,
+        startDate:
+          startDateString,
+        endDate:
+          endDateString,
+      },
+
       video: {
         id: videoId,
         title:
@@ -513,6 +777,8 @@ export async function GET(
           (metrics.subscribersLost ??
             0),
       },
+
+      timeSeries,
 
       fetchedAt:
         new Date().toISOString(),
