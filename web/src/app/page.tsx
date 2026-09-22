@@ -45,6 +45,13 @@ type YouTubeAnalyticsChartMetric =
   | "watchTime"
   | "subscribers";
 
+type YouTubeAnalyticsTab =
+  | "overview"
+  | "reach"
+  | "engagement"
+  | "audience"
+  | "ai-insights";
+
 type YouTubeVideoAnalyticsPoint = {
   date: string;
   views: number;
@@ -102,6 +109,94 @@ type YouTubeVideoAnalyticsResponse = {
   } | null;
 
   fetchedAt: string;
+};
+
+type YouTubeReachBreakdownItem = {
+  key: string;
+  views: number;
+  estimatedMinutesWatched: number;
+};
+
+type YouTubeVideoReachResponse = {
+  range: {
+    key: YouTubeAnalyticsRange;
+    startDate: string;
+    endDate: string;
+  };
+
+  video: {
+    id: string;
+    title: string;
+    channelId: string;
+  };
+
+  trafficSources: YouTubeReachBreakdownItem[];
+  geography: YouTubeReachBreakdownItem[];
+  devices: YouTubeReachBreakdownItem[];
+
+  availability: {
+    trafficSources: boolean;
+    geography: boolean;
+    devices: boolean;
+  };
+
+  errors: Array<{
+    section: string;
+    error: string;
+  }>;
+
+  fetchedAt: string;
+};
+
+type YouTubeAudienceDemographicItem = {
+  ageGroup: string;
+  gender: string;
+  viewerPercentage: number;
+};
+
+type YouTubeAudienceSubscriptionItem = {
+  subscribedStatus: string;
+  views: number;
+  estimatedMinutesWatched: number;
+  averageViewDuration: number;
+  averageViewPercentage: number;
+};
+
+type YouTubeVideoAudienceResponse = {
+  range: {
+    key: YouTubeAnalyticsRange;
+    startDate: string;
+    endDate: string;
+  };
+  video: {
+    id: string;
+    title: string;
+    channelId: string;
+  };
+  demographics: YouTubeAudienceDemographicItem[];
+  subscriptionStatus: YouTubeAudienceSubscriptionItem[];
+  availability: {
+    demographics: boolean;
+    subscriptionStatus: boolean;
+  };
+  errors: Array<{
+    section: string;
+    error: string;
+  }>;
+  fetchedAt: string;
+};
+
+type YouTubeAIInsightsResponse = {
+  generatedAt: string;
+  model: string;
+  insights: {
+    summary: string;
+    positives: string[];
+    concerns: string[];
+    opportunities: string[];
+    nextActions: string[];
+    dataLimitations: string[];
+  };
 };
 
 type YouTubeVideosResponse = {
@@ -397,6 +492,56 @@ export default function Home() {
     setYoutubeVideoAnalyticsChartMetric,
   ] = useState<YouTubeAnalyticsChartMetric>("views");
 
+  const [
+    youtubeVideoAnalyticsTab,
+    setYoutubeVideoAnalyticsTab,
+  ] = useState<YouTubeAnalyticsTab>("overview");
+
+  const [
+    youtubeVideoReach,
+    setYoutubeVideoReach,
+  ] = useState<YouTubeVideoReachResponse | null>(null);
+
+  const [
+    youtubeVideoReachLoading,
+    setYoutubeVideoReachLoading,
+  ] = useState(false);
+
+  const [
+    youtubeVideoReachError,
+    setYoutubeVideoReachError,
+  ] = useState("");
+
+  const [
+    youtubeVideoAudience,
+    setYoutubeVideoAudience,
+  ] = useState<YouTubeVideoAudienceResponse | null>(null);
+
+  const [
+    youtubeVideoAudienceLoading,
+    setYoutubeVideoAudienceLoading,
+  ] = useState(false);
+
+  const [
+    youtubeVideoAudienceError,
+    setYoutubeVideoAudienceError,
+  ] = useState("");
+
+  const [
+    youtubeVideoAIInsights,
+    setYoutubeVideoAIInsights,
+  ] = useState<YouTubeAIInsightsResponse | null>(null);
+
+  const [
+    youtubeVideoAIInsightsLoading,
+    setYoutubeVideoAIInsightsLoading,
+  ] = useState(false);
+
+  const [
+    youtubeVideoAIInsightsError,
+    setYoutubeVideoAIInsightsError,
+  ] = useState("");
+
   const [trendRegionCount, setTrendRegionCount] = useState(0);
   const [trendLoading, setTrendLoading] = useState(false);
   const [trendError, setTrendError] = useState("");
@@ -479,6 +624,8 @@ export default function Home() {
     setSelectedYouTubeAnalyticsVideo(video);
     setYoutubeVideoAnalytics(null);
     setYoutubeVideoAnalyticsError("");
+    setYoutubeVideoAIInsights(null);
+    setYoutubeVideoAIInsightsError("");
     setYoutubeVideoAnalyticsReconnectRequired(false);
     setYoutubeVideoAnalyticsLoading(true);
     setYoutubeVideoAnalyticsRange(range);
@@ -520,6 +667,172 @@ export default function Home() {
     }
   }
 
+  async function loadYouTubeVideoReach(
+    video: YouTubeUploadedVideo,
+    range: YouTubeAnalyticsRange = youtubeVideoAnalyticsRange
+  ) {
+    setYoutubeVideoReachLoading(true);
+    setYoutubeVideoReachError("");
+
+    try {
+      const response = await fetch(
+        `/api/youtube/videos/${encodeURIComponent(
+          video.id
+        )}/reach?range=${encodeURIComponent(range)}`,
+        {
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to load YouTube Reach analytics."
+        );
+      }
+
+      setYoutubeVideoReach(
+        data as YouTubeVideoReachResponse
+      );
+    } catch (reachError) {
+      setYoutubeVideoReach(null);
+
+      setYoutubeVideoReachError(
+        reachError instanceof Error
+          ? reachError.message
+          : "Failed to load YouTube Reach analytics."
+      );
+    } finally {
+      setYoutubeVideoReachLoading(false);
+    }
+  }
+
+  async function loadYouTubeVideoAudience(
+    video: YouTubeUploadedVideo,
+    range: YouTubeAnalyticsRange = youtubeVideoAnalyticsRange
+  ) {
+    setYoutubeVideoAudienceLoading(true);
+    setYoutubeVideoAudienceError("");
+
+    try {
+      const response = await fetch(
+        `/api/youtube/videos/${encodeURIComponent(
+          video.id
+        )}/audience?range=${encodeURIComponent(range)}`,
+        {
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to load YouTube Audience analytics."
+        );
+      }
+
+      setYoutubeVideoAudience(
+        data as YouTubeVideoAudienceResponse
+      );
+    } catch (audienceError) {
+      setYoutubeVideoAudience(null);
+
+      setYoutubeVideoAudienceError(
+        audienceError instanceof Error
+          ? audienceError.message
+          : "Failed to load YouTube Audience analytics."
+      );
+    } finally {
+      setYoutubeVideoAudienceLoading(false);
+    }
+  }
+
+  async function generateYouTubeVideoAIInsights() {
+    if (
+      !selectedYouTubeAnalyticsVideo ||
+      !youtubeVideoAnalytics ||
+      youtubeVideoAIInsightsLoading
+    ) {
+      return;
+    }
+
+    setYoutubeVideoAIInsightsLoading(true);
+    setYoutubeVideoAIInsightsError("");
+
+    try {
+      const response = await fetch(
+        "/api/youtube/videos/ai-insights",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            video: {
+              id: selectedYouTubeAnalyticsVideo.id,
+              title: selectedYouTubeAnalyticsVideo.title,
+            },
+
+            range: youtubeVideoAnalytics.range,
+
+            analytics: youtubeVideoAnalytics.analytics,
+
+            comparison: youtubeVideoAnalytics.comparison,
+
+            reach: youtubeVideoReach
+              ? {
+                  trafficSources:
+                    youtubeVideoReach.trafficSources,
+                  geography:
+                    youtubeVideoReach.geography,
+                  devices:
+                    youtubeVideoReach.devices,
+                }
+              : null,
+
+            audience: youtubeVideoAudience
+              ? {
+                  demographics:
+                    youtubeVideoAudience.demographics,
+                  subscriptionStatus:
+                    youtubeVideoAudience.subscriptionStatus,
+                  availability:
+                    youtubeVideoAudience.availability,
+                }
+              : null,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to generate AI insights."
+        );
+      }
+
+      setYoutubeVideoAIInsights(
+        data as YouTubeAIInsightsResponse
+      );
+    } catch (insightError) {
+      setYoutubeVideoAIInsights(null);
+
+      setYoutubeVideoAIInsightsError(
+        insightError instanceof Error
+          ? insightError.message
+          : "Failed to generate AI insights."
+      );
+    } finally {
+      setYoutubeVideoAIInsightsLoading(false);
+    }
+  }
+
   function changeYouTubeVideoAnalyticsRange(
     range: YouTubeAnalyticsRange
   ) {
@@ -534,6 +847,20 @@ export default function Home() {
       selectedYouTubeAnalyticsVideo,
       range
     );
+
+    if (youtubeVideoAnalyticsTab === "reach") {
+      void loadYouTubeVideoReach(
+        selectedYouTubeAnalyticsVideo,
+        range
+      );
+    }
+
+    if (youtubeVideoAnalyticsTab === "audience") {
+      void loadYouTubeVideoAudience(
+        selectedYouTubeAnalyticsVideo,
+        range
+      );
+    }
   }
 
   function closeYouTubeVideoAnalytics() {
@@ -543,6 +870,16 @@ export default function Home() {
     setYoutubeVideoAnalyticsReconnectRequired(false);
     setYoutubeVideoAnalyticsRange("28d");
     setYoutubeVideoAnalyticsChartMetric("views");
+    setYoutubeVideoAnalyticsTab("overview");
+    setYoutubeVideoReach(null);
+    setYoutubeVideoReachError("");
+    setYoutubeVideoReachLoading(false);
+    setYoutubeVideoAudience(null);
+    setYoutubeVideoAudienceError("");
+    setYoutubeVideoAudienceLoading(false);
+    setYoutubeVideoAIInsights(null);
+    setYoutubeVideoAIInsightsError("");
+    setYoutubeVideoAIInsightsLoading(false);
   }
 
   async function loadMoreYouTubeVideos() {
@@ -2310,6 +2647,1085 @@ export default function Home() {
                       </button>
                     </div>
 
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                        marginBottom: "18px",
+                        paddingBottom: "12px",
+                        borderBottom:
+                          "1px solid rgba(255,255,255,0.08)",
+                      }}
+                    >
+                      {(
+                        [
+                          ["overview", "Overview"],
+                          ["reach", "Reach"],
+                          ["engagement", "Engagement"],
+                          ["audience", "Audience"],
+                          ["ai-insights", "AI Insights"],
+                        ] as const
+                      ).map(([tab, label]) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          className={
+                            youtubeVideoAnalyticsTab === tab
+                              ? "primaryButton"
+                              : ""
+                          }
+                          onClick={() => {
+                            setYoutubeVideoAnalyticsTab(tab);
+
+                            if (
+                              tab === "reach" &&
+                              selectedYouTubeAnalyticsVideo
+                            ) {
+                              void loadYouTubeVideoReach(
+                                selectedYouTubeAnalyticsVideo,
+                                youtubeVideoAnalyticsRange
+                              );
+                            }
+
+                            if (
+                              tab === "audience" &&
+                              selectedYouTubeAnalyticsVideo
+                            ) {
+                              void loadYouTubeVideoAudience(
+                                selectedYouTubeAnalyticsVideo,
+                                youtubeVideoAnalyticsRange
+                              );
+                            }
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "12px",
+                        flexWrap: "wrap",
+                        marginBottom: "18px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span
+                          style={{
+                            opacity: 0.65,
+                            fontSize: "13px",
+                            marginRight: "4px",
+                          }}
+                        >
+                          Period
+                        </span>
+
+                        {(
+                          [
+                            ["7d", "7D"],
+                            ["28d", "28D"],
+                            ["90d", "90D"],
+                            ["lifetime", "Lifetime"],
+                          ] as const
+                        ).map(([range, label]) => (
+                          <button
+                            key={range}
+                            type="button"
+                            className={
+                              youtubeVideoAnalyticsRange === range
+                                ? "primaryButton"
+                                : ""
+                            }
+                            onClick={() =>
+                              changeYouTubeVideoAnalyticsRange(
+                                range
+                              )
+                            }
+                            disabled={
+                              youtubeVideoAnalyticsLoading ||
+                              youtubeVideoReachLoading ||
+                              youtubeVideoAudienceLoading
+                            }
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {youtubeVideoAnalytics && (
+                        <span
+                          style={{
+                            opacity: 0.7,
+                            fontSize: "13px",
+                          }}
+                        >
+                          {youtubeVideoAnalytics.range.startDate}
+                          {" → "}
+                          {youtubeVideoAnalytics.range.endDate}
+                        </span>
+                      )}
+                    </div>
+
+                    {youtubeVideoAnalyticsTab === "reach" && (
+                      <div
+                        style={{
+                          display: "grid",
+                          gap: "18px",
+                          marginBottom: "18px",
+                        }}
+                      >
+                        {youtubeVideoReachLoading && (
+                          <div className="youtubeComingSoon">
+                            <p style={{ margin: 0 }}>
+                              Loading real Reach analytics...
+                            </p>
+                          </div>
+                        )}
+
+                        {!youtubeVideoReachLoading &&
+                          youtubeVideoReachError && (
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                REACH ERROR
+                              </span>
+
+                              <p>
+                                {youtubeVideoReachError}
+                              </p>
+                            </div>
+                          )}
+
+                        {!youtubeVideoReachLoading &&
+                          youtubeVideoReach && (
+                            <>
+                              <div className="youtubeComingSoon">
+                                <span className="cardEyebrow">
+                                  TRAFFIC SOURCES
+                                </span>
+
+                                <h3
+                                  style={{
+                                    marginTop: "8px",
+                                    marginBottom: "6px",
+                                  }}
+                                >
+                                  How viewers found this video
+                                </h3>
+
+                                <p
+                                  style={{
+                                    marginTop: 0,
+                                    opacity: 0.7,
+                                  }}
+                                >
+                                  {
+                                    youtubeVideoReach.range
+                                      .startDate
+                                  }
+                                  {" → "}
+                                  {
+                                    youtubeVideoReach.range
+                                      .endDate
+                                  }
+                                </p>
+
+                                {youtubeVideoReach
+                                  .trafficSources.length === 0 ? (
+                                  <p>
+                                    No traffic-source data reported
+                                    for this period.
+                                  </p>
+                                ) : (
+                                  <div
+                                    style={{
+                                      display: "grid",
+                                      gap: "10px",
+                                      marginTop: "16px",
+                                    }}
+                                  >
+                                    {(() => {
+                                      const totalViews =
+                                        youtubeVideoReach
+                                          .trafficSources.reduce(
+                                            (sum, item) =>
+                                              sum + item.views,
+                                            0
+                                          );
+
+                                      const sourceLabels:
+                                        Record<string, string> = {
+                                          YT_CHANNEL:
+                                            "YouTube Channel",
+                                          YT_OTHER_PAGE:
+                                            "Other YouTube Pages",
+                                          EXT_URL:
+                                            "External",
+                                          NO_LINK_OTHER:
+                                            "Direct / Other",
+                                          YT_SEARCH:
+                                            "YouTube Search",
+                                          RELATED_VIDEO:
+                                            "Suggested Videos",
+                                          SUBSCRIBER:
+                                            "Subscriptions",
+                                          NOTIFICATION:
+                                            "Notifications",
+                                          PLAYLIST:
+                                            "Playlists",
+                                          SHORTS:
+                                            "Shorts Feed",
+                                        };
+
+                                      return youtubeVideoReach
+                                        .trafficSources.map(
+                                          (item) => {
+                                            const share =
+                                              totalViews > 0
+                                                ? (item.views /
+                                                    totalViews) *
+                                                  100
+                                                : 0;
+
+                                            return (
+                                              <div
+                                                key={item.key}
+                                                style={{
+                                                  padding: "14px",
+                                                  border:
+                                                    "1px solid rgba(255,255,255,0.08)",
+                                                  borderRadius:
+                                                    "12px",
+                                                }}
+                                              >
+                                                <div
+                                                  style={{
+                                                    display: "flex",
+                                                    justifyContent:
+                                                      "space-between",
+                                                    gap: "12px",
+                                                    flexWrap:
+                                                      "wrap",
+                                                  }}
+                                                >
+                                                  <strong>
+                                                    {sourceLabels[
+                                                      item.key
+                                                    ] ??
+                                                      item.key
+                                                        .replaceAll(
+                                                          "_",
+                                                          " "
+                                                        )
+                                                        .toLowerCase()
+                                                        .replace(
+                                                          /\b\w/g,
+                                                          (letter) =>
+                                                            letter.toUpperCase()
+                                                        )}
+                                                  </strong>
+
+                                                  <span>
+                                                    {share.toFixed(
+                                                      1
+                                                    )}
+                                                    %
+                                                  </span>
+                                                </div>
+
+                                                <div
+                                                  style={{
+                                                    marginTop:
+                                                      "7px",
+                                                    opacity: 0.7,
+                                                    fontSize:
+                                                      "13px",
+                                                  }}
+                                                >
+                                                  {item.views.toLocaleString()}{" "}
+                                                  views ·{" "}
+                                                  {item.estimatedMinutesWatched.toLocaleString()}{" "}
+                                                  min watch time
+                                                </div>
+                                              </div>
+                                            );
+                                          }
+                                        );
+                                    })()}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns:
+                                    "repeat(auto-fit, minmax(240px, 1fr))",
+                                  gap: "18px",
+                                }}
+                              >
+                                <div className="youtubeComingSoon">
+                                  <span className="cardEyebrow">
+                                    DEVICES
+                                  </span>
+
+                                  <h3
+                                    style={{
+                                      marginTop: "8px",
+                                    }}
+                                  >
+                                    Viewer devices
+                                  </h3>
+
+                                  {youtubeVideoReach.devices
+                                    .length === 0 ? (
+                                    <p>
+                                      No device data reported
+                                      for this period.
+                                    </p>
+                                  ) : (
+                                    youtubeVideoReach.devices.map(
+                                      (item) => (
+                                        <div
+                                          key={item.key}
+                                          style={{
+                                            display: "flex",
+                                            justifyContent:
+                                              "space-between",
+                                            gap: "12px",
+                                            padding:
+                                              "10px 0",
+                                            borderBottom:
+                                              "1px solid rgba(255,255,255,0.08)",
+                                          }}
+                                        >
+                                          <span>
+                                            {item.key
+                                              .replaceAll(
+                                                "_",
+                                                " "
+                                              )
+                                              .toLowerCase()
+                                              .replace(
+                                                /\b\w/g,
+                                                (letter) =>
+                                                  letter.toUpperCase()
+                                              )}
+                                          </span>
+
+                                          <strong>
+                                            {item.views.toLocaleString()}{" "}
+                                            views
+                                          </strong>
+                                        </div>
+                                      )
+                                    )
+                                  )}
+                                </div>
+
+                                <div className="youtubeComingSoon">
+                                  <span className="cardEyebrow">
+                                    GEOGRAPHY
+                                  </span>
+
+                                  <h3
+                                    style={{
+                                      marginTop: "8px",
+                                    }}
+                                  >
+                                    Top countries
+                                  </h3>
+
+                                  {youtubeVideoReach.geography
+                                    .length === 0 ? (
+                                    <p>
+                                      No geography data reported
+                                      by YouTube for this period.
+                                    </p>
+                                  ) : (
+                                    youtubeVideoReach.geography.map(
+                                      (item) => (
+                                        <div
+                                          key={item.key}
+                                          style={{
+                                            display: "flex",
+                                            justifyContent:
+                                              "space-between",
+                                            gap: "12px",
+                                            padding:
+                                              "10px 0",
+                                            borderBottom:
+                                              "1px solid rgba(255,255,255,0.08)",
+                                          }}
+                                        >
+                                          <span>
+                                            {item.key}
+                                          </span>
+
+                                          <strong>
+                                            {item.views.toLocaleString()}{" "}
+                                            views
+                                          </strong>
+                                        </div>
+                                      )
+                                    )
+                                  )}
+                                </div>
+                              </div>
+                            </>
+                          )}
+                      </div>
+                    )}
+
+                    {youtubeVideoAnalyticsTab === "engagement" &&
+                      !youtubeVideoAnalyticsLoading &&
+                      youtubeVideoAnalytics && (
+                        <div
+                          style={{
+                            display: "grid",
+                            gap: "18px",
+                            marginBottom: "18px",
+                          }}
+                        >
+                          <div>
+                            <span className="cardEyebrow">
+                              ENGAGEMENT
+                            </span>
+
+                            <h3
+                              style={{
+                                marginTop: "8px",
+                                marginBottom: "6px",
+                              }}
+                            >
+                              Viewer engagement
+                            </h3>
+
+                            <p
+                              style={{
+                                margin: 0,
+                                opacity: 0.7,
+                              }}
+                            >
+                              Real engagement metrics reported by
+                              YouTube Analytics for the selected period.
+                            </p>
+                          </div>
+
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns:
+                                "repeat(auto-fit, minmax(160px, 1fr))",
+                              gap: "12px",
+                            }}
+                          >
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                WATCH TIME
+                              </span>
+
+                              <h3>
+                                {youtubeVideoAnalytics.analytics
+                                  .estimatedMinutesWatched.toLocaleString()}{" "}
+                                min
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                AVG VIEW DURATION
+                              </span>
+
+                              <h3>
+                                {Math.floor(
+                                  youtubeVideoAnalytics.analytics
+                                    .averageViewDuration / 60
+                                )}
+                                :
+                                {Math.floor(
+                                  youtubeVideoAnalytics.analytics
+                                    .averageViewDuration % 60
+                                )
+                                  .toString()
+                                  .padStart(2, "0")}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                AVG VIEWED
+                              </span>
+
+                              <h3>
+                                {youtubeVideoAnalytics.analytics
+                                  .averageViewPercentage.toFixed(1)}
+                                %
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                LIKES
+                              </span>
+
+                              <h3>
+                                {youtubeVideoAnalytics.analytics
+                                  .likes.toLocaleString()}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                COMMENTS
+                              </span>
+
+                              <h3>
+                                {youtubeVideoAnalytics.analytics
+                                  .comments.toLocaleString()}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                SHARES
+                              </span>
+
+                              <h3>
+                                {youtubeVideoAnalytics.analytics
+                                  .shares.toLocaleString()}
+                              </h3>
+                            </div>
+                          </div>
+
+                          <div className="youtubeComingSoon">
+                            <span className="cardEyebrow">
+                              ENGAGEMENT ACTIVITY
+                            </span>
+
+                            <h3
+                              style={{
+                                marginTop: "8px",
+                                marginBottom: "6px",
+                              }}
+                            >
+                              Daily interactions
+                            </h3>
+
+                            <p
+                              style={{
+                                marginTop: 0,
+                                opacity: 0.7,
+                              }}
+                            >
+                              Likes, comments and shares reported
+                              for each available day.
+                            </p>
+
+                            {youtubeVideoAnalytics.timeSeries.length ===
+                            0 ? (
+                              <p>
+                                No daily engagement activity reported
+                                for this period.
+                              </p>
+                            ) : (
+                              <div
+                                style={{
+                                  display: "grid",
+                                  gap: "8px",
+                                  marginTop: "16px",
+                                  maxHeight: "320px",
+                                  overflowY: "auto",
+                                }}
+                              >
+                                {youtubeVideoAnalytics.timeSeries
+                                  .filter(
+                                    (point) =>
+                                      point.likes !== 0 ||
+                                      point.comments !== 0 ||
+                                      point.shares !== 0
+                                  )
+                                  .map((point) => (
+                                    <div
+                                      key={point.date}
+                                      style={{
+                                        display: "grid",
+                                        gridTemplateColumns:
+                                          "minmax(100px, 1fr) repeat(3, minmax(70px, auto))",
+                                        gap: "12px",
+                                        alignItems: "center",
+                                        padding: "10px 0",
+                                        borderBottom:
+                                          "1px solid rgba(255,255,255,0.08)",
+                                      }}
+                                    >
+                                      <span>
+                                        {new Date(
+                                          `${point.date}T00:00:00`
+                                        ).toLocaleDateString(
+                                          undefined,
+                                          {
+                                            month: "short",
+                                            day: "numeric",
+                                          }
+                                        )}
+                                      </span>
+
+                                      <span>
+                                        {point.likes} likes
+                                      </span>
+
+                                      <span>
+                                        {point.comments} comments
+                                      </span>
+
+                                      <span>
+                                        {point.shares} shares
+                                      </span>
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                    {youtubeVideoAnalyticsTab === "audience" && (
+                      <div
+                        style={{
+                          display: "grid",
+                          gap: "18px",
+                          marginBottom: "18px",
+                        }}
+                      >
+                        <div>
+                          <span className="cardEyebrow">
+                            AUDIENCE
+                          </span>
+
+                          <h3
+                            style={{
+                              marginTop: "8px",
+                              marginBottom: "6px",
+                            }}
+                          >
+                            Who is watching
+                          </h3>
+
+                          <p
+                            style={{
+                              margin: 0,
+                              opacity: 0.7,
+                            }}
+                          >
+                            Audience data reported by YouTube Analytics
+                            for the selected period.
+                          </p>
+                        </div>
+
+                        {youtubeVideoAudienceLoading && (
+                          <div className="youtubeComingSoon">
+                            <p style={{ margin: 0 }}>
+                              Loading audience analytics...
+                            </p>
+                          </div>
+                        )}
+
+                        {!youtubeVideoAudienceLoading &&
+                          youtubeVideoAudienceError && (
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                AUDIENCE DATA
+                              </span>
+
+                              <h3
+                                style={{
+                                  marginTop: "8px",
+                                  marginBottom: "6px",
+                                }}
+                              >
+                                Unable to load audience analytics
+                              </h3>
+
+                              <p
+                                style={{
+                                  margin: 0,
+                                  opacity: 0.7,
+                                }}
+                              >
+                                {youtubeVideoAudienceError}
+                              </p>
+                            </div>
+                          )}
+
+                        {!youtubeVideoAudienceLoading &&
+                          !youtubeVideoAudienceError &&
+                          youtubeVideoAudience && (
+                            <>
+                              <div className="youtubeComingSoon">
+                                <span className="cardEyebrow">
+                                  AGE & GENDER
+                                </span>
+
+                                <h3
+                                  style={{
+                                    marginTop: "8px",
+                                    marginBottom: "6px",
+                                  }}
+                                >
+                                  Viewer demographics
+                                </h3>
+
+                                {youtubeVideoAudience.demographics
+                                  .length === 0 ? (
+                                  <p
+                                    style={{
+                                      marginBottom: 0,
+                                      opacity: 0.7,
+                                    }}
+                                  >
+                                    No demographic data was reported
+                                    by YouTube Analytics for this
+                                    video and period.
+                                  </p>
+                                ) : (
+                                  <div
+                                    style={{
+                                      display: "grid",
+                                      gap: "10px",
+                                      marginTop: "16px",
+                                    }}
+                                  >
+                                    {youtubeVideoAudience.demographics.map(
+                                      (item, index) => (
+                                        <div
+                                          key={`${item.ageGroup}-${item.gender}-${index}`}
+                                          style={{
+                                            display: "grid",
+                                            gridTemplateColumns:
+                                              "minmax(100px, 1fr) minmax(90px, 1fr) auto",
+                                            gap: "12px",
+                                            alignItems: "center",
+                                            padding: "10px 0",
+                                            borderBottom:
+                                              "1px solid rgba(255,255,255,0.08)",
+                                          }}
+                                        >
+                                          <strong>
+                                            {item.ageGroup}
+                                          </strong>
+
+                                          <span>
+                                            {item.gender}
+                                          </span>
+
+                                          <strong>
+                                            {item.viewerPercentage.toFixed(
+                                              1
+                                            )}
+                                            %
+                                          </strong>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="youtubeComingSoon">
+                                <span className="cardEyebrow">
+                                  SUBSCRIPTION STATUS
+                                </span>
+
+                                <h3
+                                  style={{
+                                    marginTop: "8px",
+                                    marginBottom: "6px",
+                                  }}
+                                >
+                                  Subscriber viewing
+                                </h3>
+
+                                {!youtubeVideoAudience.availability
+                                  .subscriptionStatus ? (
+                                  <p
+                                    style={{
+                                      marginBottom: 0,
+                                      opacity: 0.7,
+                                    }}
+                                  >
+                                    Subscriber-status analytics are
+                                    temporarily unavailable from
+                                    YouTube Analytics for this video
+                                    and period.
+                                  </p>
+                                ) : youtubeVideoAudience
+                                    .subscriptionStatus.length ===
+                                  0 ? (
+                                  <p
+                                    style={{
+                                      marginBottom: 0,
+                                      opacity: 0.7,
+                                    }}
+                                  >
+                                    No subscriber-status data was
+                                    reported for this video and
+                                    period.
+                                  </p>
+                                ) : (
+                                  <div
+                                    style={{
+                                      display: "grid",
+                                      gap: "10px",
+                                      marginTop: "16px",
+                                    }}
+                                  >
+                                    {youtubeVideoAudience.subscriptionStatus.map(
+                                      (item, index) => (
+                                        <div
+                                          key={`${item.subscribedStatus}-${index}`}
+                                          style={{
+                                            display: "grid",
+                                            gridTemplateColumns:
+                                              "minmax(140px, 1fr) auto auto",
+                                            gap: "16px",
+                                            alignItems: "center",
+                                            padding: "10px 0",
+                                            borderBottom:
+                                              "1px solid rgba(255,255,255,0.08)",
+                                          }}
+                                        >
+                                          <strong>
+                                            {item.subscribedStatus ===
+                                            "SUBSCRIBED"
+                                              ? "Subscribed"
+                                              : item.subscribedStatus ===
+                                                  "UNSUBSCRIBED"
+                                                ? "Not subscribed"
+                                                : item.subscribedStatus}
+                                          </strong>
+
+                                          <span>
+                                            {item.views.toLocaleString()}{" "}
+                                            views
+                                          </span>
+
+                                          <span>
+                                            {item.estimatedMinutesWatched.toLocaleString()}{" "}
+                                            min
+                                          </span>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+
+                                {youtubeVideoAudience.errors
+                                  .filter(
+                                    (item) =>
+                                      item.section ===
+                                      "subscriptionStatus"
+                                  )
+                                  .map((item) => (
+                                    <p
+                                      key={item.section}
+                                      style={{
+                                        marginBottom: 0,
+                                        opacity: 0.55,
+                                        fontSize: "12px",
+                                      }}
+                                    >
+                                      YouTube API: {item.error}
+                                    </p>
+                                  ))}
+                              </div>
+                            </>
+                          )}
+                      </div>
+                    )}
+
+                    {youtubeVideoAnalyticsTab === "ai-insights" && (
+                      <div
+                        style={{
+                          display: "grid",
+                          gap: "18px",
+                          marginBottom: "18px",
+                        }}
+                      >
+                        <div className="youtubeComingSoon">
+                          <span className="cardEyebrow">
+                            AI INSIGHTS
+                          </span>
+
+                          <h3
+                            style={{
+                              marginTop: "8px",
+                              marginBottom: "6px",
+                            }}
+                          >
+                            AI performance analysis
+                          </h3>
+
+                          <p
+                            style={{
+                              marginTop: 0,
+                              opacity: 0.7,
+                            }}
+                          >
+                            Analyze the real YouTube Analytics data
+                            currently loaded for this video and period.
+                          </p>
+
+                          <button
+                            type="button"
+                            className="primaryButton"
+                            onClick={() =>
+                              void generateYouTubeVideoAIInsights()
+                            }
+                            disabled={
+                              youtubeVideoAIInsightsLoading ||
+                              youtubeVideoAnalyticsLoading ||
+                              !youtubeVideoAnalytics
+                            }
+                          >
+                            {youtubeVideoAIInsightsLoading
+                              ? "Analyzing..."
+                              : youtubeVideoAIInsights
+                                ? "Regenerate AI Insights"
+                                : "Generate AI Insights"}
+                          </button>
+
+                          {youtubeVideoAIInsightsError && (
+                            <p
+                              style={{
+                                marginBottom: 0,
+                                opacity: 0.8,
+                              }}
+                            >
+                              {youtubeVideoAIInsightsError}
+                            </p>
+                          )}
+                        </div>
+
+                        {youtubeVideoAIInsights && (
+                          <>
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                PERFORMANCE SUMMARY
+                              </span>
+
+                              <p
+                                style={{
+                                  marginBottom: 0,
+                                  lineHeight: 1.6,
+                                }}
+                              >
+                                {
+                                  youtubeVideoAIInsights.insights
+                                    .summary
+                                }
+                              </p>
+                            </div>
+
+                            {(
+                              [
+                                [
+                                  "POSITIVE SIGNALS",
+                                  youtubeVideoAIInsights.insights
+                                    .positives,
+                                ],
+                                [
+                                  "CONCERNS",
+                                  youtubeVideoAIInsights.insights
+                                    .concerns,
+                                ],
+                                [
+                                  "OPPORTUNITIES",
+                                  youtubeVideoAIInsights.insights
+                                    .opportunities,
+                                ],
+                                [
+                                  "NEXT ACTIONS",
+                                  youtubeVideoAIInsights.insights
+                                    .nextActions,
+                                ],
+                                [
+                                  "DATA LIMITATIONS",
+                                  youtubeVideoAIInsights.insights
+                                    .dataLimitations,
+                                ],
+                              ] as const
+                            ).map(([title, items]) => (
+                              <div
+                                key={title}
+                                className="youtubeComingSoon"
+                              >
+                                <span className="cardEyebrow">
+                                  {title}
+                                </span>
+
+                                {items.length === 0 ? (
+                                  <p
+                                    style={{
+                                      marginBottom: 0,
+                                      opacity: 0.7,
+                                    }}
+                                  >
+                                    None reported.
+                                  </p>
+                                ) : (
+                                  <ul
+                                    style={{
+                                      marginBottom: 0,
+                                      paddingLeft: "20px",
+                                      display: "grid",
+                                      gap: "8px",
+                                    }}
+                                  >
+                                    {items.map(
+                                      (item, index) => (
+                                        <li
+                                          key={`${title}-${index}`}
+                                          style={{
+                                            lineHeight: 1.5,
+                                          }}
+                                        >
+                                          {item}
+                                        </li>
+                                      )
+                                    )}
+                                  </ul>
+                                )}
+                              </div>
+                            ))}
+
+                            <p
+                              style={{
+                                margin: 0,
+                                opacity: 0.55,
+                                fontSize: "12px",
+                              }}
+                            >
+                              AI-generated interpretation of the
+                              supplied analytics. Recommendations are
+                              experiments, not guaranteed outcomes.
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    )}
+
                     {youtubeVideoAnalyticsLoading && (
                       <p>
                         Loading detailed analytics...
@@ -2334,67 +3750,10 @@ export default function Home() {
                         </div>
                       )}
 
-                    {!youtubeVideoAnalyticsLoading &&
+                    {youtubeVideoAnalyticsTab === "overview" &&
+                      !youtubeVideoAnalyticsLoading &&
                       youtubeVideoAnalytics && (
                         <>
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              gap: "12px",
-                              flexWrap: "wrap",
-                              marginBottom: "18px",
-                            }}
-                          >
-                            <div
-                              style={{
-                                display: "flex",
-                                gap: "8px",
-                                flexWrap: "wrap",
-                              }}
-                            >
-                              {(
-                                [
-                                  ["7d", "7D"],
-                                  ["28d", "28D"],
-                                  ["90d", "90D"],
-                                  ["lifetime", "Lifetime"],
-                                ] as const
-                              ).map(([range, label]) => (
-                                <button
-                                  key={range}
-                                  type="button"
-                                  className={
-                                    youtubeVideoAnalyticsRange === range
-                                      ? "primaryButton"
-                                      : ""
-                                  }
-                                  onClick={() =>
-                                    changeYouTubeVideoAnalyticsRange(
-                                      range
-                                    )
-                                  }
-                                  disabled={
-                                    youtubeVideoAnalyticsLoading
-                                  }
-                                >
-                                  {label}
-                                </button>
-                              ))}
-                            </div>
-
-                            <span
-                              style={{
-                                opacity: 0.7,
-                                fontSize: "13px",
-                              }}
-                            >
-                              {youtubeVideoAnalytics.range.startDate}
-                              {" → "}
-                              {youtubeVideoAnalytics.range.endDate}
-                            </span>
-                          </div>
                           <div
                             style={{
                               display: "grid",
