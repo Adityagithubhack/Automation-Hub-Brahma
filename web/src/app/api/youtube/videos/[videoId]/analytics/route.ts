@@ -1,0 +1,538 @@
+import { NextResponse } from "next/server";
+
+import { createClient } from "@/lib/supabase/server";
+
+type YouTubeAccount = {
+  access_token: string | null;
+  refresh_token: string | null;
+  token_expires_at: string | null;
+};
+
+type RouteContext = {
+  params: Promise<{
+    videoId: string;
+  }>;
+};
+
+async function refreshYouTubeAccessToken(
+  refreshToken: string
+) {
+  const clientId =
+    process.env.GOOGLE_YOUTUBE_CLIENT_ID;
+
+  const clientSecret =
+    process.env.GOOGLE_YOUTUBE_CLIENT_SECRET;
+
+  if (!clientId || !clientSecret) {
+    throw new Error(
+      "Google OAuth credentials are not configured."
+    );
+  }
+
+  const response = await fetch(
+    "https://oauth2.googleapis.com/token",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type":
+          "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: "refresh_token",
+      }),
+      cache: "no-store",
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data?.error_description ??
+        data?.error ??
+        "Failed to refresh YouTube access token."
+    );
+  }
+
+  return {
+    accessToken: data.access_token as string,
+    expiresIn: Number(
+      data.expires_in ?? 3600
+    ),
+  };
+}
+
+async function googleFetch(
+  url: URL,
+  accessToken: string
+) {
+  return fetch(url.toString(), {
+    headers: {
+      Authorization:
+        `Bearer ${accessToken}`,
+    },
+    cache: "no-store",
+  });
+}
+
+export async function GET(
+  _request: Request,
+  context: RouteContext
+) {
+  try {
+    const { videoId } =
+      await context.params;
+
+    if (!videoId) {
+      return NextResponse.json(
+        {
+          error: "Video ID is required.",
+        },
+        {
+          status: 400,
+        }
+      );
+    }
+
+    const supabase =
+      await createClient();
+
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      return NextResponse.json(
+        {
+          error:
+            "Authentication required.",
+        },
+        {
+          status: 401,
+        }
+      );
+    }
+
+    const {
+      data: account,
+      error: accountError,
+    } = await supabase
+      .from("connected_accounts")
+      .select(
+        "access_token, refresh_token, token_expires_at"
+      )
+      .eq("user_id", user.id)
+      .eq("platform", "youtube")
+      .single<YouTubeAccount>();
+
+    if (
+      accountError ||
+      !account?.access_token
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "YouTube account is not connected.",
+          reconnectRequired: true,
+        },
+        {
+          status: 401,
+        }
+      );
+    }
+
+    const authenticatedUserId =
+      user.id;
+
+    const youtubeAccount =
+      account;
+
+    let accessToken: string =
+      youtubeAccount.access_token!;
+
+    async function persistRefreshedToken() {
+      if (
+        !youtubeAccount.refresh_token
+      ) {
+        throw new Error(
+          "YouTube refresh token is unavailable."
+        );
+      }
+
+      const refreshed =
+        await refreshYouTubeAccessToken(
+          youtubeAccount.refresh_token
+        );
+
+      accessToken =
+        refreshed.accessToken;
+
+      const expiresAt =
+        new Date(
+          Date.now() +
+            refreshed.expiresIn *
+              1000
+        ).toISOString();
+
+      const { error } =
+        await supabase
+          .from("connected_accounts")
+          .update({
+            access_token:
+              accessToken,
+            token_expires_at:
+              expiresAt,
+          })
+          .eq(
+            "user_id",
+            authenticatedUserId
+          )
+          .eq(
+            "platform",
+            "youtube"
+          );
+
+      if (error) {
+        console.error(
+          "Failed to persist refreshed YouTube token:",
+          error
+        );
+      }
+    }
+
+    async function authorizedFetch(
+      url: URL
+    ) {
+      let response =
+        await googleFetch(
+          url,
+          accessToken
+        );
+
+      if (
+        response.status === 401 &&
+        youtubeAccount.refresh_token
+      ) {
+        await persistRefreshedToken();
+
+        response =
+          await googleFetch(
+            url,
+            accessToken
+          );
+      }
+
+      return response;
+    }
+
+    /*
+     * Resolve the OAuth owner's channel.
+     */
+    const channelUrl =
+      new URL(
+        "https://www.googleapis.com/youtube/v3/channels"
+      );
+
+    channelUrl.searchParams.set(
+      "part",
+      "id"
+    );
+
+    channelUrl.searchParams.set(
+      "mine",
+      "true"
+    );
+
+    const channelResponse =
+      await authorizedFetch(
+        channelUrl
+      );
+
+    const channelData =
+      await channelResponse.json();
+
+    if (!channelResponse.ok) {
+      return NextResponse.json(
+        {
+          error:
+            channelData?.error
+              ?.message ??
+            "Failed to resolve YouTube channel.",
+          reconnectRequired:
+            channelResponse.status ===
+            401,
+        },
+        {
+          status:
+            channelResponse.status,
+        }
+      );
+    }
+
+    const channelId =
+      channelData?.items?.[0]?.id;
+
+    if (!channelId) {
+      return NextResponse.json(
+        {
+          error:
+            "No YouTube channel was found for this account.",
+        },
+        {
+          status: 404,
+        }
+      );
+    }
+
+    /*
+     * Verify that the requested video belongs
+     * to the authenticated user's channel.
+     */
+    const videoUrl =
+      new URL(
+        "https://www.googleapis.com/youtube/v3/videos"
+      );
+
+    videoUrl.searchParams.set(
+      "part",
+      "snippet,status"
+    );
+
+    videoUrl.searchParams.set(
+      "id",
+      videoId
+    );
+
+    const videoResponse =
+      await authorizedFetch(videoUrl);
+
+    const videoData =
+      await videoResponse.json();
+
+    if (!videoResponse.ok) {
+      return NextResponse.json(
+        {
+          error:
+            videoData?.error?.message ??
+            "Failed to verify YouTube video.",
+        },
+        {
+          status:
+            videoResponse.status,
+        }
+      );
+    }
+
+    const video =
+      videoData?.items?.[0];
+
+    if (
+      !video ||
+      video.snippet?.channelId !==
+        channelId
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This video does not belong to the connected YouTube channel.",
+        },
+        {
+          status: 403,
+        }
+      );
+    }
+
+    /*
+     * Query lifetime analytics.
+     *
+     * A very early start date is used so
+     * existing uploads are covered.
+     */
+    const analyticsUrl =
+      new URL(
+        "https://youtubeanalytics.googleapis.com/v2/reports"
+      );
+
+    analyticsUrl.searchParams.set(
+      "ids",
+      "channel==MINE"
+    );
+
+    analyticsUrl.searchParams.set(
+      "startDate",
+      "2005-01-01"
+    );
+
+    analyticsUrl.searchParams.set(
+      "endDate",
+      new Date()
+        .toISOString()
+        .slice(0, 10)
+    );
+
+    analyticsUrl.searchParams.set(
+      "metrics",
+      [
+        "views",
+        "estimatedMinutesWatched",
+        "averageViewDuration",
+        "averageViewPercentage",
+        "likes",
+        "comments",
+        "shares",
+        "subscribersGained",
+        "subscribersLost",
+      ].join(",")
+    );
+
+    analyticsUrl.searchParams.set(
+      "filters",
+      `video==${videoId}`
+    );
+
+    const analyticsResponse =
+      await authorizedFetch(
+        analyticsUrl
+      );
+
+    const analyticsData =
+      await analyticsResponse.json();
+
+    if (!analyticsResponse.ok) {
+      const message =
+        analyticsData?.error
+          ?.message ??
+        "Failed to load YouTube Analytics.";
+
+      const insufficientScope =
+        analyticsResponse.status ===
+          403 &&
+        /scope|permission|insufficient/i.test(
+          message
+        );
+
+      return NextResponse.json(
+        {
+          error: message,
+          reconnectRequired:
+            insufficientScope,
+        },
+        {
+          status:
+            analyticsResponse.status,
+        }
+      );
+    }
+
+    const headers =
+      Array.isArray(
+        analyticsData?.columnHeaders
+      )
+        ? analyticsData.columnHeaders
+        : [];
+
+    const row =
+      Array.isArray(
+        analyticsData?.rows?.[0]
+      )
+        ? analyticsData.rows[0]
+        : [];
+
+    const metrics:
+      Record<string, number> = {};
+
+    headers.forEach(
+      (
+        header: {
+          name?: string;
+        },
+        index: number
+      ) => {
+        if (!header?.name) {
+          return;
+        }
+
+        metrics[header.name] =
+          Number(row[index] ?? 0);
+      }
+    );
+
+    return NextResponse.json({
+      video: {
+        id: videoId,
+        title:
+          video.snippet?.title ??
+          "Untitled video",
+        channelId,
+        privacyStatus:
+          video.status
+            ?.privacyStatus ??
+          null,
+      },
+
+      analytics: {
+        views:
+          metrics.views ?? 0,
+
+        estimatedMinutesWatched:
+          metrics.estimatedMinutesWatched ??
+          0,
+
+        averageViewDuration:
+          metrics.averageViewDuration ??
+          0,
+
+        averageViewPercentage:
+          metrics.averageViewPercentage ??
+          0,
+
+        likes:
+          metrics.likes ?? 0,
+
+        comments:
+          metrics.comments ?? 0,
+
+        shares:
+          metrics.shares ?? 0,
+
+        subscribersGained:
+          metrics.subscribersGained ??
+          0,
+
+        subscribersLost:
+          metrics.subscribersLost ??
+          0,
+
+        netSubscribers:
+          (metrics.subscribersGained ??
+            0) -
+          (metrics.subscribersLost ??
+            0),
+      },
+
+      fetchedAt:
+        new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error(
+      "YouTube video analytics route error:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unexpected YouTube Analytics error.",
+      },
+      {
+        status: 500,
+      }
+    );
+  }
+}

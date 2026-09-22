@@ -34,6 +34,28 @@ type YouTubeUploadedVideo = {
   comments: number;
 };
 
+type YouTubeVideoAnalyticsResponse = {
+  video: {
+    id: string;
+    title: string;
+    channelId: string;
+    privacyStatus: string | null;
+  };
+  analytics: {
+    views: number;
+    estimatedMinutesWatched: number;
+    averageViewDuration: number;
+    averageViewPercentage: number;
+    likes: number;
+    comments: number;
+    shares: number;
+    subscribersGained: number;
+    subscribersLost: number;
+    netSubscribers: number;
+  };
+  fetchedAt: string;
+};
+
 type YouTubeVideosResponse = {
   channel: YouTubeChannelSummary;
   videos: YouTubeUploadedVideo[];
@@ -292,6 +314,31 @@ export default function Home() {
   const [youtubeVideosRefreshKey, setYoutubeVideosRefreshKey] =
     useState(0);
 
+  const [
+    selectedYouTubeAnalyticsVideo,
+    setSelectedYouTubeAnalyticsVideo,
+  ] = useState<YouTubeUploadedVideo | null>(null);
+
+  const [
+    youtubeVideoAnalytics,
+    setYoutubeVideoAnalytics,
+  ] = useState<YouTubeVideoAnalyticsResponse | null>(null);
+
+  const [
+    youtubeVideoAnalyticsLoading,
+    setYoutubeVideoAnalyticsLoading,
+  ] = useState(false);
+
+  const [
+    youtubeVideoAnalyticsError,
+    setYoutubeVideoAnalyticsError,
+  ] = useState("");
+
+  const [
+    youtubeVideoAnalyticsReconnectRequired,
+    setYoutubeVideoAnalyticsReconnectRequired,
+  ] = useState(false);
+
   const [trendRegionCount, setTrendRegionCount] = useState(0);
   const [trendLoading, setTrendLoading] = useState(false);
   const [trendError, setTrendError] = useState("");
@@ -366,6 +413,59 @@ export default function Home() {
     activeTab,
     youtubeVideosRefreshKey,
   ]);
+
+  async function loadYouTubeVideoAnalytics(
+    video: YouTubeUploadedVideo
+  ) {
+    setSelectedYouTubeAnalyticsVideo(video);
+    setYoutubeVideoAnalytics(null);
+    setYoutubeVideoAnalyticsError("");
+    setYoutubeVideoAnalyticsReconnectRequired(false);
+    setYoutubeVideoAnalyticsLoading(true);
+
+    try {
+      const response = await fetch(
+        `/api/youtube/videos/${encodeURIComponent(
+          video.id
+        )}/analytics`,
+        {
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setYoutubeVideoAnalyticsReconnectRequired(
+          Boolean(data?.reconnectRequired)
+        );
+
+        throw new Error(
+          data?.error ??
+            "Failed to load video analytics."
+        );
+      }
+
+      setYoutubeVideoAnalytics(
+        data as YouTubeVideoAnalyticsResponse
+      );
+    } catch (analyticsError) {
+      setYoutubeVideoAnalyticsError(
+        analyticsError instanceof Error
+          ? analyticsError.message
+          : "Failed to load video analytics."
+      );
+    } finally {
+      setYoutubeVideoAnalyticsLoading(false);
+    }
+  }
+
+  function closeYouTubeVideoAnalytics() {
+    setSelectedYouTubeAnalyticsVideo(null);
+    setYoutubeVideoAnalytics(null);
+    setYoutubeVideoAnalyticsError("");
+    setYoutubeVideoAnalyticsReconnectRequired(false);
+  }
 
   async function loadMoreYouTubeVideos() {
     const nextPageToken =
@@ -2044,18 +2144,253 @@ export default function Home() {
                             {getYouTubeEngagementRate(video).toFixed(1)}% engagement
                           </p>
 
-                          <a
-                            href={`https://www.youtube.com/watch?v=${encodeURIComponent(
-                              video.id
-                            )}`}
-                            target="_blank"
-                            rel="noreferrer"
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: "12px",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              marginTop: "12px",
+                            }}
                           >
-                            Open on YouTube →
-                          </a>
+                            <button
+                              type="button"
+                              className="primaryButton"
+                              onClick={() =>
+                                loadYouTubeVideoAnalytics(video)
+                              }
+                              disabled={
+                                youtubeVideoAnalyticsLoading &&
+                                selectedYouTubeAnalyticsVideo?.id ===
+                                  video.id
+                              }
+                            >
+                              {youtubeVideoAnalyticsLoading &&
+                              selectedYouTubeAnalyticsVideo?.id ===
+                                video.id
+                                ? "Loading analytics..."
+                                : "View Analytics"}
+                            </button>
+
+                            <a
+                              href={`https://www.youtube.com/watch?v=${encodeURIComponent(
+                                video.id
+                              )}`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Open on YouTube →
+                            </a>
+                          </div>
                         </div>
                       </article>
                     ))}
+                  </div>
+                )}
+
+                {selectedYouTubeAnalyticsVideo && (
+                  <div
+                    className="youtubeComingSoon"
+                    style={{
+                      marginTop: "18px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: "16px",
+                        flexWrap: "wrap",
+                        marginBottom: "18px",
+                      }}
+                    >
+                      <div>
+                        <span className="cardEyebrow">
+                          VIDEO ANALYTICS
+                        </span>
+
+                        <h3
+                          style={{
+                            marginTop: "8px",
+                            marginBottom: "6px",
+                          }}
+                        >
+                          {selectedYouTubeAnalyticsVideo.title}
+                        </h3>
+
+                        <p>
+                          Performance data from YouTube Analytics.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={closeYouTubeVideoAnalytics}
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    {youtubeVideoAnalyticsLoading && (
+                      <p>
+                        Loading detailed analytics...
+                      </p>
+                    )}
+
+                    {!youtubeVideoAnalyticsLoading &&
+                      youtubeVideoAnalyticsError && (
+                        <div>
+                          <p>
+                            {youtubeVideoAnalyticsError}
+                          </p>
+
+                          {youtubeVideoAnalyticsReconnectRequired && (
+                            <a
+                              href="/api/connect/youtube"
+                              className="primaryButton"
+                            >
+                              Reconnect YouTube
+                            </a>
+                          )}
+                        </div>
+                      )}
+
+                    {!youtubeVideoAnalyticsLoading &&
+                      youtubeVideoAnalytics && (
+                        <>
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns:
+                                "repeat(auto-fit, minmax(160px, 1fr))",
+                              gap: "12px",
+                            }}
+                          >
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                VIEWS
+                              </span>
+                              <h3>
+                                {youtubeVideoAnalytics.analytics.views.toLocaleString()}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                WATCH TIME
+                              </span>
+                              <h3>
+                                {youtubeVideoAnalytics.analytics.estimatedMinutesWatched.toLocaleString()}{" "}
+                                min
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                AVG VIEW DURATION
+                              </span>
+                              <h3>
+                                {Math.floor(
+                                  youtubeVideoAnalytics.analytics
+                                    .averageViewDuration / 60
+                                )}
+                                :
+                                {String(
+                                  Math.round(
+                                    youtubeVideoAnalytics.analytics
+                                      .averageViewDuration % 60
+                                  )
+                                ).padStart(2, "0")}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                AVG VIEWED
+                              </span>
+                              <h3>
+                                {youtubeVideoAnalytics.analytics.averageViewPercentage.toFixed(
+                                  1
+                                )}
+                                %
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                LIKES
+                              </span>
+                              <h3>
+                                {youtubeVideoAnalytics.analytics.likes.toLocaleString()}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                COMMENTS
+                              </span>
+                              <h3>
+                                {youtubeVideoAnalytics.analytics.comments.toLocaleString()}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                SHARES
+                              </span>
+                              <h3>
+                                {youtubeVideoAnalytics.analytics.shares.toLocaleString()}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                SUBSCRIBERS GAINED
+                              </span>
+                              <h3>
+                                +
+                                {youtubeVideoAnalytics.analytics.subscribersGained.toLocaleString()}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                SUBSCRIBERS LOST
+                              </span>
+                              <h3>
+                                -
+                                {youtubeVideoAnalytics.analytics.subscribersLost.toLocaleString()}
+                              </h3>
+                            </div>
+
+                            <div className="youtubeComingSoon">
+                              <span className="cardEyebrow">
+                                NET SUBSCRIBERS
+                              </span>
+                              <h3>
+                                {youtubeVideoAnalytics.analytics.netSubscribers >
+                                0
+                                  ? "+"
+                                  : ""}
+                                {youtubeVideoAnalytics.analytics.netSubscribers.toLocaleString()}
+                              </h3>
+                            </div>
+                          </div>
+
+                          <p
+                            style={{
+                              marginTop: "14px",
+                              opacity: 0.7,
+                            }}
+                          >
+                            Analytics updated{" "}
+                            {new Date(
+                              youtubeVideoAnalytics.fetchedAt
+                            ).toLocaleString()}.
+                          </p>
+                        </>
+                      )}
                   </div>
                 )}
 
