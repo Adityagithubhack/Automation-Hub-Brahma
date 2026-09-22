@@ -41,3 +41,8 @@ web/tools/stable-audio-3/optimized/mlx/output/
 web/tools/stable-audio-3/optimized/tensorRT/
 web/tools/stable-audio-3/optimized/tflite/
 web/tools/stable-audio-3/.git-upstream-backup/
+
+# Separate Telegram bot projects
+web/telegram-vip-bot/
+web/telegram-vip-client2/
+web/telegram-vip-spidy/
