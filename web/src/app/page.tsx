@@ -482,23 +482,29 @@ export default function Home() {
   useEffect(() => {
     if (
       activePlatform !== "youtube" ||
-      activeTab !== "trends" ||
-      trendScope !== "region"
+      activeTab !== "trends"
     ) {
       return;
     }
 
     const controller = new AbortController();
 
-    async function loadRegionalTrends() {
+    async function loadTrends() {
       setTrendLoading(true);
       setTrendError("");
 
       try {
+        const trendsUrl =
+          trendScope === "global"
+            ? `/api/youtube/trends?scope=global&category=${encodeURIComponent(
+                trendCategory
+              )}`
+            : `/api/youtube/trends?scope=region&region=${encodeURIComponent(
+                trendRegion
+              )}&category=${encodeURIComponent(trendCategory)}`;
+
         const response = await fetch(
-          `/api/youtube/trends?scope=region&region=${encodeURIComponent(
-            trendRegion
-          )}&category=${encodeURIComponent(trendCategory)}`,
+          trendsUrl,
           {
             signal: controller.signal,
             cache: "no-store",
@@ -509,11 +515,14 @@ export default function Home() {
 
         if (!response.ok) {
           throw new Error(
-            data?.error || "Failed to load YouTube trends"
+            data?.error ||
+              "Failed to load YouTube trends"
           );
         }
 
-        setTrendVideos(data.videos ?? []);
+        setTrendVideos(
+          data.videos ?? []
+        );
       } catch (error) {
         if (
           error instanceof DOMException &&
@@ -536,7 +545,7 @@ export default function Home() {
       }
     }
 
-    loadRegionalTrends();
+    loadTrends();
 
     return () => controller.abort();
   }, [
@@ -1890,8 +1899,9 @@ export default function Home() {
               </div>
             </div>
 
-            {trendScope === "region" ? (
+            {(
               <>
+
                 <div
                   className="pageIntro"
                   style={{ marginTop: "28px" }}
@@ -1903,13 +1913,17 @@ export default function Home() {
                   <h2>
                     {trendDiscoveryMode === "niche"
                       ? `Opportunities for "${trendQuery}"`
-                      : "Trend opportunities"}
+                      : trendScope === "global"
+                        ? "Worldwide trend opportunities"
+                        : "Trend opportunities"}
                   </h2>
 
                   <p>
                     {trendDiscoveryMode === "niche"
                       ? "Search-discovered YouTube candidates ranked by Trend Score v1."
-                      : "Live YouTube regional popular videos ranked by Trend Score v1."}
+                      : trendScope === "global"
+                        ? "Cross-region YouTube popular videos ranked by Trend Score v1."
+                        : "Live YouTube regional popular videos ranked by Trend Score v1."}
                   </p>
                 </div>
 
@@ -2184,28 +2198,12 @@ export default function Home() {
                   trendVideos.length === 0 && (
                     <div className="commentBox">
                       No videos returned for this
-                      region.
+                      {trendScope === "global"
+                        ? " worldwide discovery."
+                        : " region."}
                     </div>
                   )}
               </>
-            ) : (
-              <div
-                className="youtubeComingSoon"
-                style={{ marginTop: "28px" }}
-              >
-                <span className="cardEyebrow">
-                  GLOBAL DISCOVERY
-                </span>
-
-                <h3>
-                  Global aggregation coming next.
-                </h3>
-
-                <p>
-                  Region mode is using live YouTube
-                  data first.
-                </p>
-              </div>
             )}
 
           </section>

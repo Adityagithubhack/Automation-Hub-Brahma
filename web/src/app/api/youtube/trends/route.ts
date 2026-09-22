@@ -6,6 +6,30 @@ import {
   type RawYouTubeVideo,
 } from "@/lib/youtube/trend-ranking";
 
+/*
+ * YouTube does not expose a single official worldwide
+ * mostPopular chart. Global scope aggregates signals
+ * across a geographically diverse set of content regions.
+ */
+const GLOBAL_TREND_REGIONS = [
+  "US",
+  "IN",
+  "GB",
+  "CA",
+  "BR",
+  "MX",
+  "DE",
+  "FR",
+  "ES",
+  "IT",
+  "JP",
+  "KR",
+  "ID",
+  "PH",
+  "AU",
+  "ZA",
+] as const;
+
 type YouTubeAccount = {
   access_token: string | null;
   refresh_token: string | null;
@@ -128,6 +152,68 @@ async function fetchTrendingVideos(
   );
 }
 
+function mapYouTubeVideos(
+  items: any[]
+): RawYouTubeVideo[] {
+  return (items ?? []).map(
+    (video: any) => ({
+      id: video.id,
+      title:
+        video.snippet?.title ??
+        "Untitled",
+      description:
+        video.snippet?.description ??
+        "",
+      channelId:
+        video.snippet?.channelId ??
+        "",
+      channelTitle:
+        video.snippet?.channelTitle ??
+        "Unknown channel",
+      categoryId:
+        video.snippet?.categoryId ??
+        "",
+      publishedAt:
+        video.snippet?.publishedAt ??
+        "",
+      thumbnail:
+        video.snippet?.thumbnails?.high?.url ??
+        video.snippet?.thumbnails?.medium?.url ??
+        video.snippet?.thumbnails?.default?.url ??
+        null,
+      views: Number(
+        video.statistics?.viewCount ?? 0
+      ),
+      likes: Number(
+        video.statistics?.likeCount ?? 0
+      ),
+      comments: Number(
+        video.statistics?.commentCount ?? 0
+      ),
+    })
+  );
+}
+
+async function fetchTrendingRegionData(
+  accessToken: string,
+  region: string,
+  category: string | null
+) {
+  const response = await fetchTrendingVideos(
+    accessToken,
+    region,
+    category
+  );
+
+  const data = await response.json();
+
+  return {
+    region,
+    response,
+    data,
+  };
+}
+
 export async function GET(
   request: NextRequest
 ) {
@@ -161,15 +247,17 @@ export async function GET(
         : null;
 
     if (
-      scope !== "region"
+      scope !== "region" &&
+      scope !== "global"
     ) {
       return NextResponse.json(
         {
           error:
-            "Global discovery is not enabled yet.",
-
-          supportedScope:
+            "Invalid trends scope.",
+          supportedScopes: [
             "region",
+            "global",
+          ],
         },
         {
           status: 400,
@@ -365,146 +453,180 @@ export async function GET(
       await persistRefreshedToken();
     }
 
-    let youtubeResponse =
-      await fetchTrendingVideos(
-        accessToken,
-        region,
-        category
-      );
+    let rawVideos: RawYouTubeVideo[] = [];
 
-    /*
-     * Token may have been revoked/expired
-     * even when our stored expiry says otherwise.
-     */
-    if (
-      youtubeResponse.status ===
-        401 &&
-      account.refresh_token
-    ) {
-      await persistRefreshedToken();
+    if (scope === "global") {
+      /*
+       * YouTube has no single worldwide mostPopular chart.
+       * Aggregate multiple regional charts and deduplicate
+       * videos that trend in more than one region.
+       */
+      async function fetchGlobalRegions() {
+        return Promise.all(
+          GLOBAL_TREND_REGIONS.map((globalRegion) =>
+            fetchTrendingRegionData(
+              accessToken,
+              globalRegion,
+              category
+            )
+          )
+        );
+      }
 
-      youtubeResponse =
+      let regionalResults =
+        await fetchGlobalRegions();
+
+      /*
+       * If authorization expired unexpectedly, refresh once
+       * and retry the complete worldwide snapshot.
+       */
+      const hasUnauthorizedResponse =
+        regionalResults.some(
+          ({ response }) =>
+            response.status === 401
+        );
+
+      if (
+        hasUnauthorizedResponse &&
+        account.refresh_token
+      ) {
+        await persistRefreshedToken();
+        regionalResults =
+          await fetchGlobalRegions();
+      }
+
+      const successfulResults =
+        regionalResults.filter(
+          ({ response }) =>
+            response.ok
+        );
+
+      if (successfulResults.length === 0) {
+        const firstFailure =
+          regionalResults[0];
+
+        console.error(
+          "YouTube global trends API error:",
+          firstFailure?.data
+        );
+
+        return NextResponse.json(
+          {
+            error:
+              firstFailure?.data?.error?.message ??
+              "Failed to fetch worldwide YouTube trends.",
+            youtubeErrorReason:
+              firstFailure?.data?.error?.errors?.[0]?.reason ??
+              null,
+            reconnectRequired:
+              regionalResults.some(
+                ({ response }) =>
+                  response.status === 401
+              ),
+          },
+          {
+            status:
+              firstFailure?.response?.status ??
+              502,
+          }
+        );
+      }
+
+      /*
+       * A video can appear in several regional charts.
+       * Keep one canonical copy per YouTube video ID.
+       */
+      const uniqueVideos =
+        new Map<string, RawYouTubeVideo>();
+
+      for (
+        const { data }
+        of successfulResults
+      ) {
+        const regionalVideos =
+          mapYouTubeVideos(
+            data.items ?? []
+          );
+
+        for (
+          const video
+          of regionalVideos
+        ) {
+          if (
+            !uniqueVideos.has(
+              video.id
+            )
+          ) {
+            uniqueVideos.set(
+              video.id,
+              video
+            );
+          }
+        }
+      }
+
+      rawVideos =
+        Array.from(
+          uniqueVideos.values()
+        );
+    } else {
+      let youtubeResponse =
         await fetchTrendingVideos(
           accessToken,
           region,
           category
         );
+
+      /*
+       * Token may have been revoked/expired even when
+       * our stored expiry says otherwise.
+       */
+      if (
+        youtubeResponse.status === 401 &&
+        account.refresh_token
+      ) {
+        await persistRefreshedToken();
+
+        youtubeResponse =
+          await fetchTrendingVideos(
+            accessToken,
+            region,
+            category
+          );
+      }
+
+      const youtubeData =
+        await youtubeResponse.json();
+
+      if (!youtubeResponse.ok) {
+        console.error(
+          "YouTube API error:",
+          youtubeData
+        );
+
+        return NextResponse.json(
+          {
+            error:
+              youtubeData?.error?.message ??
+              "Failed to fetch YouTube trending videos.",
+            youtubeErrorReason:
+              youtubeData?.error?.errors?.[0]?.reason ??
+              null,
+            reconnectRequired:
+              youtubeResponse.status === 401,
+          },
+          {
+            status:
+              youtubeResponse.status,
+          }
+        );
+      }
+
+      rawVideos =
+        mapYouTubeVideos(
+          youtubeData.items ?? []
+        );
     }
-
-    const youtubeData =
-      await youtubeResponse.json();
-
-    if (
-      !youtubeResponse.ok
-    ) {
-      console.error(
-        "YouTube API error:",
-        youtubeData
-      );
-
-      return NextResponse.json(
-        {
-          error:
-            youtubeData
-              ?.error
-              ?.message ??
-            "Failed to fetch YouTube trending videos.",
-
-          youtubeErrorReason:
-            youtubeData
-              ?.error
-              ?.errors
-              ?.[0]
-              ?.reason ??
-            null,
-
-          reconnectRequired:
-            youtubeResponse.status ===
-            401,
-        },
-        {
-          status:
-            youtubeResponse.status,
-        }
-      );
-    }
-
-    const rawVideos: RawYouTubeVideo[] =
-      (
-        youtubeData.items ??
-        []
-      ).map(
-        (video: any) => ({
-          id:
-            video.id,
-
-          title:
-            video.snippet
-              ?.title ??
-            "Untitled",
-
-          description:
-            video.snippet
-              ?.description ??
-            "",
-
-          channelId:
-            video.snippet
-              ?.channelId ??
-            "",
-
-          channelTitle:
-            video.snippet
-              ?.channelTitle ??
-            "Unknown channel",
-
-          categoryId:
-            video.snippet
-              ?.categoryId ??
-            "",
-
-          publishedAt:
-            video.snippet
-              ?.publishedAt ??
-            "",
-
-          thumbnail:
-            video.snippet
-              ?.thumbnails
-              ?.high
-              ?.url ??
-            video.snippet
-              ?.thumbnails
-              ?.medium
-              ?.url ??
-            video.snippet
-              ?.thumbnails
-              ?.default
-              ?.url ??
-            null,
-
-          views:
-            Number(
-              video.statistics
-                ?.viewCount ??
-                0
-            ),
-
-          likes:
-            Number(
-              video.statistics
-                ?.likeCount ??
-                0
-            ),
-
-          comments:
-            Number(
-              video.statistics
-                ?.commentCount ??
-                0
-            ),
-        })
-      );
 
     const rankedVideos =
       calculateTrendRanking(
@@ -524,10 +646,17 @@ export async function GET(
 
     return NextResponse.json(
       {
-        scope:
-          "region",
+        scope,
 
-        region,
+        region:
+          scope === "global"
+            ? null
+            : region,
+
+        regions:
+          scope === "global"
+            ? [...GLOBAL_TREND_REGIONS]
+            : [region],
 
         category:
           category ??
@@ -537,7 +666,9 @@ export async function GET(
           new Date().toISOString(),
 
         candidateLimit:
-          50,
+          scope === "global"
+            ? GLOBAL_TREND_REGIONS.length * 50
+            : 50,
 
         totalResults:
           videos.length,
