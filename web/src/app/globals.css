@@ -2538,3 +2538,188 @@ button {
     flex-direction: column;
   }
 }
+
+/* =========================
+   AI STUDIO CONTENT SOURCES
+========================= */
+
+.aiSourceSection {
+  margin-bottom: 24px;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.aiSourceHeading {
+  margin-bottom: 18px;
+}
+
+.aiSourceHeading h2 {
+  margin: 6px 0 5px;
+  font-size: 20px;
+  letter-spacing: -0.025em;
+}
+
+.aiSourceHeading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.aiSourceGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.aiSourceCard {
+  position: relative;
+  min-height: 190px;
+  padding: 20px;
+  border: 1px solid #e1e7ee;
+  border-radius: 12px;
+  background: #fafbfc;
+  opacity: 0.68;
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    opacity 160ms ease;
+}
+
+.aiSourceCard.aiSourceActive {
+  opacity: 1;
+  transform: translateY(-2px);
+}
+
+.aiSourceGrowth.aiSourceActive {
+  border-color: #7c6cff;
+  background:
+    linear-gradient(
+      135deg,
+      rgba(124, 108, 255, 0.11),
+      rgba(124, 108, 255, 0.025)
+    ),
+    var(--surface);
+  box-shadow: 0 10px 30px rgba(124, 108, 255, 0.12);
+}
+
+.aiSourceTrends.aiSourceActive {
+  border-color: #2488ff;
+  background:
+    linear-gradient(
+      135deg,
+      rgba(36, 136, 255, 0.11),
+      rgba(36, 136, 255, 0.025)
+    ),
+    var(--surface);
+  box-shadow: 0 10px 30px rgba(36, 136, 255, 0.12);
+}
+
+.aiSourceCardTop {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 18px;
+}
+
+.aiSourceIcon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #edf1f5;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.aiSourceGrowth.aiSourceActive .aiSourceIcon {
+  background: #7c6cff;
+  color: white;
+}
+
+.aiSourceTrends.aiSourceActive .aiSourceIcon {
+  background: #2488ff;
+  color: white;
+}
+
+.aiSourceLabel {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.aiSourceGrowth .aiSourceLabel {
+  color: #6656e8;
+}
+
+.aiSourceTrends .aiSourceLabel {
+  color: #1673d9;
+}
+
+.aiSourceCard h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+
+.aiSourceCard p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.aiSourceFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(130, 145, 165, 0.18);
+}
+
+.aiSourceFooter span {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+}
+
+.aiSourceFooter strong {
+  font-size: 10px;
+}
+
+.aiSourceGrowth.aiSourceActive .aiSourceFooter span {
+  color: #6656e8;
+}
+
+.aiSourceTrends.aiSourceActive .aiSourceFooter span {
+  color: #1673d9;
+}
+
+@media (max-width: 760px) {
+  .aiSourceGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* AI Studio source switcher interaction */
+
+.aiSourceCard {
+  cursor: pointer;
+  text-align: left;
+}
+
+.aiSourceCard:hover {
+  opacity: 1;
+  transform: translateY(-2px);
+}
+
+.aiSourceCard:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}

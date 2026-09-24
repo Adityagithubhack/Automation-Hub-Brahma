@@ -12,6 +12,11 @@ type GenerateRequest = {
   clusterKeywords?: string[];
   viewsPerHour?: number;
   engagementRate?: number;
+
+  // Optional Growth Engine context.
+  brahmaOpportunityScore?: number;
+  channelFit?: number;
+  topPerformingTitles?: string[];
 };
 
 const outputSchema = {
@@ -125,6 +130,14 @@ export async function POST(request: Request) {
       clusterKeywords: body.clusterKeywords ?? [],
       viewsPerHour: body.viewsPerHour ?? null,
       engagementRate: body.engagementRate ?? null,
+      growthContext: {
+        brahmaOpportunityScore:
+          body.brahmaOpportunityScore ?? null,
+        channelFit:
+          body.channelFit ?? null,
+        topPerformingTitles:
+          body.topPerformingTitles?.slice(0, 5) ?? [],
+      },
     };
 
     const response = await fetch(

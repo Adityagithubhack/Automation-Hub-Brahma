@@ -249,6 +249,165 @@ type TrendVideo = {
   globalReachBonus?: number;
 };
 
+
+function normalizeGrowthTokens(value: string) {
+  const stopWords = new Set([
+    "the", "a", "an", "and", "or", "but", "to", "of",
+    "in", "on", "for", "with", "is", "are", "was", "were",
+    "this", "that", "these", "those", "how", "why", "what",
+    "your", "you", "my", "i", "it", "its", "from", "by",
+  ]);
+
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter(
+      (token) =>
+        token.length >= 3 &&
+        !stopWords.has(token)
+    );
+}
+
+function calculateGrowthChannelFit(
+  trend: TrendVideo,
+  channelVideos: Array<{ title?: string }>
+) {
+  const trendTokens = new Set(
+    normalizeGrowthTokens(
+      [
+        trend.title,
+        ...(trend.clusterKeywords ?? []),
+      ].join(" ")
+    )
+  );
+
+  if (
+    trendTokens.size === 0 ||
+    channelVideos.length === 0
+  ) {
+    return 0;
+  }
+
+  let bestFit = 0;
+
+  for (const video of channelVideos) {
+    const channelTokens = new Set(
+      normalizeGrowthTokens(video.title ?? "")
+    );
+
+    if (channelTokens.size === 0) {
+      continue;
+    }
+
+    let matches = 0;
+
+    for (const token of trendTokens) {
+      if (channelTokens.has(token)) {
+        matches += 1;
+      }
+    }
+
+    const fit =
+      matches /
+      Math.max(
+        1,
+        Math.min(
+          trendTokens.size,
+          channelTokens.size
+        )
+      );
+
+    bestFit = Math.max(bestFit, fit);
+  }
+
+  return Math.min(
+    100,
+    Math.round(bestFit * 100)
+  );
+}
+
+
+type GrowthRecommendation = {
+  video: TrendVideo;
+  opportunityScore: number;
+  channelFit: number;
+  momentumScore: number;
+  opportunitySignalScore: number;
+  saturationScore: number;
+  globalReachScore: number;
+};
+
+function calculateGrowthOpportunityScore(
+  trend: TrendVideo,
+  channelVideos: Array<{ title?: string }>
+): GrowthRecommendation {
+  const channelFit =
+    calculateGrowthChannelFit(
+      trend,
+      channelVideos
+    );
+
+  const momentumScore =
+    trend.momentum === "Very high"
+      ? 100
+      : trend.momentum === "High"
+        ? 80
+        : trend.momentum === "Medium"
+          ? 55
+          : 25;
+
+  const opportunitySignalScore =
+    trend.opportunity === "Exceptional"
+      ? 100
+      : trend.opportunity === "Strong"
+        ? 80
+        : trend.opportunity === "Moderate"
+          ? 55
+          : 25;
+
+  // Lower saturation means more room to enter.
+  const saturationScore =
+    trend.saturation === "Low"
+      ? 100
+      : trend.saturation === "Medium"
+        ? 55
+        : trend.saturation === "High"
+          ? 20
+          : 50;
+
+  const globalReachScore =
+    Math.round(
+      Math.max(
+        0,
+        Math.min(
+          1,
+          trend.globalReachScore ?? 0
+        )
+      ) * 100
+    );
+
+  const opportunityScore =
+    trend.trendScore * 0.35 +
+    channelFit * 0.25 +
+    momentumScore * 0.15 +
+    opportunitySignalScore * 0.1 +
+    saturationScore * 0.1 +
+    globalReachScore * 0.05;
+
+  return {
+    video: trend,
+    opportunityScore:
+      Math.round(opportunityScore),
+    channelFit,
+    momentumScore,
+    opportunitySignalScore,
+    saturationScore,
+    globalReachScore,
+  };
+}
+
 type Post = {
   author: string;
   role: string;
@@ -348,6 +507,8 @@ const youtubeRegions = [
 
 type SavedYoutubeProject = {
   id: string;
+
+  source_type: "growth" | "trends" | null;
   source_video_id: string;
   source_video_title: string;
   source_channel_title: string;
@@ -390,6 +551,7 @@ export default function Home() {
   const supabase = createClient();
 
   const [activeTab, setActiveTab] = useState("overview");
+
   const [copied, setCopied] = useState("");
   const [posts, setPosts] = useState<Post[]>([]);
   const [editingDraft, setEditingDraft] = useState<string | null>(null);
@@ -404,6 +566,7 @@ export default function Home() {
   const [greeting, setGreeting] = useState("Good evening");
   const [connectedAccounts, setConnectedAccounts] = useState<any[]>([]);
   const [activePlatform, setActivePlatform] = useState("linkedin");
+
   const [trendScope, setTrendScope] = useState<"global" | "region">("global");
   const [trendDiscoveryMode, setTrendDiscoveryMode] = useState<
     "popular" | "niche"
@@ -542,9 +705,163 @@ export default function Home() {
     setYoutubeVideoAIInsightsError,
   ] = useState("");
 
+  const [youtubeGrowthData, setYoutubeGrowthData] =
+    useState<any | null>(null);
+
+  const [youtubeGrowthLoading, setYoutubeGrowthLoading] =
+    useState(false);
+
+  const [youtubeGrowthError, setYoutubeGrowthError] =
+    useState("");
+
+  const [youtubeGrowthReconnectRequired, setYoutubeGrowthReconnectRequired] =
+    useState(false);
+
+  const [youtubeGrowthTrends, setYoutubeGrowthTrends] =
+    useState<TrendVideo[]>([]);
+
+  const [youtubeGrowthTrendsLoading, setYoutubeGrowthTrendsLoading] =
+    useState(false);
+
+  const [youtubeGrowthTrendsError, setYoutubeGrowthTrendsError] =
+    useState("");
+
+  const [growthAiGeneratingId, setGrowthAiGeneratingId] =
+    useState<string | null>(null);
+
+  const [growthAiError, setGrowthAiError] =
+    useState("");
+
+  const [growthAiStrategy, setGrowthAiStrategy] =
+    useState<any | null>(null);
+
+  const [growthAiStrategyVideoId, setGrowthAiStrategyVideoId] =
+    useState<string | null>(null);
+
   const [trendRegionCount, setTrendRegionCount] = useState(0);
   const [trendLoading, setTrendLoading] = useState(false);
   const [trendError, setTrendError] = useState("");
+
+  useEffect(() => {
+    if (
+      activePlatform !== "youtube" ||
+      activeTab !== "growth"
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadGrowthTrends() {
+      setYoutubeGrowthTrendsLoading(true);
+      setYoutubeGrowthTrendsError("");
+
+      try {
+        const params = new URLSearchParams({
+          scope: "global",
+          category: "0",
+        });
+
+        const response = await fetch(
+          `/api/youtube/trends?${params.toString()}`,
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data?.error ??
+              "Failed to load growth trend intelligence."
+          );
+        }
+
+        setYoutubeGrowthTrends(
+          Array.isArray(data?.videos)
+            ? data.videos
+            : []
+        );
+      } catch (loadError) {
+        if (
+          loadError instanceof DOMException &&
+          loadError.name === "AbortError"
+        ) {
+          return;
+        }
+
+        setYoutubeGrowthTrends([]);
+
+        setYoutubeGrowthTrendsError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Failed to load growth trend intelligence."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setYoutubeGrowthTrendsLoading(false);
+        }
+      }
+    }
+
+    loadGrowthTrends();
+
+    async function loadYouTubeGrowth() {
+      setYoutubeGrowthLoading(true);
+      setYoutubeGrowthError("");
+      setYoutubeGrowthReconnectRequired(false);
+
+      try {
+        const response = await fetch(
+          "/api/youtube/growth",
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          setYoutubeGrowthReconnectRequired(
+            Boolean(data?.reconnectRequired)
+          );
+
+          throw new Error(
+            data?.error ??
+              "Failed to load YouTube growth intelligence."
+          );
+        }
+
+        setYoutubeGrowthData(data);
+      } catch (loadError) {
+        if (
+          loadError instanceof DOMException &&
+          loadError.name === "AbortError"
+        ) {
+          return;
+        }
+
+        setYoutubeGrowthData(null);
+
+        setYoutubeGrowthError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Failed to load YouTube growth intelligence."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setYoutubeGrowthLoading(false);
+        }
+      }
+    }
+
+    loadYouTubeGrowth();
+
+    return () => controller.abort();
+  }, [activePlatform, activeTab]);
 
   useEffect(() => {
     if (
@@ -1186,187 +1503,31 @@ export default function Home() {
 
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiGenerationError, setAiGenerationError] = useState("");
-  const [aiStrategyVideoId, setAiStrategyVideoId] = useState<string | null>(
-    null
-  );
 
-  const [aiStrategy, setAiStrategy] = useState<{
-    recommendedAngle: string;
-    whyThisAngle: string;
-    titles: string[];
-    hooks: string[];
-    videoAngles: {
-      name: string;
-      concept: string;
-      differentiation: string;
-    }[];
-    outline: {
-      section: string;
-      purpose: string;
-    }[];
-  } | null>(null);
+  const [trendStudioVideo, setTrendStudioVideo] =
+    useState<TrendVideo | null>(null);
+
+  const [trendStudioStrategy, setTrendStudioStrategy] =
+    useState<any | null>(null);
+
+  const [
+    trendStudioStrategyVideoId,
+    setTrendStudioStrategyVideoId,
+  ] = useState<string | null>(null);
 
   const [aiApprovalLoading, setAiApprovalLoading] = useState(false);
   const [aiApprovalError, setAiApprovalError] = useState("");
-  const [approvedProjectId, setApprovedProjectId] = useState<string | null>(
-    null
-  );
-
-  const [aiScriptGenerating, setAiScriptGenerating] = useState(false);
-  const [aiScriptError, setAiScriptError] = useState("");
-  const [aiScript, setAiScript] = useState<{
-    title: string;
-    hook: string;
-    intro: string;
-    sections: {
-      heading: string;
-      narration: string;
-      visualNotes: string;
-    }[];
-    outro: string;
-    callToAction: string;
-  } | null>(null);
-
-  const [aiScriptDiagnostics, setAiScriptDiagnostics] = useState<{
-    wordCount: number;
-    estimatedMinutes: number;
-    targetVideoMinutes: number;
-    targetWordCount: number;
-    minimumWordCount: number;
-    maximumWordCount: number;
-    durationTargetMet: boolean;
-    expansionAttempts: number;
-    shorteningAttempts: number;
-  } | null>(null);
-
-  const [scenePlanLoading, setScenePlanLoading] = useState(false);
-  const [scenePlanError, setScenePlanError] = useState("");
-
-  const [voiceLanguage, setVoiceLanguage] = useState<
-    "hi-IN" | "en-IN" | "character"
-  >("en-IN");
-  const [voiceGender, setVoiceGender] = useState<
-    "male" | "female"
-  >("male");
-  const [voiceName, setVoiceName] = useState(
-    "en-US-AndrewNeural"
-  );
-  const [voiceRate, setVoiceRate] = useState(-5);
-  const [voicePitch, setVoicePitch] = useState(-3);
-  const [voicePreviewLoading, setVoicePreviewLoading] =
-    useState(false);
-  const [voicePreviewError, setVoicePreviewError] =
-    useState("");
-
-  const [targetVideoMinutes, setTargetVideoMinutes] =
-    useState(10);
-
-  const [voiceoverGenerating, setVoiceoverGenerating] =
-    useState(false);
-  const [voiceoverError, setVoiceoverError] =
-    useState("");
-  const [voiceoverResult, setVoiceoverResult] = useState<{
-    jobId: string;
-    status: string;
-    totalDurationSeconds: number;
-    durationDiagnostics: {
-      targetVideoMinutes: number;
-      targetDurationSeconds: number;
-      actualDurationSeconds: number;
-      durationDifferenceSeconds: number;
-      durationDifferencePercent: number;
-      durationTargetMet: boolean;
-      totalNarrationWords: number;
-      effectiveWpm: number;
-    };
-    sceneCount: number;
-    voice: {
-      name: string;
-      rate: number;
-      pitch: number;
-    };
-    scenes: {
-      sceneNumber: number;
-      fileName: string;
-      durationSeconds: number;
-    }[];
-  } | null>(null);
-  const [visualsResolving, setVisualsResolving] =
-    useState(false);
-  const [visualsResolveError, setVisualsResolveError] =
-    useState("");
-  const [visualsResolveResult, setVisualsResolveResult] =
-    useState<{
-      jobId: string;
-      status: string;
-      sceneCount: number;
-      resolvedCount: number;
-      failedCount: number;
-      failures: {
-        sceneNumber: number;
-        reason: string;
-      }[];
-    } | null>(null);
-
-  const [bgmGenerating, setBgmGenerating] =
-    useState(false);
-  const [bgmError, setBgmError] =
-    useState("");
-  const [bgmResult, setBgmResult] = useState<{
-    jobId: string;
-    status: string;
-    bgm: {
-      enabled: boolean;
-      provider: string;
-      model: string;
-      fileName: string;
-      relativePath: string;
-      durationSeconds: number;
-      prompt: string;
-    };
-  } | null>(null);
-
-  const [videoRendering, setVideoRendering] =
-    useState(false);
-  const [videoRenderError, setVideoRenderError] =
-    useState("");
-  const [videoRenderResult, setVideoRenderResult] =
-    useState<{
-      jobId: string;
-      status: string;
-      fileName: string;
-      sceneCount: number;
-      totalDurationSeconds: number;
-    } | null>(null);
-
   const [savedYoutubeProjects, setSavedYoutubeProjects] =
     useState<SavedYoutubeProject[]>([]);
+
+  const [aiStudioLibrarySource, setAiStudioLibrarySource] =
+    useState<"growth" | "trends">("growth");
   const [savedProjectsLoading, setSavedProjectsLoading] =
     useState(false);
   const [savedProjectsError, setSavedProjectsError] =
     useState("");
   const [deletingProjectId, setDeletingProjectId] =
     useState<string | null>(null);
-
-  const [scenePlan, setScenePlan] = useState<{
-    videoTitle: string;
-    estimatedDurationSeconds: number;
-    scenes: {
-      sceneNumber: number;
-      purpose: string;
-      narration: string;
-      durationSeconds: number;
-      visualType:
-        | "stock-video"
-        | "generated-image"
-        | "screen-recording"
-        | "text-card";
-      visualQuery: string;
-      visualPrompt: string;
-      caption: string;
-      transition: string;
-    }[];
-  } | null>(null);
 
 
   useEffect(() => {
@@ -1697,17 +1858,6 @@ export default function Home() {
             savedProject.id !== project.id
         )
       );
-
-      if (approvedProjectId === project.id) {
-        setApprovedProjectId(null);
-        setSelectedTrendVideo(null);
-        setAiStrategyVideoId(null);
-        setAiStrategy(null);
-        setAiScript(null);
-        setScenePlan(null);
-        setVoiceoverResult(null);
-        setVideoRenderResult(null);
-      }
     } catch (error) {
       setSavedProjectsError(
         error instanceof Error
@@ -1719,91 +1869,19 @@ export default function Home() {
     }
   }
 
-  function continueYoutubeProject(
-    project: SavedYoutubeProject
-  ) {
-    setApprovedProjectId(project.id);
+  
 
-    setSelectedTrendVideo({
-      id: project.source_video_id,
-      title: project.source_video_title,
-      description: "",
-      channelId: "",
-      channelTitle: project.source_channel_title,
-      categoryId: "",
-      publishedAt: project.updated_at,
-      thumbnail: null,
-      views: 0,
-      likes: 0,
-      comments: 0,
-      rank: 0,
-      trendScore: project.trend_score ?? 0,
-      topFivePercent: false,
-      ageHours: 0,
-      viewsPerHour: 0,
-      engagementRate: 0,
-      commentRate: 0,
-      momentum: project.momentum ?? "Medium",
-      freshness: project.freshness ?? "Recent",
-      opportunity: project.opportunity ?? "Moderate",
-      clusterKeywords: project.cluster_keywords ?? [],
-      saturation: project.saturation ?? undefined,
-    });
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
 
-    setAiStrategyVideoId(project.source_video_id);
-
-    setAiStrategy({
-      recommendedAngle: project.recommended_angle,
-      whyThisAngle: project.why_this_angle,
-      titles: project.titles ?? [],
-      hooks: project.hooks ?? [],
-      videoAngles: project.video_angles ?? [],
-      outline: project.outline ?? [],
-    });
-
-    setTargetVideoMinutes(
-      project.target_video_minutes ?? 10
-    );
-
-    setAiScript(project.generated_script ?? null);
-    setScenePlan(project.scene_plan ?? null);
-
-    if (project.voice_settings) {
-      if (project.voice_settings.voice) {
-        setVoiceName(project.voice_settings.voice);
-      }
-
-      if (
-        typeof project.voice_settings.rate === "number"
-      ) {
-        setVoiceRate(project.voice_settings.rate);
-      }
-
-      if (
-        typeof project.voice_settings.pitch === "number"
-      ) {
-        setVoicePitch(project.voice_settings.pitch);
-      }
+    if (
+      params.get("platform") === "youtube" &&
+      params.get("tab") === "ai-studio"
+    ) {
+      setActivePlatform("youtube");
+      setActiveTab("ai-studio");
     }
-
-    setVoiceoverResult(
-      project.voiceover_result ?? null
-    );
-
-    setVideoRenderResult(
-      project.render_result ?? null
-    );
-
-    setAiGenerationError("");
-    setAiApprovalError("");
-    setAiScriptError("");
-    setScenePlanError("");
-    setVoiceoverError("");
-    setVideoRenderError("");
-
-    setActivePlatform("youtube");
-    setActiveTab("ai-studio");
-  }
+  }, []);
 
   useEffect(() => {
     if (
@@ -1846,6 +1924,255 @@ export default function Home() {
 
     window.open(url, "_blank", "noopener,noreferrer");
   }
+
+  
+
+
+
+  async function openGrowthIdeaInAIStudio(
+    recommendation: GrowthRecommendation
+  ) {
+    if (
+      !growthAiStrategy ||
+      growthAiStrategyVideoId !== recommendation.video.id ||
+      aiApprovalLoading
+    ) {
+      return;
+    }
+
+    setAiApprovalLoading(true);
+    setGrowthAiError("");
+
+    try {
+      const response = await fetch(
+        "/api/youtube/ai-studio/projects",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            sourceType: "growth",
+            video: recommendation.video,
+            strategy: growthAiStrategy,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to create Growth AI Studio project."
+        );
+      }
+
+      router.push(
+        `/youtube/ai-studio/${data.projectId}`
+      );
+    } catch (error) {
+      setGrowthAiError(
+        error instanceof Error
+          ? error.message
+          : "Failed to create Growth AI Studio project."
+      );
+    } finally {
+      setAiApprovalLoading(false);
+    }
+  }
+
+  async function createTrendAIStudioProject(
+    video: TrendVideo
+  ) {
+    if (
+      !trendStudioStrategy ||
+      trendStudioStrategyVideoId !== video.id ||
+      aiApprovalLoading
+    ) {
+      return;
+    }
+
+    setAiApprovalLoading(true);
+    setAiApprovalError("");
+
+    try {
+      const response = await fetch(
+        "/api/youtube/ai-studio/projects",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            sourceType: "trends",
+            video,
+            strategy: trendStudioStrategy,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to create Trend AI Studio project."
+        );
+      }
+
+      router.push(`/youtube/ai-studio/${data.projectId}`);
+    } catch (error) {
+      setAiApprovalError(
+        error instanceof Error
+          ? error.message
+          : "Failed to create Trend AI Studio project."
+      );
+    } finally {
+      setAiApprovalLoading(false);
+    }
+  }
+
+  async function generateTrendVideoIdea(
+    video: TrendVideo
+  ) {
+    setAiGenerating(true);
+    setAiGenerationError("");
+    setTrendStudioVideo(video);
+    setTrendStudioStrategy(null);
+    setTrendStudioStrategyVideoId(null);
+
+    try {
+      const response = await fetch(
+        "/api/youtube/ai-studio/generate",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            title: video.title,
+            channelTitle: video.channelTitle,
+            trendScore: video.trendScore,
+            momentum: video.momentum,
+            freshness: video.freshness,
+            opportunity: video.opportunity,
+            saturation: video.saturation,
+            clusterKeywords: video.clusterKeywords,
+            viewsPerHour: video.viewsPerHour,
+            engagementRate: video.engagementRate,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error || "Trend idea generation failed."
+        );
+      }
+
+      setTrendStudioStrategy(data.strategy);
+      setTrendStudioStrategyVideoId(video.id);
+      setSelectedTrendVideo(video);
+    } catch (error) {
+      setAiGenerationError(
+        error instanceof Error
+          ? error.message
+          : "Trend idea generation failed."
+      );
+    } finally {
+      setAiGenerating(false);
+    }
+  }
+
+  async function generateGrowthVideoIdea(
+    recommendation: GrowthRecommendation
+  ) {
+    const trend = recommendation.video;
+
+    setGrowthAiGeneratingId(trend.id);
+    setGrowthAiError("");
+    setGrowthAiStrategy(null);
+    setGrowthAiStrategyVideoId(null);
+
+    try {
+      const topPerformingTitles = (
+        youtubeGrowthData?.topPerformers ?? []
+      )
+        .slice(0, 5)
+        .map((video: any) => video.title)
+        .filter(Boolean);
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/generate",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            title: trend.title,
+            channelTitle: trend.channelTitle,
+            trendScore: trend.trendScore,
+            momentum: trend.momentum,
+            freshness: trend.freshness,
+            opportunity: trend.opportunity,
+            saturation: trend.saturation,
+            clusterKeywords: trend.clusterKeywords,
+            viewsPerHour: trend.viewsPerHour,
+            engagementRate: trend.engagementRate,
+
+            brahmaOpportunityScore:
+              recommendation.opportunityScore,
+
+            channelFit:
+              recommendation.channelFit,
+
+            topPerformingTitles,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error ||
+            "Growth idea generation failed."
+        );
+      }
+
+      setGrowthAiStrategy(data.strategy);
+      setGrowthAiStrategyVideoId(trend.id);
+    } catch (error) {
+      setGrowthAiError(
+        error instanceof Error
+          ? error.message
+          : "Growth idea generation failed."
+      );
+    } finally {
+      setGrowthAiGeneratingId(null);
+    }
+  }
+
+  const growthRecommendations: GrowthRecommendation[] =
+    youtubeGrowthData && youtubeGrowthTrends.length > 0
+      ? youtubeGrowthTrends
+          .map((trend) =>
+            calculateGrowthOpportunityScore(
+              trend,
+              youtubeGrowthData.videos ?? []
+            )
+          )
+          .sort(
+            (a, b) =>
+              b.opportunityScore - a.opportunityScore ||
+              b.video.trendScore - a.video.trendScore
+          )
+          .slice(0, 5)
+      : [];
 
   return (
     <div className="appShell">
@@ -2223,6 +2550,429 @@ export default function Home() {
             System operational
           </div>
         </header>
+
+        {activeTab === "growth" && activePlatform === "youtube" && (
+          <section className="platformWorkspace">
+            {youtubeGrowthLoading && !youtubeGrowthData && (
+              <div className="youtubeComingSoon">
+                <span className="cardEyebrow">BRAHMA GROWTH ENGINE</span>
+                <h3>Analyzing your channel...</h3>
+                <p>
+                  Turning your latest YouTube performance into growth
+                  intelligence.
+                </p>
+              </div>
+            )}
+
+            {!youtubeGrowthLoading && youtubeGrowthError && (
+              <div className="youtubeComingSoon">
+                <span className="cardEyebrow">BRAHMA GROWTH ENGINE</span>
+                <h3>Couldn&apos;t load growth intelligence.</h3>
+                <p>{youtubeGrowthError}</p>
+
+                {youtubeGrowthReconnectRequired && (
+                  <a
+                    href="/api/connect/youtube"
+                    className="primaryButton"
+                  >
+                    Reconnect YouTube
+                  </a>
+                )}
+              </div>
+            )}
+
+            {youtubeGrowthData && (
+              <>
+                <div className="youtubeComingSoon">
+                  <span className="cardEyebrow">BRAHMA GROWTH ENGINE</span>
+                  <h3>
+                    {youtubeGrowthData.channel?.title ?? "Your channel"} growth
+                    intelligence
+                  </h3>
+                  <p>
+                    Based on {youtubeGrowthData.analyzedVideos ?? 0} recent
+                    videos from your connected YouTube channel.
+                  </p>
+                </div>
+
+                <section className="statsGrid">
+                  <div className="statCard">
+                    <span>Subscribers</span>
+                    <strong>
+                      {Number(
+                        youtubeGrowthData.channel?.subscribers ?? 0
+                      ).toLocaleString()}
+                    </strong>
+                    <small>Current channel audience</small>
+                  </div>
+
+                  <div className="statCard">
+                    <span>Channel views</span>
+                    <strong>
+                      {Number(
+                        youtubeGrowthData.channel?.views ?? 0
+                      ).toLocaleString()}
+                    </strong>
+                    <small>Lifetime views</small>
+                  </div>
+
+                  <div className="statCard">
+                    <span>Average views</span>
+                    <strong>
+                      {Math.round(
+                        Number(
+                          youtubeGrowthData.baseline?.averageViews ?? 0
+                        )
+                      ).toLocaleString()}
+                    </strong>
+                    <small>Recent video baseline</small>
+                  </div>
+
+                  <div className="statCard">
+                    <span>Engagement rate</span>
+                    <strong>
+                      {Number(
+                        youtubeGrowthData.baseline?.overallEngagementRate ?? 0
+                      ).toFixed(2)}
+                      %
+                    </strong>
+                    <small>Likes + comments / views</small>
+                  </div>
+                </section>
+
+                <section className="statsGrid">
+                  <div className="statCard">
+                    <span>Winners</span>
+                    <strong>
+                      {youtubeGrowthData.summary?.winners ?? 0}
+                    </strong>
+                    <small>1.5× or more above baseline</small>
+                  </div>
+
+                  <div className="statCard">
+                    <span>Normal</span>
+                    <strong>
+                      {youtubeGrowthData.summary?.normal ?? 0}
+                    </strong>
+                    <small>Near channel baseline</small>
+                  </div>
+
+                  <div className="statCard">
+                    <span>Underperformers</span>
+                    <strong>
+                      {youtubeGrowthData.summary?.underperformers ?? 0}
+                    </strong>
+                    <small>Below 0.75× baseline</small>
+                  </div>
+                </section>
+
+                <section className="contentSection">
+                  <div className="sectionHeading">
+                    <div>
+                      <span className="cardEyebrow">
+                        TOP PERFORMERS
+                      </span>
+                      <h2>What is working</h2>
+                    </div>
+                  </div>
+
+                  <div className="statsGrid">
+                    {(youtubeGrowthData.topPerformers ?? [])
+                      .slice(0, 5)
+                      .map((video: any) => (
+                        <div className="statCard" key={video.id}>
+                          <span>{video.title}</span>
+                          <strong>
+                            {Number(video.views ?? 0).toLocaleString()}
+                          </strong>
+                          <small>
+                            {Number(
+                              video.performanceRatio ?? 0
+                            ).toFixed(2)}
+                            × baseline ·{" "}
+                            {Number(
+                              video.engagementRate ?? 0
+                            ).toFixed(2)}
+                            % engagement
+                          </small>
+                        </div>
+                      ))}
+                  </div>
+                </section>
+
+                <section className="contentSection">
+                  <div className="sectionHeading">
+                    <div>
+                      <span className="cardEyebrow">
+                        BRAHMA RECOMMENDATIONS
+                      </span>
+                      <h2>What you should explore next</h2>
+                    </div>
+                  </div>
+
+                  {youtubeGrowthTrendsLoading && (
+                    <div className="youtubeComingSoon">
+                      <h3>Scanning global opportunities...</h3>
+                      <p>
+                        Combining your channel performance with live
+                        trend intelligence.
+                      </p>
+                    </div>
+                  )}
+
+                  {!youtubeGrowthTrendsLoading &&
+                    youtubeGrowthTrendsError && (
+                      <div className="youtubeComingSoon">
+                        <h3>Trend intelligence unavailable.</h3>
+                        <p>{youtubeGrowthTrendsError}</p>
+                      </div>
+                    )}
+
+                  {!youtubeGrowthTrendsLoading &&
+                    !youtubeGrowthTrendsError &&
+                    growthRecommendations.length === 0 && (
+                      <div className="youtubeComingSoon">
+                        <h3>No strong recommendations yet.</h3>
+                        <p>
+                          Brahma needs enough channel and trend data to
+                          rank opportunities.
+                        </p>
+                      </div>
+                    )}
+
+                  {growthRecommendations.length > 0 && (
+                    <div className="statsGrid">
+                      {growthRecommendations.map(
+                        (recommendation, index) => (
+                          <div
+                            className="statCard"
+                            key={recommendation.video.id}
+                          >
+                            <span>
+                              #{index + 1} ·{" "}
+                              {recommendation.video.title}
+                            </span>
+
+                            <strong>
+                              {recommendation.opportunityScore}
+                            </strong>
+
+                            <small>
+                              Brahma Opportunity Score ·{" "}
+                              {recommendation.channelFit}% channel fit
+                              {" · "}
+                              {recommendation.video.trendScore} trend
+                              {" · "}
+                              {recommendation.video.momentum} momentum
+                              {" · "}
+                              {recommendation.video.saturation ??
+                                "Unknown"}{" "}
+                              saturation
+                            </small>
+
+                            {recommendation.video.clusterKeywords &&
+                              recommendation.video.clusterKeywords.length >
+                                0 && (
+                                <small>
+                                  Topic signals:{" "}
+                                  {recommendation.video.clusterKeywords
+                                    .slice(0, 4)
+                                    .join(" · ")}
+                                </small>
+                              )}
+
+                            <div
+                              className="draftActions"
+                              style={{ marginTop: "14px" }}
+                            >
+                              <button
+                                className="primaryButton"
+                                disabled={
+                                  growthAiGeneratingId !== null
+                                }
+                                onClick={() =>
+                                  void generateGrowthVideoIdea(
+                                    recommendation
+                                  )
+                                }
+                              >
+                                {growthAiGeneratingId ===
+                                recommendation.video.id
+                                  ? "Generating idea..."
+                                  : "Generate Next Video Idea ✦"}
+                              </button>
+                            </div>
+
+                            {growthAiStrategyVideoId ===
+                              recommendation.video.id &&
+                              growthAiError && (
+                                <div
+                                  className="emptyState errorState"
+                                  style={{ marginTop: "14px" }}
+                                >
+                                  {growthAiError}
+                                </div>
+                              )}
+
+                            {growthAiStrategy &&
+                              growthAiStrategyVideoId ===
+                                recommendation.video.id && (
+                                <div
+                                  className="commentBox"
+                                  style={{ marginTop: "16px" }}
+                                >
+                                  <span className="cardEyebrow">
+                                    NEXT VIDEO IDEA
+                                  </span>
+
+                                  <h3
+                                    style={{
+                                      marginTop: "10px",
+                                    }}
+                                  >
+                                    {
+                                      growthAiStrategy.recommendedAngle
+                                    }
+                                  </h3>
+
+                                  <p>
+                                    {
+                                      growthAiStrategy.whyThisAngle
+                                    }
+                                  </p>
+
+                                  {Array.isArray(
+                                    growthAiStrategy.titles
+                                  ) &&
+                                    growthAiStrategy.titles.length >
+                                      0 && (
+                                      <div
+                                        style={{
+                                          marginTop: "16px",
+                                        }}
+                                      >
+                                        <strong>
+                                          Title ideas
+                                        </strong>
+
+                                        {growthAiStrategy.titles.map(
+                                          (
+                                            title: string,
+                                            titleIndex: number
+                                          ) => (
+                                            <p
+                                              key={`${recommendation.video.id}-title-${titleIndex}`}
+                                            >
+                                              {titleIndex + 1}.{" "}
+                                              {title}
+                                            </p>
+                                          )
+                                        )}
+                                      </div>
+                                    )}
+
+                                  {Array.isArray(
+                                    growthAiStrategy.hooks
+                                  ) &&
+                                    growthAiStrategy.hooks.length >
+                                      0 && (
+                                      <div
+                                        style={{
+                                          marginTop: "16px",
+                                        }}
+                                      >
+                                        <strong>
+                                          Opening hooks
+                                        </strong>
+
+                                        {growthAiStrategy.hooks.map(
+                                          (
+                                            hook: string,
+                                            hookIndex: number
+                                          ) => (
+                                            <p
+                                              key={`${recommendation.video.id}-hook-${hookIndex}`}
+                                            >
+                                              {hookIndex + 1}.{" "}
+                                              {hook}
+                                            </p>
+                                          )
+                                        )}
+                                      </div>
+                                    )}
+
+                                  <div
+                                    className="draftActions"
+                                    style={{ marginTop: "20px" }}
+                                  >
+                                    <button
+                                      className="primaryButton"
+                                      onClick={() =>
+                                        openGrowthIdeaInAIStudio(
+                                          recommendation
+                                        )
+                                      }
+                                    >
+                                      Create in AI Studio →
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <section className="contentSection">
+                  <div className="sectionHeading">
+                    <div>
+                      <span className="cardEyebrow">
+                        GROWTH OPPORTUNITIES
+                      </span>
+                      <h2>High-engagement content</h2>
+                    </div>
+                  </div>
+
+                  {(youtubeGrowthData.opportunities?.highEngagement ?? [])
+                    .length > 0 ? (
+                    <div className="statsGrid">
+                      {(
+                        youtubeGrowthData.opportunities?.highEngagement ?? []
+                      ).map((video: any) => (
+                        <div className="statCard" key={video.id}>
+                          <span>{video.title}</span>
+                          <strong>
+                            {Number(
+                              video.engagementRate ?? 0
+                            ).toFixed(2)}
+                            %
+                          </strong>
+                          <small>
+                            {Number(video.views ?? 0).toLocaleString()} views ·
+                            above-average engagement
+                          </small>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="youtubeComingSoon">
+                      <span className="cardEyebrow">
+                        GROWTH OPPORTUNITIES
+                      </span>
+                      <h3>More performance data needed.</h3>
+                      <p>
+                        Brahma will surface high-engagement opportunities as
+                        your recent video dataset grows.
+                      </p>
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+          </section>
+        )}
 
         {activeTab === "videos" && activePlatform === "youtube" && (
           <section className="platformWorkspace">
@@ -5357,12 +6107,16 @@ export default function Home() {
 
                             <button
                               className="primaryButton"
+                              disabled={aiGenerating}
                               onClick={() => {
                                 setSelectedTrendVideo(video);
-                                setActiveTab("ai-studio");
+                                void generateTrendVideoIdea(video);
                               }}
                             >
-                              Create video →
+                              {aiGenerating &&
+                              trendStudioVideo?.id === video.id
+                                ? "Generating concept..."
+                                : "Generate AI Concept ✦"}
                             </button>
                           </div>
 
@@ -5439,18 +6193,119 @@ export default function Home() {
                               </p>
 
                               <div
-                                className="draftActions"
                                 style={{ marginTop: "16px" }}
                               >
-                                <button
-                                  className="primaryButton"
-                                  onClick={() => {
-                                    setSelectedTrendVideo(video);
-                                    setActiveTab("ai-studio");
-                                  }}
-                                >
-                                  Use in AI Studio →
-                                </button>
+                                {trendStudioStrategy &&
+                                trendStudioStrategyVideoId === video.id ? (
+                                  <div className="commentBox">
+                                    <span className="cardEyebrow">
+                                      AI VIDEO CONCEPT
+                                    </span>
+
+                                    <h3 style={{ marginTop: "10px" }}>
+                                      {trendStudioStrategy.recommendedAngle}
+                                    </h3>
+
+                                    <p>
+                                      {trendStudioStrategy.whyThisAngle}
+                                    </p>
+
+                                    {(trendStudioStrategy.titles?.length ?? 0) > 0 && (
+                                      <>
+                                        <h3>Title ideas</h3>
+                                        <ul>
+                                          {trendStudioStrategy.titles
+                                            .slice(0, 3)
+                                            .map(
+                                              (
+                                                title: string,
+                                                index: number
+                                              ) => (
+                                                <li key={index}>
+                                                  {title}
+                                                </li>
+                                              )
+                                            )}
+                                        </ul>
+                                      </>
+                                    )}
+
+                                    {(trendStudioStrategy.hooks?.length ?? 0) > 0 && (
+                                      <>
+                                        <h3>Hook ideas</h3>
+                                        <ul>
+                                          {trendStudioStrategy.hooks
+                                            .slice(0, 3)
+                                            .map(
+                                              (
+                                                hook: string,
+                                                index: number
+                                              ) => (
+                                                <li key={index}>
+                                                  {hook}
+                                                </li>
+                                              )
+                                            )}
+                                        </ul>
+                                      </>
+                                    )}
+
+                                    {aiApprovalError && (
+                                      <p className="errorText">
+                                        {aiApprovalError}
+                                      </p>
+                                    )}
+
+                                    <div
+                                      className="draftActions"
+                                      style={{ marginTop: "16px" }}
+                                    >
+                                      <button
+                                        className="secondaryButton"
+                                        disabled={aiGenerating}
+                                        onClick={() =>
+                                          void generateTrendVideoIdea(video)
+                                        }
+                                      >
+                                        {aiGenerating
+                                          ? "Regenerating..."
+                                          : "Regenerate Concept"}
+                                      </button>
+
+                                      <button
+                                        className="primaryButton"
+                                        disabled={aiApprovalLoading}
+                                        onClick={() =>
+                                          void createTrendAIStudioProject(video)
+                                        }
+                                      >
+                                        {aiApprovalLoading
+                                          ? "Creating..."
+                                          : "Create in AI Studio →"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <button
+                                    className="primaryButton"
+                                    disabled={aiGenerating}
+                                    onClick={() =>
+                                      void generateTrendVideoIdea(video)
+                                    }
+                                  >
+                                    {aiGenerating &&
+                                    trendStudioVideo?.id === video.id
+                                      ? "Generating concept..."
+                                      : "Generate AI Concept ✦"}
+                                  </button>
+                                )}
+
+                                {aiGenerationError &&
+                                  trendStudioVideo?.id === video.id && (
+                                    <p className="errorText">
+                                      {aiGenerationError}
+                                    </p>
+                                  )}
                               </div>
                             </div>
                           )}
@@ -5485,2137 +6340,325 @@ export default function Home() {
                 angle, hook, title and video concept before publishing.
               </p>
             </div>
-
             <div
               className="commentBox"
               style={{ marginBottom: "22px" }}
             >
+              <div>
+                <span className="cardEyebrow">
+                  CONTENT SOURCE
+                </span>
+
+                <h3 style={{ marginTop: "8px" }}>
+                  Choose your AI Studio library
+                </h3>
+
+                <p>
+                  Switch between Growth and Trends. Only projects
+                  from the selected source are shown below.
+                </p>
+              </div>
+
               <div
                 style={{
                   display: "flex",
-                  justifyContent: "space-between",
                   gap: "12px",
-                  alignItems: "center",
+                  marginTop: "18px",
                   flexWrap: "wrap",
                 }}
               >
-                <div>
-                  <span className="cardEyebrow">
-                    SAVED PROJECTS
-                  </span>
-
-                  <h3 style={{ marginTop: "8px" }}>
-                    Continue previous work
-                  </h3>
-
-                  <p>
-                    Restore your saved script, scenes,
-                    voiceover and rendered video.
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  className={
+                    aiStudioLibrarySource === "growth"
+                      ? "primaryButton"
+                      : "secondaryButton"
+                  }
+                  onClick={() =>
+                    setAiStudioLibrarySource("growth")
+                  }
+                >
+                  ↗ Growth
+                </button>
 
                 <button
+                  type="button"
+                  className={
+                    aiStudioLibrarySource === "trends"
+                      ? "primaryButton"
+                      : "secondaryButton"
+                  }
+                  onClick={() =>
+                    setAiStudioLibrarySource("trends")
+                  }
+                >
+                  ⌁ Trends
+                </button>
+
+                <button
+                  type="button"
                   className="secondaryButton"
                   disabled={savedProjectsLoading}
                   onClick={loadSavedYoutubeProjects}
+                  style={{ marginLeft: "auto" }}
                 >
                   {savedProjectsLoading
                     ? "Loading..."
-                    : "Refresh projects"}
+                    : "Refresh"}
                 </button>
               </div>
 
               {savedProjectsError && (
                 <div
                   className="emptyState errorState"
-                  style={{ marginTop: "14px" }}
+                  style={{ marginTop: "16px" }}
                 >
                   {savedProjectsError}
                 </div>
               )}
 
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                  marginTop: "26px",
+                }}
+              >
+                <div>
+                  <span className="cardEyebrow">
+                    {aiStudioLibrarySource === "growth"
+                      ? "GROWTH VIDEOS"
+                      : "TREND VIDEOS"}
+                  </span>
+
+                  <h3 style={{ marginTop: "6px" }}>
+                    {aiStudioLibrarySource === "growth"
+                      ? "Growth projects"
+                      : "Trend projects"}
+                  </h3>
+                </div>
+
+                <span style={{ opacity: 0.65 }}>
+                  {
+                    savedYoutubeProjects.filter(
+                      (project) =>
+                        (project.source_type ?? "trends") ===
+                        aiStudioLibrarySource
+                    ).length
+                  }{" "}
+                  projects
+                </span>
+              </div>
+
               {!savedProjectsLoading &&
-                savedYoutubeProjects.length === 0 && (
+                savedYoutubeProjects.filter(
+                  (project) =>
+                    (project.source_type ?? "trends") ===
+                    aiStudioLibrarySource
+                ).length === 0 && (
                   <div
                     className="emptyState"
-                    style={{ marginTop: "14px" }}
+                    style={{ marginTop: "16px" }}
                   >
-                    Click Refresh projects to load your
-                    saved Brahma projects.
+                    No{" "}
+                    {aiStudioLibrarySource === "growth"
+                      ? "Growth"
+                      : "Trend"}{" "}
+                    projects yet.
                   </div>
                 )}
 
-              {savedYoutubeProjects.length > 0 && (
+              {savedYoutubeProjects.filter(
+                (project) =>
+                  (project.source_type ?? "trends") ===
+                  aiStudioLibrarySource
+              ).length > 0 && (
                 <div
                   style={{
-                    display: "grid",
-                    gap: "12px",
-                    marginTop: "16px",
+                    display: "flex",
+                    gap: "16px",
+                    overflowX: "auto",
+                    padding: "16px 2px 10px",
+                    scrollSnapType: "x mandatory",
                   }}
                 >
-                  {savedYoutubeProjects.map((project) => (
-                    <div
-                      key={project.id}
-                      className="emptyState"
-                      style={{ textAlign: "left" }}
-                    >
-                      <strong>
-                        {project.source_video_title}
-                      </strong>
+                  {savedYoutubeProjects
+                    .filter(
+                      (project) =>
+                        (project.source_type ?? "trends") ===
+                        aiStudioLibrarySource
+                    )
+                    .map((project) => (
+                      <article
+                        key={project.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() =>
+                          router.push(
+                            `/youtube/ai-studio/${project.id}`
+                          )
+                        }
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === "Enter" ||
+                            event.key === " "
+                          ) {
+                            event.preventDefault();
 
-                      <div style={{ marginTop: "6px" }}>
-                        {project.source_channel_title}
-                      </div>
-
-                      <div
-                        className="draftTags"
-                        style={{ marginTop: "10px" }}
+                            router.push(
+                              `/youtube/ai-studio/${project.id}`
+                            );
+                          }
+                        }}
+                        style={{
+                          flex: "0 0 300px",
+                          minWidth: "300px",
+                          scrollSnapAlign: "start",
+                          cursor: "pointer",
+                        }}
                       >
-                        {project.generated_script && (
-                          <span>Script ✓</span>
-                        )}
-
-                        {project.scene_plan && (
-                          <span>Scenes ✓</span>
-                        )}
-
-                        {project.voiceover_result && (
-                          <span>Voice ✓</span>
-                        )}
-
-                        {project.render_result && (
-                          <span>Video ✓</span>
-                        )}
-                      </div>
-
-                      <div
-                        className="draftActions"
-                        style={{ marginTop: "12px" }}
-                      >
-                        <button
-                          className="primaryButton"
-                          onClick={() =>
-                            continueYoutubeProject(project)
-                          }
+                        <div
+                          style={{
+                            aspectRatio: "16 / 9",
+                            borderRadius: "14px",
+                            border:
+                              "1px solid rgba(255,255,255,0.12)",
+                            position: "relative",
+                            overflow: "hidden",
+                            background: "rgba(15,23,42,0.9)",
+                          }}
                         >
-                          Continue Project →
-                        </button>
+                          <img
+                            src={`https://i.ytimg.com/vi/${project.source_video_id}/hqdefault.jpg`}
+                            alt={project.source_video_title}
+                            loading="lazy"
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              objectFit: "cover",
+                              display: "block",
+                            }}
+                          />
 
-                        <button
-                          className="secondaryButton"
-                          disabled={
-                            deletingProjectId === project.id
-                          }
-                          onClick={() =>
-                            deleteYoutubeProject(project)
-                          }
-                        >
-                          {deletingProjectId === project.id
-                            ? "Deleting..."
-                            : "Delete"}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                          <div
+                            style={{
+                              position: "absolute",
+                              inset: 0,
+                              background:
+                                "linear-gradient(to top, rgba(0,0,0,0.72), transparent 60%)",
+                              pointerEvents: "none",
+                            }}
+                          />
+
+                          <span
+                            className="cardEyebrow"
+                            style={{
+                              position: "absolute",
+                              left: "12px",
+                              bottom: "12px",
+                              padding: "6px 9px",
+                              borderRadius: "8px",
+                              background: "rgba(0,0,0,0.72)",
+                              backdropFilter: "blur(8px)",
+                            }}
+                          >
+                            {project.source_type === "growth"
+                              ? "↗ GROWTH"
+                              : "⌁ TRENDS"}
+                          </span>
+                        </div>
+                        <div style={{ padding: "12px 4px 4px" }}>
+                          <strong
+                            style={{
+                              display: "block",
+                              lineHeight: 1.4,
+                            }}
+                          >
+                            {project.source_video_title}
+                          </strong>
+
+                          <div
+                            style={{
+                              marginTop: "5px",
+                              opacity: 0.65,
+                              fontSize: "13px",
+                            }}
+                          >
+                            {project.source_channel_title ||
+                              "Brahma AI Studio"}
+                          </div>
+
+                          <div
+                            className="draftTags"
+                            style={{ marginTop: "10px" }}
+                          >
+                            {project.generated_script && (
+                              <span>Script ✓</span>
+                            )}
+
+                            {project.scene_plan && (
+                              <span>Scenes ✓</span>
+                            )}
+
+                            {project.voiceover_result && (
+                              <span>Voice ✓</span>
+                            )}
+
+                            {project.render_result && (
+                              <span>Video ✓</span>
+                            )}
+                          </div>
+
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: "8px",
+                              marginTop: "14px",
+                            }}
+                          >
+                            <div
+                              className="primaryButton"
+                              style={{
+                                flex: 1,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                boxSizing: "border-box",
+                                textAlign: "center",
+                              }}
+                            >
+                              Continue Project →
+                            </div>
+
+                            <button
+                              type="button"
+                              className="secondaryButton"
+                              disabled={deletingProjectId === project.id}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                deleteYoutubeProject(project);
+                              }}
+                              onKeyDown={(event) => {
+                                event.stopPropagation();
+                              }}
+                              style={{
+                                flex: "0 0 auto",
+                              }}
+                            >
+                              {deletingProjectId === project.id
+                                ? "Deleting..."
+                                : "Delete"}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
                 </div>
               )}
             </div>
 
-            {selectedTrendVideo ? (
-              <>
-                <div className="reviewCard">
-                  <div className="reviewCopy">
-                    <span className="cardEyebrow">
-                      SELECTED TREND
-                    </span>
-
-                    <h2>{selectedTrendVideo.title}</h2>
-
-                    <p>
-                      Source channel:{" "}
-                      <strong>{selectedTrendVideo.channelTitle}</strong>
-                    </p>
-
-                    <div className="draftTags">
-                      <span>
-                        Trend score {selectedTrendVideo.trendScore}
-                      </span>
-                      <span>{selectedTrendVideo.momentum} momentum</span>
-                      <span>{selectedTrendVideo.opportunity}</span>
-                      {selectedTrendVideo.saturation && (
-                        <span>
-                          {selectedTrendVideo.saturation} saturation
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  className="commentBox"
-                  style={{ marginTop: "24px" }}
-                >
-                  <span className="cardEyebrow">
-                    TREND CONTEXT
-                  </span>
-
-                  <h3 style={{ marginTop: "10px" }}>
-                    Signals carried from Trend Scout
-                  </h3>
-
-                  <p>
-                    <strong>Momentum:</strong>{" "}
-                    {selectedTrendVideo.momentum}
-                  </p>
-
-                  <p>
-                    <strong>Approx. views/hour:</strong>{" "}
-                    {Math.round(
-                      selectedTrendVideo.viewsPerHour
-                    ).toLocaleString()}
-                  </p>
-
-                  <p>
-                    <strong>Engagement:</strong>{" "}
-                    {selectedTrendVideo.engagementRate.toFixed(2)}%
-                  </p>
-
-                  <p>
-                    <strong>Freshness:</strong>{" "}
-                    {selectedTrendVideo.freshness}
-                  </p>
-
-                  <p>
-                    <strong>Competition:</strong>{" "}
-                    {selectedTrendVideo.saturation
-                      ? `${selectedTrendVideo.saturation} · ${
-                          selectedTrendVideo.clusterSize ?? 1
-                        } competing video${
-                          (selectedTrendVideo.clusterSize ?? 1) === 1
-                            ? ""
-                            : "s"
-                        } · ${(
-                          selectedTrendVideo.clusterShare ?? 0
-                        ).toFixed(1)}% of results`
-                      : "Not calculated"}
-                  </p>
-
-                  {(selectedTrendVideo.clusterKeywords?.length ?? 0) > 0 && (
-                    <p>
-                      <strong>Topic signals:</strong>{" "}
-                      {selectedTrendVideo.clusterKeywords?.join(", ")}
-                    </p>
-                  )}
-                </div>
-
-                <div
-                  className="commentBox"
-                  style={{ marginTop: "20px" }}
-                >
-                  <span className="cardEyebrow">
-                    CONTENT DIRECTION
-                  </span>
-
-                  <h3 style={{ marginTop: "10px" }}>
-                    Recommended starting angle
-                  </h3>
-
-                  <p>
-                    {selectedTrendVideo.saturation === "High"
-                      ? "Competition is strong. Keep the core audience demand, but narrow the topic and differentiate with a comparison, experiment, fresh data, contrarian perspective or a more specific use case."
-                      : selectedTrendVideo.saturation === "Medium"
-                        ? "Demand is validated with moderate competition. Use a sharper audience promise, stronger hook and a more specific use case than the competing videos."
-                        : "Competition is relatively low in this result set. Move quickly with a focused original video addressing the same audience need."}
-                  </p>
-                </div>
-
-                <div
-                  className="draftActions"
-                  style={{ marginTop: "20px" }}
-                >
-                  <a
-                    className="secondaryButton"
-                    href={`https://www.youtube.com/watch?v=${selectedTrendVideo.id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    View source video ↗
-                  </a>
-
-                  <button
-                    className="secondaryButton"
-                    onClick={() => setActiveTab("trends")}
-                  >
-                    Back to trends
-                  </button>
-                </div>
-
-                <div
-                  className="commentBox"
-                  style={{ marginTop: "28px" }}
-                >
-                  <span className="cardEyebrow">
-                    GENERATION ENGINE
-                  </span>
-
-                  <h3 style={{ marginTop: "10px" }}>
-                    Build an original video strategy
-                  </h3>
-
-                  <p>
-                    Generate differentiated titles, hooks, video concepts and
-                    an outline using the selected trend signals as context.
-                  </p>
-
-                  <div
-                    className="draftActions"
-                    style={{ marginTop: "18px" }}
-                  >
-                    <button
-                      className="primaryButton"
-                      disabled={aiGenerating}
-                      onClick={async () => {
-                        setAiGenerating(true);
-                        setAiGenerationError("");
-                        setAiStrategy(null);
-                        setAiStrategyVideoId(null);
-
-                        try {
-                          const response = await fetch(
-                            "/api/youtube/ai-studio/generate",
-                            {
-                              method: "POST",
-                              headers: {
-                                "Content-Type": "application/json",
-                              },
-                              body: JSON.stringify({
-                                title: selectedTrendVideo.title,
-                                channelTitle:
-                                  selectedTrendVideo.channelTitle,
-                                trendScore:
-                                  selectedTrendVideo.trendScore,
-                                momentum:
-                                  selectedTrendVideo.momentum,
-                                freshness:
-                                  selectedTrendVideo.freshness,
-                                opportunity:
-                                  selectedTrendVideo.opportunity,
-                                saturation:
-                                  selectedTrendVideo.saturation,
-                                clusterKeywords:
-                                  selectedTrendVideo.clusterKeywords,
-                                viewsPerHour:
-                                  selectedTrendVideo.viewsPerHour,
-                                engagementRate:
-                                  selectedTrendVideo.engagementRate,
-                              }),
-                            }
-                          );
-
-                          const data = await response.json();
-
-                          if (!response.ok) {
-                            throw new Error(
-                              data.error ||
-                                "AI generation failed."
-                            );
-                          }
-
-                          setAiStrategy(data.strategy);
-                          setAiStrategyVideoId(
-                            selectedTrendVideo.id
-                          );
-                        } catch (error) {
-                          setAiGenerationError(
-                            error instanceof Error
-                              ? error.message
-                              : "AI generation failed."
-                          );
-                        } finally {
-                          setAiGenerating(false);
-                        }
-                      }}
-                    >
-                      {aiGenerating
-                        ? "Generating strategy..."
-                        : "Generate strategy ✦"}
-                    </button>
-                  </div>
-
-                  {aiGenerationError && (
-                    <div
-                      className="emptyState errorState"
-                      style={{ marginTop: "18px" }}
-                    >
-                      {aiGenerationError}
-                    </div>
-                  )}
-
-                  {aiStrategy &&
-                    aiStrategyVideoId ===
-                      selectedTrendVideo.id && (
-                      <div style={{ marginTop: "28px" }}>
-                        <span className="cardEyebrow">
-                          RECOMMENDED CONCEPT
-                        </span>
-
-                        <h3 style={{ marginTop: "10px" }}>
-                          {aiStrategy.recommendedAngle}
-                        </h3>
-
-                        <p>{aiStrategy.whyThisAngle}</p>
-
-                        <div
-                          className="commentBox"
-                          style={{ marginTop: "20px" }}
-                        >
-                          <h3>Title ideas</h3>
-
-                          {aiStrategy.titles.map(
-                            (title, index) => (
-                              <p key={`${title}-${index}`}>
-                                <strong>
-                                  {index + 1}.
-                                </strong>{" "}
-                                {title}
-                              </p>
-                            )
-                          )}
-                        </div>
-
-                        <div
-                          className="commentBox"
-                          style={{ marginTop: "20px" }}
-                        >
-                          <h3>Opening hooks</h3>
-
-                          {aiStrategy.hooks.map(
-                            (hook, index) => (
-                              <p key={`${hook}-${index}`}>
-                                <strong>
-                                  Hook {index + 1}:
-                                </strong>{" "}
-                                {hook}
-                              </p>
-                            )
-                          )}
-                        </div>
-
-                        <div
-                          className="commentBox"
-                          style={{ marginTop: "20px" }}
-                        >
-                          <h3>Video angles</h3>
-
-                          {aiStrategy.videoAngles.map(
-                            (angle, index) => (
-                              <div
-                                key={`${angle.name}-${index}`}
-                                style={{
-                                  marginTop:
-                                    index === 0
-                                      ? "12px"
-                                      : "22px",
-                                }}
-                              >
-                                <strong>
-                                  {index + 1}. {angle.name}
-                                </strong>
-
-                                <p>{angle.concept}</p>
-
-                                <p>
-                                  <strong>
-                                    Differentiation:
-                                  </strong>{" "}
-                                  {angle.differentiation}
-                                </p>
-                              </div>
-                            )
-                          )}
-                        </div>
-
-                        <div
-                          className="commentBox"
-                          style={{ marginTop: "20px" }}
-                        >
-                          <h3>Video outline</h3>
-
-                          {aiStrategy.outline.map(
-                            (item, index) => (
-                              <p
-                                key={`${item.section}-${index}`}
-                              >
-                                <strong>
-                                  {index + 1}.{" "}
-                                  {item.section}
-                                </strong>
-                                <br />
-                                {item.purpose}
-                              </p>
-                            )
-                          )}
-                        </div>
-
-                        <div
-                          className="draftActions"
-                          style={{ marginTop: "20px" }}
-                        >
-                          <button
-                            className="secondaryButton"
-                            onClick={() => {
-                              setAiStrategy(null);
-                              setAiStrategyVideoId(null);
-                              setAiGenerationError("");
-                              setAiApprovalError("");
-                              setApprovedProjectId(null);
-                              setAiScript(null);
-                              setAiScriptError("");
-                              setAiScriptGenerating(false);
-                              setScenePlan(null);
-                              setScenePlanError("");
-                              setScenePlanLoading(false);
-                            }}
-                          >
-                            Clear generation
-                          </button>
-
-                          <button
-                            className="primaryButton"
-                            disabled={
-                              aiApprovalLoading ||
-                              Boolean(approvedProjectId)
-                            }
-                            onClick={async () => {
-                              if (
-                                !selectedTrendVideo ||
-                                !aiStrategy ||
-                                approvedProjectId
-                              ) {
-                                return;
-                              }
-
-                              setAiApprovalLoading(true);
-                              setAiApprovalError("");
-
-                              try {
-                                const {
-                                  data: { user },
-                                  error: userError,
-                                } = await supabase.auth.getUser();
-
-                                if (userError || !user) {
-                                  throw new Error(
-                                    "You must be signed in to approve a concept."
-                                  );
-                                }
-
-                                const { data, error } = await supabase
-                                  .from("youtube_ai_projects")
-                                  .insert({
-                                    user_id: user.id,
-                                    source_video_id:
-                                      selectedTrendVideo.id,
-                                    source_video_title:
-                                      selectedTrendVideo.title,
-                                    source_channel_title:
-                                      selectedTrendVideo.channelTitle,
-                                    trend_score:
-                                      selectedTrendVideo.trendScore,
-                                    momentum:
-                                      selectedTrendVideo.momentum,
-                                    freshness:
-                                      selectedTrendVideo.freshness,
-                                    opportunity:
-                                      selectedTrendVideo.opportunity,
-                                    saturation:
-                                      selectedTrendVideo.saturation ??
-                                      null,
-                                    cluster_keywords:
-                                      selectedTrendVideo.clusterKeywords ??
-                                      [],
-                                    recommended_angle:
-                                      aiStrategy.recommendedAngle,
-                                    why_this_angle:
-                                      aiStrategy.whyThisAngle,
-                                    titles: aiStrategy.titles,
-                                    hooks: aiStrategy.hooks,
-                                    video_angles:
-                                      aiStrategy.videoAngles,
-                                    outline: aiStrategy.outline,
-                                    status: "approved",
-                                  })
-                                  .select("id")
-                                  .single();
-
-                                if (error) {
-                                  throw error;
-                                }
-
-                                setApprovedProjectId(data.id);
-                              } catch (error) {
-                                setAiApprovalError(
-                                  error instanceof Error
-                                    ? error.message
-                                    : "Concept approval failed."
-                                );
-                              } finally {
-                                setAiApprovalLoading(false);
-                              }
-                            }}
-                          >
-                            {approvedProjectId
-                              ? "Approved ✓"
-                              : aiApprovalLoading
-                                ? "Approving..."
-                                : "Approve concept"}
-                          </button>
-                        </div>
-
-                        {aiApprovalError && (
-                          <div
-                            className="emptyState errorState"
-                            style={{ marginTop: "14px" }}
-                          >
-                            {aiApprovalError}
-                          </div>
-                        )}
-
-                        {approvedProjectId ? (
-                          <>
-                            <div
-                              className="commentBox"
-                              style={{ marginTop: "14px" }}
-                            >
-                              <strong>Concept approved.</strong>
-                              <p>
-                                This strategy has been saved as an
-                                approved YouTube AI project. Nothing
-                                has been published automatically.
-                              </p>
-
-                              <div
-                                className="commentBox"
-                                style={{ marginTop: "14px" }}
-                              >
-                                <span className="cardEyebrow">
-                                  VIDEO LENGTH
-                                </span>
-
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    justifyContent: "space-between",
-                                    alignItems: "center",
-                                    marginTop: "10px",
-                                    gap: "16px",
-                                  }}
-                                >
-                                  <strong>
-                                    Target:{" "}
-                                    {targetVideoMinutes === 0.5
-                                      ? "30 sec"
-                                      : `${targetVideoMinutes} min`}
-                                  </strong>
-
-                                  <span style={{ opacity: 0.7 }}>
-                                    30 sec–30 min
-                                  </span>
-                                </div>
-
-                                <input
-                                  type="range"
-                                  min="1"
-                                  max="60"
-                                  step="1"
-                                  value={Math.round(
-                                    targetVideoMinutes * 2
-                                  )}
-                                  onChange={(event) => {
-                                    setTargetVideoMinutes(
-                                      Number(event.target.value) / 2
-                                    );
-
-                                    setAiScript(null);
-                                    setAiScriptError("");
-                                    setScenePlan(null);
-                                    setScenePlanError("");
-                                    setVoiceoverResult(null);
-                                    setVoiceoverError("");
-                                  }}
-                                  style={{
-                                    width: "100%",
-                                    marginTop: "14px",
-                                  }}
-                                />
-
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    justifyContent: "space-between",
-                                    marginTop: "6px",
-                                    opacity: 0.65,
-                                    fontSize: "12px",
-                                  }}
-                                >
-                                  <span>30 sec</span>
-                                  <span>7.5 min</span>
-                                  <span>15 min</span>
-                                  <span>22.5 min</span>
-                                  <span>30 min</span>
-                                </div>
-
-                                <p
-                                  style={{
-                                    marginTop: "10px",
-                                    opacity: 0.7,
-                                  }}
-                                >
-                                  Choose the target video duration before
-                                  generating the script. Brahma will build the
-                                  script and video plan around this duration.
-                                </p>
-                              </div>
-
-                              <div
-                                className="draftActions"
-                                style={{ marginTop: "14px" }}
-                              >
-                                <button
-                                  className="primaryButton"
-                                  disabled={aiScriptGenerating}
-                                  onClick={async () => {
-                                    if (
-                                      !approvedProjectId ||
-                                      aiScriptGenerating
-                                    ) {
-                                      return;
-                                    }
-
-                                    setAiScriptGenerating(true);
-                                    setAiScriptError("");
-
-                                    try {
-                                      const response = await fetch(
-                                        "/api/youtube/ai-studio/generate-script",
-                                        {
-                                          method: "POST",
-                                          headers: {
-                                            "Content-Type":
-                                              "application/json",
-                                          },
-                                          body: JSON.stringify({
-                                            projectId:
-                                              approvedProjectId,
-                                            targetVideoMinutes,
-                                          }),
-                                        }
-                                      );
-
-                                      const data =
-                                        await response.json();
-
-                                      if (!response.ok) {
-                                        throw new Error(
-                                          data?.error ||
-                                            "Full script generation failed."
-                                        );
-                                      }
-
-                                      setAiScript(data.script);
-
-                                      setAiScriptDiagnostics({
-                                        wordCount: data.wordCount,
-                                        estimatedMinutes:
-                                          data.estimatedMinutes,
-                                        targetVideoMinutes:
-                                          data.targetVideoMinutes,
-                                        targetWordCount:
-                                          data.targetWordCount,
-                                        minimumWordCount:
-                                          data.minimumWordCount,
-                                        maximumWordCount:
-                                          data.maximumWordCount,
-                                        durationTargetMet:
-                                          data.durationTargetMet,
-                                        expansionAttempts:
-                                          data.expansionAttempts,
-                                        shorteningAttempts:
-                                          data.shorteningAttempts,
-                                      });
-
-                                      const { error: persistenceError } =
-                                        await supabase
-                                          .from("youtube_ai_projects")
-                                          .update({
-                                            generated_script: data.script,
-                                            target_video_minutes:
-                                              targetVideoMinutes,
-                                            updated_at:
-                                              new Date().toISOString(),
-                                          })
-                                          .eq("id", approvedProjectId);
-
-                                      if (persistenceError) {
-                                        throw new Error(
-                                          `Script generated but could not be saved: ${persistenceError.message}`
-                                        );
-                                      }
-                                    } catch (error) {
-                                      setAiScriptError(
-                                        error instanceof Error
-                                          ? error.message
-                                          : "Full script generation failed."
-                                      );
-                                    } finally {
-                                      setAiScriptGenerating(false);
-                                    }
-                                  }}
-                                >
-                                  {aiScriptGenerating
-                                    ? "Generating full script..."
-                                    : aiScript
-                                      ? "Regenerate full script ✦"
-                                      : "Generate full script ✦"}
-                                </button>
-
-                                {aiScript && (
-                                  <button
-                                    className="secondaryButton"
-                                    onClick={() => {
-                                      setAiScript(null);
-                                      setAiScriptError("");
-                                      setScenePlan(null);
-                                      setScenePlanError("");
-                                    }}
-                                  >
-                                    Clear script
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            {aiScriptError && (
-                              <div
-                                className="emptyState errorState"
-                                style={{ marginTop: "14px" }}
-                              >
-                                {aiScriptError}
-                              </div>
-                            )}
-
-                            {aiScript && (
-                              <div
-                                className="commentBox"
-                                style={{ marginTop: "18px" }}
-                              >
-                                <span className="cardEyebrow">
-                                  GENERATED SCRIPT
-                                </span>
-
-                                {aiScriptDiagnostics && (
-                                  <div
-                                    className="emptyState"
-                                    style={{
-                                      marginTop: "12px",
-                                      textAlign: "left",
-                                    }}
-                                  >
-                                    <strong>
-                                      {aiScriptDiagnostics.durationTargetMet
-                                        ? "DURATION TARGET MET"
-                                        : "OUT OF DURATION RANGE"}
-                                    </strong>
-
-                                    <div style={{ marginTop: "8px" }}>
-                                      Target:{" "}
-                                      {aiScriptDiagnostics.targetWordCount} words
-                                      {" · "}
-                                      Generated:{" "}
-                                      {aiScriptDiagnostics.wordCount} words
-                                      {" · "}
-                                      Allowed:{" "}
-                                      {aiScriptDiagnostics.minimumWordCount}–
-                                      {aiScriptDiagnostics.maximumWordCount}
-                                      {" · "}
-                                      Estimated:{" "}
-                                      {aiScriptDiagnostics.estimatedMinutes} min
-                                    </div>
-
-                                    <div style={{ marginTop: "6px" }}>
-                                      Expansion attempts:{" "}
-                                      {aiScriptDiagnostics.expansionAttempts}
-                                      {" · "}
-                                      Shortening attempts:{" "}
-                                      {aiScriptDiagnostics.shorteningAttempts}
-                                    </div>
-                                  </div>
-                                )}
-
-                                <h3 style={{ marginTop: "10px" }}>
-                                  {aiScript.title}
-                                </h3>
-
-                                <div style={{ marginTop: "18px" }}>
-                                  <strong>Opening hook</strong>
-                                  <p>{aiScript.hook}</p>
-                                </div>
-
-                                <div style={{ marginTop: "18px" }}>
-                                  <strong>Intro</strong>
-                                  <p>{aiScript.intro}</p>
-                                </div>
-
-                                <div style={{ marginTop: "22px" }}>
-                                  <strong>Main script</strong>
-
-                                  {aiScript.sections.map(
-                                    (section, index) => (
-                                      <div
-                                        key={`${section.heading}-${index}`}
-                                        className="commentBox"
-                                        style={{
-                                          marginTop: "14px",
-                                        }}
-                                      >
-                                        <h4>
-                                          {index + 1}.{" "}
-                                          {section.heading}
-                                        </h4>
-
-                                        <p
-                                          style={{
-                                            whiteSpace: "pre-wrap",
-                                          }}
-                                        >
-                                          {section.narration}
-                                        </p>
-
-                                        <p
-                                          style={{
-                                            marginTop: "10px",
-                                            opacity: 0.75,
-                                          }}
-                                        >
-                                          <strong>
-                                            Visual / B-roll:
-                                          </strong>{" "}
-                                          {section.visualNotes}
-                                        </p>
-                                      </div>
-                                    )
-                                  )}
-                                </div>
-
-                                <div style={{ marginTop: "22px" }}>
-                                  <strong>Outro</strong>
-                                  <p>{aiScript.outro}</p>
-                                </div>
-
-                                <div style={{ marginTop: "18px" }}>
-                                  <strong>Call to action</strong>
-                                  <p>
-                                    {aiScript.callToAction}
-                                  </p>
-                                </div>
-
-                                <p
-                                  style={{
-                                    marginTop: "18px",
-                                    opacity: 0.7,
-                                  }}
-                                >
-                                  Draft only. Nothing is published
-                                  automatically.
-                                </p>
-
-                                <div
-                                  className="draftActions"
-                                  style={{ marginTop: "18px" }}
-                                >
-                                  <button
-                                    className="primaryButton"
-                                    disabled={scenePlanLoading}
-                                    onClick={async () => {
-                                      if (
-                                        !approvedProjectId ||
-                                        !aiScript ||
-                                        scenePlanLoading
-                                      ) {
-                                        return;
-                                      }
-
-                                      setScenePlanLoading(true);
-                                      setScenePlanError("");
-
-                                      try {
-                                        const response = await fetch(
-                                          "/api/youtube/ai-studio/scene-plan",
-                                          {
-                                            method: "POST",
-                                            headers: {
-                                              "Content-Type":
-                                                "application/json",
-                                            },
-                                            body: JSON.stringify({
-                                              projectId:
-                                                approvedProjectId,
-                                              script: aiScript,
-                                      targetVideoMinutes,
-                                    }),
-                                          }
-                                        );
-
-                                        const data =
-                                          await response.json();
-
-                                        if (!response.ok) {
-                                          throw new Error(
-                                            data?.error ||
-                                              "Video plan generation failed."
-                                          );
-                                        }
-
-                                        setScenePlan(
-                                          data.scenePlan
-                                        );
-
-                                        const { error: persistenceError } =
-                                          await supabase
-                                            .from("youtube_ai_projects")
-                                            .update({
-                                              scene_plan: data.scenePlan,
-                                              updated_at:
-                                                new Date().toISOString(),
-                                            })
-                                            .eq("id", approvedProjectId);
-
-                                        if (persistenceError) {
-                                          throw new Error(
-                                            `Video plan generated but could not be saved: ${persistenceError.message}`
-                                          );
-                                        }
-                                      } catch (error) {
-                                        setScenePlanError(
-                                          error instanceof Error
-                                            ? error.message
-                                            : "Video plan generation failed."
-                                        );
-                                      } finally {
-                                        setScenePlanLoading(false);
-                                      }
-                                    }}
-                                  >
-                                    {scenePlanLoading
-                                      ? "Creating video plan..."
-                                      : scenePlan
-                                        ? "Regenerate video plan ✦"
-                                        : "Create video plan ✦"}
-                                  </button>
-
-                                  {scenePlan && (
-                                    <button
-                                      className="secondaryButton"
-                                      onClick={() => {
-                                        setScenePlan(null);
-                                        setScenePlanError("");
-                                      }}
-                                    >
-                                      Clear video plan
-                                    </button>
-                                  )}
-                                </div>
-
-                                {scenePlanError && (
-                                  <div
-                                    className="emptyState errorState"
-                                    style={{
-                                      marginTop: "14px",
-                                    }}
-                                  >
-                                    {scenePlanError}
-                                  </div>
-                                )}
-
-                                {scenePlan && (
-                                  <div
-                                    className="commentBox"
-                                    style={{
-                                      marginTop: "20px",
-                                    }}
-                                  >
-                                    <span className="cardEyebrow">
-                                      VIDEO PRODUCTION PLAN
-                                    </span>
-
-                                    <h3
-                                      style={{
-                                        marginTop: "10px",
-                                      }}
-                                    >
-                                      {scenePlan.videoTitle}
-                                    </h3>
-
-                                    <p>
-                                      {scenePlan.scenes.length} scenes
-                                      {" · "}
-                                      ~
-                                      {Math.ceil(
-                                        scenePlan.estimatedDurationSeconds /
-                                          60
-                                      )}{" "}
-                                      min estimated
-                                    </p>
-
-                                    {scenePlan.scenes.map(
-                                      (scene) => (
-                                        <div
-                                          key={scene.sceneNumber}
-                                          className="commentBox"
-                                          style={{
-                                            marginTop: "16px",
-                                          }}
-                                        >
-                                          <div
-                                            style={{
-                                              display: "flex",
-                                              justifyContent:
-                                                "space-between",
-                                              gap: "12px",
-                                              flexWrap: "wrap",
-                                            }}
-                                          >
-                                            <strong>
-                                              Scene{" "}
-                                              {scene.sceneNumber}
-                                            </strong>
-
-                                            <span>
-                                              {
-                                                scene.durationSeconds
-                                              }
-                                              s ·{" "}
-                                              {scene.visualType}
-                                            </span>
-                                          </div>
-
-                                          <p>
-                                            <strong>
-                                              Purpose:
-                                            </strong>{" "}
-                                            {scene.purpose}
-                                          </p>
-
-                                          <p
-                                            style={{
-                                              whiteSpace:
-                                                "pre-wrap",
-                                            }}
-                                          >
-                                            <strong>
-                                              Narration:
-                                            </strong>{" "}
-                                            {scene.narration}
-                                          </p>
-
-                                          <p>
-                                            <strong>
-                                              Stock search:
-                                            </strong>{" "}
-                                            {scene.visualQuery}
-                                          </p>
-
-                                          <p>
-                                            <strong>
-                                              AI visual prompt:
-                                            </strong>{" "}
-                                            {scene.visualPrompt}
-                                          </p>
-
-                                          <p>
-                                            <strong>
-                                              Caption:
-                                            </strong>{" "}
-                                            {scene.caption}
-                                          </p>
-
-                                          <p>
-                                            <strong>
-                                              Transition:
-                                            </strong>{" "}
-                                            {scene.transition}
-                                          </p>
-                                        </div>
-                                      )
-                                    )}
-
-                                    <div
-                                      className="commentBox"
-                                      style={{
-                                        marginTop: "22px",
-                                      }}
-                                    >
-                                      <span className="cardEyebrow">
-                                        VOICE STUDIO
-                                      </span>
-
-                                      <h3
-                                        style={{
-                                          marginTop: "10px",
-                                        }}
-                                      >
-                                        Narrator voice
-                                      </h3>
-
-                                      <p>
-                                        Choose the voice Brahma will
-                                        use for the generated video.
-                                      </p>
-
-                                      <div
-                                        style={{
-                                          display: "grid",
-                                          gridTemplateColumns:
-                                            "repeat(auto-fit, minmax(240px, 1fr))",
-                                          gap: "12px",
-                                          marginTop: "16px",
-                                        }}
-                                      >
-                                        <label>
-                                          <span>Narrator voice</span>
-                                          <select
-                                            value={voiceName}
-                                            onChange={(event) => {
-                                              const nextVoice =
-                                                event.target.value;
-
-                                              setVoiceName(nextVoice);
-
-                                              if (
-                                                nextVoice ===
-                                                "en-US-AndrewNeural"
-                                              ) {
-                                                setVoiceRate(-5);
-                                                setVoicePitch(-3);
-                                              } else {
-                                                setVoiceRate(0);
-                                                setVoicePitch(0);
-                                              }
-
-                                              setVoiceoverResult(null);
-                                              setVoiceoverError("");
-                                            }}
-                                          >
-                                            <optgroup label="Professional US — Male">
-                                              <option value="en-US-AndrewNeural">
-                                                Andrew — Professional
-                                              </option>
-                                              <option value="en-US-ChristopherNeural">
-                                                Christopher — Documentary
-                                              </option>
-                                              <option value="en-US-BrianNeural">
-                                                Brian — Conversational
-                                              </option>
-                                              <option value="en-US-GuyNeural">
-                                                Guy — Energetic
-                                              </option>
-                                            </optgroup>
-
-                                            <optgroup label="Professional US — Female">
-                                              <option value="en-US-EmmaNeural">
-                                                Emma — Professional
-                                              </option>
-                                              <option value="en-US-AriaNeural">
-                                                Aria — Confident
-                                              </option>
-                                            </optgroup>
-
-                                            <optgroup label="British English">
-                                              <option value="en-GB-RyanNeural">
-                                                Ryan — British Male
-                                              </option>
-                                              <option value="en-GB-SoniaNeural">
-                                                Sonia — British Female
-                                              </option>
-                                            </optgroup>
-
-                                            <optgroup label="Indian English">
-                                              <option value="en-IN-PrabhatNeural">
-                                                Prabhat — Male
-                                              </option>
-                                              <option value="en-IN-NeerjaNeural">
-                                                Neerja — Female
-                                              </option>
-                                              <option value="en-IN-NeerjaExpressiveNeural">
-                                                Neerja Expressive — Female
-                                              </option>
-                                            </optgroup>
-
-                                            <optgroup label="Hindi">
-                                              <option value="hi-IN-MadhurNeural">
-                                                Madhur — Male
-                                              </option>
-                                              <option value="hi-IN-SwaraNeural">
-                                                Swara — Female
-                                              </option>
-                                            </optgroup>
-
-                                            <optgroup label="Young / Character">
-                                              <option value="en-US-AnaNeural">
-                                                Ana — Cute / Character
-                                              </option>
-                                            </optgroup>
-                                          </select>
-                                        </label>
-                                      </div>
-
-                                      <div
-                                        style={{
-                                          display: "grid",
-                                          gridTemplateColumns:
-                                            "repeat(auto-fit, minmax(220px, 1fr))",
-                                          gap: "16px",
-                                          marginTop: "18px",
-                                        }}
-                                      >
-                                        <label>
-                                          <span>
-                                            Speed:{" "}
-                                            {voiceRate > 0
-                                              ? "+"
-                                              : ""}
-                                            {voiceRate}%
-                                          </span>
-
-                                          <input
-                                            type="range"
-                                            min="-30"
-                                            max="30"
-                                            step="5"
-                                            value={voiceRate}
-                                            onChange={(event) =>
-                                              setVoiceRate(
-                                                Number(
-                                                  event.target
-                                                    .value
-                                                )
-                                              )
-                                            }
-                                          />
-                                        </label>
-
-                                        <label>
-                                          <span>
-                                            Pitch:{" "}
-                                            {voicePitch > 0
-                                              ? "+"
-                                              : ""}
-                                            {voicePitch}Hz
-                                          </span>
-
-                                          <input
-                                            type="range"
-                                            min="-30"
-                                            max="30"
-                                            step="5"
-                                            value={voicePitch}
-                                            onChange={(event) =>
-                                              setVoicePitch(
-                                                Number(
-                                                  event.target
-                                                    .value
-                                                )
-                                              )
-                                            }
-                                          />
-                                        </label>
-                                      </div>
-
-
-                                      <div
-                                        className="draftActions"
-                                        style={{
-                                          marginTop: "18px",
-                                        }}
-                                      >
-                                        <button
-                                          className="primaryButton"
-                                          disabled={
-                                            voicePreviewLoading
-                                          }
-                                          onClick={async () => {
-                                            if (
-                                              voicePreviewLoading
-                                            ) {
-                                              return;
-                                            }
-
-                                            setVoicePreviewLoading(
-                                              true
-                                            );
-                                            setVoicePreviewError(
-                                              ""
-                                            );
-
-                                            try {
-                                              const response =
-                                                await fetch(
-                                                  "/api/youtube/ai-studio/voice-preview",
-                                                  {
-                                                    method:
-                                                      "POST",
-                                                    headers: {
-                                                      "Content-Type":
-                                                        "application/json",
-                                                    },
-                                                    body: JSON.stringify(
-                                                      {
-                                                        voice:
-                                                          voiceName,
-                                                        rate: voiceRate,
-                                                        pitch:
-                                                          voicePitch,
-                                                      }
-                                                    ),
-                                                  }
-                                                );
-
-                                              if (!response.ok) {
-                                                const data =
-                                                  await response.json();
-
-                                                throw new Error(
-                                                  data?.error ||
-                                                    "Voice preview failed."
-                                                );
-                                              }
-
-                                              const blob =
-                                                await response.blob();
-
-                                              const url =
-                                                URL.createObjectURL(
-                                                  blob
-                                                );
-
-                                              const audio =
-                                                new Audio(url);
-
-                                              audio.onended =
-                                                () =>
-                                                  URL.revokeObjectURL(
-                                                    url
-                                                  );
-
-                                              await audio.play();
-                                            } catch (error) {
-                                              setVoicePreviewError(
-                                                error instanceof
-                                                  Error
-                                                  ? error.message
-                                                  : "Voice preview failed."
-                                              );
-                                            } finally {
-                                              setVoicePreviewLoading(
-                                                false
-                                              );
-                                            }
-                                          }}
-                                        >
-                                          {voicePreviewLoading
-                                            ? "Generating preview..."
-                                            : "Preview voice ▶"}
-                                        </button>
-
-                                        <button
-                                          className="secondaryButton"
-                                          disabled={
-                                            voiceoverGenerating ||
-                                            !approvedProjectId ||
-                                            !scenePlan
-                                          }
-                                          onClick={async () => {
-                                            if (
-                                              voiceoverGenerating ||
-                                              !approvedProjectId ||
-                                              !scenePlan
-                                            ) {
-                                              return;
-                                            }
-
-                                            setVoiceoverGenerating(true);
-                                            setVoiceoverError("");
-                                            setVoiceoverResult(null);
-
-                                            // A new voiceover creates a new media job.
-                                            // Invalidate all downstream artifacts from the previous job.
-                                            setVisualsResolveResult(null);
-                                            setVisualsResolveError("");
-                                            setBgmResult(null);
-                                            setVideoRenderResult(null);
-
-                                            try {
-                                              const response =
-                                                await fetch(
-                                                  "/api/youtube/ai-studio/generate-voiceover",
-                                                  {
-                                                    method: "POST",
-                                                    headers: {
-                                                      "Content-Type":
-                                                        "application/json",
-                                                    },
-                                                    body: JSON.stringify({
-                                                      projectId:
-                                                        approvedProjectId,
-                                                      targetVideoMinutes,
-                                                      scenes:
-                                                        scenePlan.scenes.map(
-                                                          (scene) => ({
-                                                            sceneNumber:
-                                                              scene.sceneNumber,
-                                                            narration:
-                                                              scene.narration,
-                                                            visualQuery:
-                                                              scene.visualQuery,
-                                                            visualPrompt:
-                                                              scene.visualPrompt,
-                                                            caption:
-                                                              scene.caption,
-                                                            transition:
-                                                              scene.transition,
-                                                          })
-                                                        ),
-                                                      voice: voiceName,
-                                                      rate: voiceRate,
-                                                      pitch: voicePitch,
-                                                    }),
-                                                  }
-                                                );
-
-                                              const data =
-                                                await response.json();
-
-                                              if (!response.ok) {
-                                                throw new Error(
-                                                  data?.error ||
-                                                    "Voiceover generation failed."
-                                                );
-                                              }
-
-                                              setVoiceoverResult(data);
-
-                                              const {
-                                                error: persistenceError,
-                                              } = await supabase
-                                                .from("youtube_ai_projects")
-                                                .update({
-                                                  voice_settings: {
-                                                    voice: voiceName,
-                                                    rate: voiceRate,
-                                                    pitch: voicePitch,
-                                                  },
-                                                  voiceover_job_id:
-                                                    data.jobId,
-                                                  voiceover_result: data,
-                                                  updated_at:
-                                                    new Date().toISOString(),
-                                                })
-                                                .eq(
-                                                  "id",
-                                                  approvedProjectId
-                                                );
-
-                                              if (persistenceError) {
-                                                throw new Error(
-                                                  `Voiceover generated but could not be saved: ${persistenceError.message}`
-                                                );
-                                              }
-                                            } catch (error) {
-                                              setVoiceoverError(
-                                                error instanceof Error
-                                                  ? error.message
-                                                  : "Voiceover generation failed."
-                                              );
-                                            } finally {
-                                              setVoiceoverGenerating(false);
-                                            }
-                                          }}
-                                        >
-                                          {voiceoverGenerating
-                                            ? "Generating voiceover..."
-                                            : "Generate Voiceover 🎙️"}
-                                        </button>
-                                      </div>
-
-                                      {voicePreviewError && (
-                                        <div
-                                          className="emptyState errorState"
-                                          style={{
-                                            marginTop: "14px",
-                                          }}
-                                        >
-                                          {
-                                            voicePreviewError
-                                          }
-                                        </div>
-                                      )}
-
-                                      {voiceoverError && (
-                                        <div
-                                          className="emptyState errorState"
-                                          style={{
-                                            marginTop: "14px",
-                                          }}
-                                        >
-                                          {voiceoverError}
-                                        </div>
-                                      )}
-
-                                      {voiceoverResult && (
-                                        <div
-                                          className="commentBox"
-                                          style={{
-                                            marginTop: "18px",
-                                          }}
-                                        >
-                                          <span className="cardEyebrow">
-                                            VOICEOVER READY
-                                          </span>
-
-                                          <h3
-                                            style={{
-                                              marginTop: "10px",
-                                            }}
-                                          >
-                                            Narration generated ✓
-                                          </h3>
-
-                                          <p>
-                                            {
-                                              voiceoverResult.sceneCount
-                                            }{" "}
-                                            scenes ·{" "}
-                                            {Math.floor(
-                                              voiceoverResult.totalDurationSeconds /
-                                                60
-                                            )}
-                                            :
-                                            {String(
-                                              Math.round(
-                                                voiceoverResult.totalDurationSeconds %
-                                                  60
-                                              )
-                                            ).padStart(2, "0")}{" "}
-                                            actual narration
-                                          </p>
-
-                                          <p
-                                            style={{
-                                              marginTop: "8px",
-                                              opacity: 0.7,
-                                            }}
-                                          >
-                                            Job:{" "}
-                                            {voiceoverResult.jobId}
-                                          </p>
-
-                                          {voiceoverResult.scenes.map(
-                                            (scene) => (
-                                              <p
-                                                key={
-                                                  scene.sceneNumber
-                                                }
-                                                style={{
-                                                  marginTop: "6px",
-                                                }}
-                                              >
-                                                Scene{" "}
-                                                {
-                                                  scene.sceneNumber
-                                                }
-                                                {" · "}
-                                                {
-                                                  scene.durationSeconds
-                                                }
-                                                s
-                                                {" · "}
-                                                {
-                                                  scene.fileName
-                                                }
-                                              </p>
-                                            )
-                                          )}
-
-                                          <div
-                                            className="emptyState"
-                                            style={{
-                                              marginTop: "14px",
-                                            }}
-                                          >
-                                            <div>
-                                              Target:{" "}
-                                              {voiceoverResult.durationDiagnostics.targetVideoMinutes} min
-                                            </div>
-                                            <div>
-                                              Actual narration:{" "}
-                                              {(
-                                                voiceoverResult.durationDiagnostics.actualDurationSeconds /
-                                                60
-                                              ).toFixed(2)} min
-                                            </div>
-                                            <div>
-                                              Difference:{" "}
-                                              {voiceoverResult.durationDiagnostics.durationDifferenceSeconds > 0
-                                                ? "+"
-                                                : ""}
-                                              {voiceoverResult.durationDiagnostics.durationDifferenceSeconds.toFixed(
-                                                1
-                                              )}s ({voiceoverResult.durationDiagnostics.durationDifferencePercent > 0
-                                                ? "+"
-                                                : ""}
-                                              {voiceoverResult.durationDiagnostics.durationDifferencePercent.toFixed(
-                                                2
-                                              )}%)
-                                            </div>
-                                            <div>
-                                              Voice speed:{" "}
-                                              {voiceoverResult.durationDiagnostics.effectiveWpm} WPM
-                                            </div>
-                                          </div>
-
-                                          {voiceoverResult.durationDiagnostics.durationTargetMet ? (
-                                            <div
-                                              className="emptyState"
-                                              style={{
-                                                marginTop: "14px",
-                                              }}
-                                            >
-                                              Duration target reached ✓
-                                            </div>
-                                          ) : voiceoverResult.durationDiagnostics.durationDifferenceSeconds < 0 ? (
-                                            <div
-                                              className="emptyState errorState"
-                                              style={{
-                                                marginTop: "14px",
-                                              }}
-                                            >
-                                              Narration is shorter than the selected target. Script
-                                              expansion is recommended before final render.
-                                            </div>
-                                          ) : null}
-                                        </div>
-                                      )}
-
-                                      {voiceoverResult && (
-                                        <div
-                                          style={{
-                                            marginTop: "18px",
-                                          }}
-                                        >
-                                          {!visualsResolveResult && (
-                                          <div
-                                            className="draftActions"
-                                            style={{ marginTop: "22px" }}
-                                          >
-                                            <button
-                                            className="primaryButton"
-                                            disabled={
-                                              visualsResolving ||
-                                              videoRendering
-                                            }
-                                            onClick={async () => {
-                                              setVisualsResolving(true);
-                                              setVisualsResolveError("");
-                                              setVisualsResolveResult(null);
-
-                                              try {
-                                                const response =
-                                                  await fetch(
-                                                    "/api/youtube/ai-studio/resolve-visuals",
-                                                    {
-                                                      method: "POST",
-                                                      headers: {
-                                                        "Content-Type":
-                                                          "application/json",
-                                                      },
-                                                      body: JSON.stringify({
-                                                        jobId:
-                                                          voiceoverResult.jobId,
-                                                      }),
-                                                    }
-                                                  );
-
-                                                const data =
-                                                  await response.json();
-
-                                                if (!response.ok) {
-                                                  throw new Error(
-                                                    data.error ||
-                                                      "Visual resolution failed."
-                                                  );
-                                                }
-
-                                                setVisualsResolveResult(data);
-                                              } catch (error) {
-                                                setVisualsResolveError(
-                                                  error instanceof Error
-                                                    ? error.message
-                                                    : "Visual resolution failed."
-                                                );
-                                              } finally {
-                                                setVisualsResolving(false);
-                                              }
-                                            }}
-                                          >
-                                            {visualsResolving
-                                              ? "Resolving visuals..."
-                                              : "Resolve Visuals 🎞️"}
-                                          </button>
-                                          </div>
-                                          )}
-
-                                          {visualsResolveError && (
-                                            <div
-                                              className="emptyState errorState"
-                                              style={{ marginTop: "14px" }}
-                                            >
-                                              {visualsResolveError}
-                                            </div>
-                                          )}
-
-                                          {visualsResolveResult && (
-                                            <div
-                                              className="emptyState"
-                                              style={{
-                                                marginTop: "14px",
-                                                marginBottom: "14px",
-                                              }}
-                                            >
-                                              <strong>VISUALS READY ✓</strong>
-                                              <div style={{ marginTop: "6px" }}>
-                                                {visualsResolveResult.resolvedCount} /{" "}
-                                                {visualsResolveResult.sceneCount} scenes resolved
-                                                {visualsResolveResult.failedCount > 0 &&
-                                                  ` · ${visualsResolveResult.failedCount} failed`}
-                                              </div>
-                                            </div>
-                                          )}
-
-                                          {visualsResolveResult &&
-                                            visualsResolveResult.failedCount === 0 &&
-                                            !bgmResult && (
-                                          <div
-                                            className="draftActions"
-                                            style={{ marginTop: "22px" }}
-                                          >
-                                            <button
-                                            className="primaryButton"
-                                            disabled={
-                                              bgmGenerating ||
-                                              videoRendering ||
-                                              !visualsResolveResult ||
-                                              visualsResolveResult.failedCount > 0
-                                            }
-                                            onClick={async () => {
-                                              setBgmGenerating(true);
-                                              setBgmError("");
-                                              setBgmResult(null);
-
-                                              try {
-                                                const response =
-                                                  await fetch(
-                                                    "/api/youtube/ai-studio/generate-bgm",
-                                                    {
-                                                      method: "POST",
-                                                      headers: {
-                                                        "Content-Type":
-                                                          "application/json",
-                                                      },
-                                                      body: JSON.stringify({
-                                                        jobId:
-                                                          voiceoverResult.jobId,
-                                                      }),
-                                                    }
-                                                  );
-
-                                                const data =
-                                                  await response.json();
-
-                                                if (!response.ok) {
-                                                  throw new Error(
-                                                    data.error ||
-                                                      "AI music generation failed."
-                                                  );
-                                                }
-
-                                                setBgmResult(data);
-                                              } catch (error) {
-                                                setBgmError(
-                                                  error instanceof Error
-                                                    ? error.message
-                                                    : "AI music generation failed."
-                                                );
-                                              } finally {
-                                                setBgmGenerating(false);
-                                              }
-                                            }}
-                                          >
-                                            {bgmGenerating
-                                              ? "Generating AI Music..."
-                                              : "Generate AI Music 🎵"}
-                                          </button>
-                                          </div>
-                                          )}
-
-                                          {bgmError && (
-                                            <div
-                                              className="emptyState errorState"
-                                              style={{
-                                                marginBottom: "14px",
-                                              }}
-                                            >
-                                              {bgmError}
-                                            </div>
-                                          )}
-
-                                          {bgmResult && (
-                                            <div
-                                              className="emptyState"
-                                              style={{
-                                                marginBottom: "14px",
-                                              }}
-                                            >
-                                              <strong>
-                                                AI MUSIC READY ✓
-                                              </strong>
-                                              <div
-                                                style={{
-                                                  marginTop: "6px",
-                                                }}
-                                              >
-                                                {
-                                                  bgmResult.bgm
-                                                    .durationSeconds
-                                                }
-                                                s ·{" "}
-                                                {
-                                                  bgmResult.bgm
-                                                    .model
-                                                }
-                                              </div>
-                                            </div>
-                                          )}
-
-                                          {visualsResolveResult &&
-                                            visualsResolveResult.failedCount === 0 &&
-                                            bgmResult &&
-                                            !videoRenderResult && (
-                                          <div
-                                            className="draftActions"
-                                            style={{ marginTop: "22px" }}
-                                          >
-                                            <button
-                                            className="primaryButton"
-                                            disabled={
-                                              videoRendering ||
-                                              !visualsResolveResult ||
-                                              visualsResolveResult.failedCount > 0 ||
-                                              !bgmResult
-                                            }
-                                            onClick={async () => {
-                                              setVideoRendering(true);
-                                              setVideoRenderError("");
-                                              setVideoRenderResult(null);
-
-                                              try {
-                                                const response =
-                                                  await fetch(
-                                                    "/api/youtube/ai-studio/render-video",
-                                                    {
-                                                      method: "POST",
-                                                      headers: {
-                                                        "Content-Type":
-                                                          "application/json",
-                                                      },
-                                                      body: JSON.stringify({
-                                                        jobId:
-                                                          voiceoverResult.jobId,
-                                                      }),
-                                                    }
-                                                  );
-
-                                                const data =
-                                                  await response.json();
-
-                                                if (!response.ok) {
-                                                  throw new Error(
-                                                    data.error ||
-                                                      "Video rendering failed."
-                                                  );
-                                                }
-
-                                                setVideoRenderResult(data);
-
-                                                if (!approvedProjectId) {
-                                                  throw new Error(
-                                                    "Approved project ID is missing."
-                                                  );
-                                                }
-
-                                                const {
-                                                  error: persistenceError,
-                                                } = await supabase
-                                                  .from("youtube_ai_projects")
-                                                  .update({
-                                                    render_result: data,
-                                                    updated_at:
-                                                      new Date().toISOString(),
-                                                  })
-                                                  .eq(
-                                                    "id",
-                                                    approvedProjectId
-                                                  );
-
-                                                if (persistenceError) {
-                                                  throw new Error(
-                                                    `Video rendered but could not be saved: ${persistenceError.message}`
-                                                  );
-                                                }
-                                              } catch (error) {
-                                                setVideoRenderError(
-                                                  error instanceof Error
-                                                    ? error.message
-                                                    : "Video rendering failed."
-                                                );
-                                              } finally {
-                                                setVideoRendering(false);
-                                              }
-                                            }}
-                                          >
-                                            {videoRendering
-                                              ? "Rendering video..."
-                                              : "Render Final Video 🎬"}
-                                          </button>
-                                          </div>
-                                          )}
-
-                                          {videoRenderError && (
-                                            <div
-                                              className="emptyState errorState"
-                                              style={{
-                                                marginTop: "14px",
-                                              }}
-                                            >
-                                              {videoRenderError}
-                                            </div>
-                                          )}
-
-                                          {videoRenderResult && (
-                                            <div
-                                              className="emptyState"
-                                              style={{
-                                                marginTop: "14px",
-                                              }}
-                                            >
-                                              <strong>
-                                                VIDEO READY ✓
-                                              </strong>
-                                              <div
-                                                style={{
-                                                  marginTop: "6px",
-                                                }}
-                                              >
-                                                {
-                                                  videoRenderResult.sceneCount
-                                                }{" "}
-                                                scenes rendered ·{" "}
-                                                {
-                                                  videoRenderResult.fileName
-                                                }
-                                              </div>
-
-                                              <video
-                                                key={
-                                                  videoRenderResult.jobId
-                                                }
-                                                controls
-                                                preload="metadata"
-                                                style={{
-                                                  width: "100%",
-                                                  marginTop: "16px",
-                                                  borderRadius: "12px",
-                                                  background: "#000",
-                                                }}
-                                                src={`/api/youtube/ai-studio/video-file?jobId=${encodeURIComponent(
-                                                  videoRenderResult.jobId
-                                                )}`}
-                                              >
-                                                Your browser does not support
-                                                video playback.
-                                              </video>
-                                            </div>
-                                          )}
-                                        </div>
-                                      )}
-
-                                      <p
-                                        style={{
-                                          marginTop: "14px",
-                                          opacity: 0.7,
-                                        }}
-                                      >
-                                        Selected: {voiceName} ·{" "}
-                                        {voiceRate >= 0
-                                          ? "+"
-                                          : ""}
-                                        {voiceRate}% speed ·{" "}
-                                        {voicePitch >= 0
-                                          ? "+"
-                                          : ""}
-                                        {voicePitch}Hz pitch
-                                      </p>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <p
-                            style={{
-                              marginTop: "12px",
-                              opacity: 0.7,
-                            }}
-                          >
-                            Approval is manual. Nothing is published
-                            automatically.
-                          </p>
-                        )}
-                      </div>
-                    )}
-                </div>
-              </>
-            ) : (
-              <div className="youtubeComingSoon">
-                <span className="cardEyebrow">
-                  NO TREND SELECTED
-                </span>
-
-                <h3>Choose a trend first.</h3>
-
-                <p>
-                  Open Trend Scout, analyze a candidate, then use
-                  “Use in AI Studio” to bring its signals here.
-                </p>
-
-                <button
-                  className="primaryButton"
-                  onClick={() => setActiveTab("trends")}
-                >
-                  Open Trend Scout →
-                </button>
-              </div>
-            )}
           </section>
         )}
 

@@ -369,7 +369,7 @@ export async function POST(request: Request) {
       "utf8"
     );
 
-    return NextResponse.json({
+    const voiceoverResult = {
       jobId,
       status: "voiceover-ready",
       voice: manifest.voice,
@@ -381,7 +381,39 @@ export async function POST(request: Request) {
         fileName: scene.fileName,
         durationSeconds: scene.durationSeconds,
       })),
-    });
+    };
+
+    const { error: persistenceError } = await supabase
+      .from("youtube_ai_projects")
+      .update({
+        voice_settings: {
+          voice,
+          rate,
+          pitch,
+        },
+        voiceover_job_id: jobId,
+        voiceover_result: voiceoverResult,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", project.id)
+      .eq("user_id", user.id);
+
+    if (persistenceError) {
+      console.error(
+        "YouTube voiceover persistence error:",
+        persistenceError
+      );
+
+      return NextResponse.json(
+        {
+          error:
+            "Voiceover generated but could not be saved.",
+        },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(voiceoverResult);
   } catch (error) {
     console.error(
       "Generate voiceover error:",

@@ -497,14 +497,40 @@ export async function POST(request: NextRequest) {
       "utf8"
     );
 
-    return NextResponse.json({
+    const renderResult = {
       jobId,
       status: "render-ready",
       fileName: finalFileName,
       sceneCount: renderedScenes.length,
       totalDurationSeconds:
         manifest.totalDurationSeconds,
-    });
+    };
+
+    const { error: persistenceError } = await supabase
+      .from("youtube_ai_projects")
+      .update({
+        render_result: renderResult,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", project.id)
+      .eq("user_id", user.id);
+
+    if (persistenceError) {
+      console.error(
+        "YouTube render persistence error:",
+        persistenceError
+      );
+
+      return NextResponse.json(
+        {
+          error:
+            "Video rendered but could not be saved.",
+        },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(renderResult);
   } catch (error) {
     console.error(
       "Brahma video render error:",

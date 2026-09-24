@@ -399,8 +399,35 @@ VIDEO DURATION REQUIREMENT:
       (wordCount / wordsPerMinute).toFixed(1)
     );
 
+    const generatedAt = new Date().toISOString();
+
+    const { error: persistenceError } = await supabase
+      .from("youtube_ai_projects")
+      .update({
+        generated_script: script,
+        target_video_minutes: targetVideoMinutes,
+        updated_at: generatedAt,
+      })
+      .eq("id", project.id)
+      .eq("user_id", user.id);
+
+    if (persistenceError) {
+      console.error(
+        "YouTube script persistence error:",
+        persistenceError
+      );
+
+      return NextResponse.json(
+        {
+          error:
+            "Script generated but could not be saved.",
+        },
+        { status: 500 }
+      );
+    }
+
     return NextResponse.json({
-      generatedAt: new Date().toISOString(),
+      generatedAt,
       model: "openai/gpt-oss-20b",
       projectId: project.id,
       wordCount,

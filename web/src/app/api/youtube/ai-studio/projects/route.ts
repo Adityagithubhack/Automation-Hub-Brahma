@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const supabase = await createClient();
 
@@ -17,10 +17,67 @@ export async function GET() {
       );
     }
 
+    const projectId =
+      new URL(request.url).searchParams
+        .get("projectId")
+        ?.trim() ?? "";
+
+    const projectFields = `
+        id,
+        source_type,
+        source_video_id,
+        source_video_title,
+        source_channel_title,
+        trend_score,
+        momentum,
+        freshness,
+        opportunity,
+        saturation,
+        cluster_keywords,
+        recommended_angle,
+        why_this_angle,
+        titles,
+        hooks,
+        video_angles,
+        outline,
+        status,
+        target_video_minutes,
+        generated_script,
+        scene_plan,
+        voice_settings,
+        voiceover_job_id,
+        voiceover_result,
+        render_result,
+        updated_at
+      `;
+
+    if (projectId) {
+      const { data: project, error } = await supabase
+        .from("youtube_ai_projects")
+        .select(projectFields)
+        .eq("id", projectId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (error) {
+        throw error;
+      }
+
+      if (!project) {
+        return NextResponse.json(
+          { error: "Project not found." },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json({ project });
+    }
+
     const { data, error } = await supabase
       .from("youtube_ai_projects")
       .select(`
         id,
+        source_type,
         source_video_id,
         source_video_title,
         source_channel_title,
@@ -143,6 +200,102 @@ export async function DELETE(request: Request) {
           error instanceof Error
             ? error.message
             : "Failed to delete project.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json();
+
+    const sourceType =
+      body?.sourceType === "growth" ? "growth" : "trends";
+
+    const video = body?.video;
+    const strategy = body?.strategy;
+
+    if (
+      !video?.id ||
+      !video?.title ||
+      !strategy?.recommendedAngle ||
+      !strategy?.whyThisAngle
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Video and generated AI strategy are required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { data, error } = await supabase
+      .from("youtube_ai_projects")
+      .insert({
+        user_id: user.id,
+
+        source_type: sourceType,
+
+        source_video_id: video.id,
+        source_video_title: video.title,
+        source_channel_title: video.channelTitle ?? "",
+
+        trend_score: video.trendScore ?? 0,
+        momentum: video.momentum ?? null,
+        freshness: video.freshness ?? null,
+        opportunity: video.opportunity ?? null,
+        saturation: video.saturation ?? null,
+        cluster_keywords: video.clusterKeywords ?? [],
+
+        recommended_angle: strategy.recommendedAngle,
+        why_this_angle: strategy.whyThisAngle,
+
+        titles: strategy.titles ?? [],
+        hooks: strategy.hooks ?? [],
+        video_angles: strategy.videoAngles ?? [],
+        outline: strategy.outline ?? [],
+
+        status: "approved",
+      })
+      .select("id")
+      .single();
+
+    if (error) {
+      throw error;
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        projectId: data.id,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("Project creation failed:", error);
+
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to create AI Studio project.",
       },
       { status: 500 }
     );

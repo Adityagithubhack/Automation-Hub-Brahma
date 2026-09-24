@@ -601,17 +601,45 @@ export async function POST(request: Request) {
     const durationTargetMet =
       durationDifferenceRatio <= 0.05;
 
+    const generatedAt = new Date().toISOString();
+
+    const scenePlan = {
+      videoTitle: body.script.title,
+      targetVideoMinutes,
+      targetDurationSeconds,
+      estimatedDurationSeconds,
+      scenes: improvedScenes,
+    };
+
+    const { error: persistenceError } = await supabase
+      .from("youtube_ai_projects")
+      .update({
+        scene_plan: scenePlan,
+        updated_at: generatedAt,
+      })
+      .eq("id", project.id)
+      .eq("user_id", user.id);
+
+    if (persistenceError) {
+      console.error(
+        "YouTube scene plan persistence error:",
+        persistenceError
+      );
+
+      return NextResponse.json(
+        {
+          error:
+            "Video plan generated but could not be saved.",
+        },
+        { status: 500 }
+      );
+    }
+
     return NextResponse.json({
-      generatedAt: new Date().toISOString(),
+      generatedAt,
       model: "script-preserving-semantic-visuals-v3",
       projectId: project.id,
-      scenePlan: {
-        videoTitle: body.script.title,
-        targetVideoMinutes,
-        targetDurationSeconds,
-        estimatedDurationSeconds,
-        scenes: improvedScenes,
-      },
+      scenePlan,
       diagnostics: {
         totalWords,
         sceneCount: improvedScenes.length,
