@@ -164,6 +164,11 @@ async function syncDueProject(
     learning_status: "learned",
   };
 
+  const capturedRatios: Array<{
+    checkpoint: DueCheckpoint;
+    ratio: number;
+  }> = [];
+
   for (const checkpoint of item.checkpoints) {
     const config =
       checkpoint === "24h"
@@ -187,12 +192,16 @@ async function syncDueProject(
     const historicalViews =
       (history ?? [])
         .map((project) =>
-          Number(
-            project[
-              config.views as keyof typeof project
-            ]
-          )
+          project[
+            config.views as keyof typeof project
+          ]
         )
+        .filter(
+          (value) =>
+            value !== null &&
+            value !== undefined
+        )
+        .map((value) => Number(value))
         .filter(
           (value) =>
             Number.isFinite(value) &&
@@ -205,17 +214,64 @@ async function syncDueProject(
             (sum, value) => sum + value,
             0
           ) / historicalViews.length
-        : actualViews;
+        : null;
 
-    const ratio =
-      baseline > 0
-        ? actualViews / baseline
-        : 1;
+    const roundedRatio =
+      baseline !== null && baseline > 0
+        ? Number(
+            (actualViews / baseline).toFixed(2)
+          )
+        : null;
 
     update[config.views] = actualViews;
-    update[config.ratio] =
-      Number(ratio.toFixed(2));
+    update[config.ratio] = roundedRatio;
     update[config.measured] = now;
+
+    if (roundedRatio !== null) {
+      capturedRatios.push({
+        checkpoint,
+        ratio: roundedRatio,
+      });
+    }
+  }
+
+  const preferredCheckpoint =
+    capturedRatios.find(
+      (item) => item.checkpoint === "7d"
+    ) ??
+    capturedRatios.find(
+      (item) => item.checkpoint === "72h"
+    ) ??
+    capturedRatios.find(
+      (item) => item.checkpoint === "24h"
+    ) ??
+    null;
+
+  if (preferredCheckpoint) {
+    update.actual_performance_ratio =
+      preferredCheckpoint.ratio;
+
+    update.learning_summary =
+      `Automated ${preferredCheckpoint.checkpoint} checkpoint: ` +
+      `${actualViews.toLocaleString()} views, ` +
+      `${preferredCheckpoint.ratio.toFixed(2)}× versus the ` +
+      `historical ${preferredCheckpoint.checkpoint} baseline.`;
+  } else {
+    const latestCapturedCheckpoint =
+      item.checkpoints.includes("7d")
+        ? "7d"
+        : item.checkpoints.includes("72h")
+          ? "72h"
+          : item.checkpoints.includes("24h")
+            ? "24h"
+            : null;
+
+    if (latestCapturedCheckpoint) {
+      update.learning_summary =
+        `Automated ${latestCapturedCheckpoint} checkpoint: ` +
+        `${actualViews.toLocaleString()} views captured. ` +
+        `Historical ${latestCapturedCheckpoint} baseline is not available yet.`;
+    }
   }
 
   const { error: updateError } =
