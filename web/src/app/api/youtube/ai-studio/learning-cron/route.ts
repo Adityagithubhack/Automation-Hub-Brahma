@@ -26,6 +26,7 @@ type DueProject = {
   publishedVideoId: string;
   ageHours: number;
   checkpoints: DueCheckpoint[];
+  recoveryTarget?: DueCheckpoint | null;
 };
 
 async function loadDueVideo(
@@ -142,7 +143,11 @@ async function syncDueProject(
       .select(`
         views_24h,
         views_72h,
-        views_7d
+        views_7d,
+        actual_views,
+        measurement_age_hours,
+        recovery_views,
+        recovery_age_hours
       `)
       .eq("user_id", item.userId)
       .eq("source_type", "growth")
@@ -274,6 +279,102 @@ async function syncDueProject(
     }
   }
 
+  if (
+    item.recoveryTarget &&
+    item.checkpoints.length === 0
+  ) {
+    const historicalRates =
+      (history ?? [])
+        .map((project) => {
+          const recoveryViews =
+            project.recovery_views;
+          const recoveryAge =
+            project.recovery_age_hours;
+
+          if (
+            recoveryViews !== null &&
+            recoveryViews !== undefined &&
+            recoveryAge !== null &&
+            recoveryAge !== undefined &&
+            Number(recoveryAge) > 0
+          ) {
+            return (
+              Number(recoveryViews) /
+              Number(recoveryAge)
+            );
+          }
+
+          const measuredViews =
+            project.actual_views;
+          const measuredAge =
+            project.measurement_age_hours;
+
+          if (
+            measuredViews !== null &&
+            measuredViews !== undefined &&
+            measuredAge !== null &&
+            measuredAge !== undefined &&
+            Number(measuredAge) > 0
+          ) {
+            return (
+              Number(measuredViews) /
+              Number(measuredAge)
+            );
+          }
+
+          return null;
+        })
+        .filter(
+          (value): value is number =>
+            value !== null &&
+            Number.isFinite(value) &&
+            value >= 0
+        );
+
+    const currentViewsPerHour =
+      item.ageHours > 0
+        ? actualViews / item.ageHours
+        : null;
+
+    const historicalViewsPerHour =
+      historicalRates.length > 0
+        ? historicalRates.reduce(
+            (sum, value) => sum + value,
+            0
+          ) / historicalRates.length
+        : null;
+
+    const recoveryRatio =
+      currentViewsPerHour !== null &&
+      historicalViewsPerHour !== null &&
+      historicalViewsPerHour > 0
+        ? Number(
+            (
+              currentViewsPerHour /
+              historicalViewsPerHour
+            ).toFixed(2)
+          )
+        : null;
+
+    update.recovery_views = actualViews;
+    update.recovery_age_hours = item.ageHours;
+    update.recovery_ratio = recoveryRatio;
+    update.recovery_target =
+      item.recoveryTarget;
+    update.recovered_at = now;
+
+    update.learning_summary =
+      recoveryRatio !== null
+        ? `Late recovery for missed ${item.recoveryTarget} checkpoint: ` +
+          `${actualViews.toLocaleString()} cumulative views captured at ` +
+          `${item.ageHours.toFixed(1)}h after publish, ` +
+          `${recoveryRatio.toFixed(2)}× versus the age-normalized historical baseline.`
+        : `Late recovery for missed ${item.recoveryTarget} checkpoint: ` +
+          `${actualViews.toLocaleString()} cumulative views captured at ` +
+          `${item.ageHours.toFixed(1)}h after publish. ` +
+          `Historical recovery baseline is not available yet.`;
+  }
+
   const { error: updateError } =
     await supabase
       .from("youtube_ai_projects")
@@ -288,6 +389,8 @@ async function syncDueProject(
   return {
     projectId: item.projectId,
     checkpoints: item.checkpoints,
+    recoveryTarget:
+      item.recoveryTarget ?? null,
     actualViews,
   };
 }
@@ -327,7 +430,9 @@ export async function GET(request: Request) {
           published_at,
           measured_24h_at,
           measured_72h_at,
-          measured_7d_at
+          measured_7d_at,
+          recovered_at,
+          recovery_target
         `)
         .eq("source_type", "growth")
         .not("published_video_id", "is", null)
@@ -442,7 +547,40 @@ export async function GET(request: Request) {
           checkpoints.push("7d");
         }
 
+        let recoveryTarget:
+          DueCheckpoint | null = null;
+
         if (!checkpoints.length) {
+          const recoveryAlreadyCaptured =
+            Boolean(project.recovered_at);
+
+          if (!recoveryAlreadyCaptured) {
+            if (
+              !project.measured_24h_at &&
+              ageHours >
+                youtubeLearningCheckpointWindows["24h"].maxAgeHours
+            ) {
+              recoveryTarget = "24h";
+            } else if (
+              !project.measured_72h_at &&
+              ageHours >
+                youtubeLearningCheckpointWindows["72h"].maxAgeHours
+            ) {
+              recoveryTarget = "72h";
+            } else if (
+              !project.measured_7d_at &&
+              ageHours >
+                youtubeLearningCheckpointWindows["7d"].maxAgeHours
+            ) {
+              recoveryTarget = "7d";
+            }
+          }
+        }
+
+        if (
+          !checkpoints.length &&
+          recoveryTarget === null
+        ) {
           continue;
         }
 
@@ -455,6 +593,7 @@ export async function GET(request: Request) {
             ageHours.toFixed(1)
           ),
           checkpoints,
+          recoveryTarget,
         });
       } catch (error) {
         console.error(

@@ -347,12 +347,18 @@ const growthLearningConfig = {
     "7d": 1,
     "72h": 0.9,
     "24h": 0.75,
+    "late-recovery": 0.55,
     "age-normalized": 0.65,
   },
   confidenceEvidence: {
     minimumMatchesForMedium: 2,
     minimumMatchesForHigh: 3,
     minimumMatureMatchesForHigh: 1,
+  },
+  adjustmentCaps: {
+    low: 3,
+    medium: 5,
+    high: 8,
   },
 } as const;
 
@@ -387,6 +393,17 @@ function getPreferredLearningPerformance(
     return {
       ratio: Number(project.ratio_24h),
       source: "24h" as const,
+    };
+  }
+
+  if (
+    hasValidLearningNumber(
+      project.recovery_ratio
+    )
+  ) {
+    return {
+      ratio: Number(project.recovery_ratio),
+      source: "late-recovery" as const,
     };
   }
 
@@ -522,7 +539,12 @@ function calculateGrowthLearningAdjustment(
       ): item is {
         similarity: number;
         performanceRatio: number;
-        performanceSource: "7d" | "72h" | "24h" | "age-normalized";
+        performanceSource:
+          | "7d"
+          | "72h"
+          | "24h"
+          | "late-recovery"
+          | "age-normalized";
         predictedOpportunity: number | null;
         predictedChannelFit: number | null;
         measuredAt: string | null;
@@ -637,27 +659,6 @@ function calculateGrowthLearningAdjustment(
     totalWeight / growthLearningConfig.evidenceWeightForFullStrength
   );
 
-  const rawAdjustment =
-    (weightedPerformanceRatio - 1) *
-    growthLearningConfig.maxScoreAdjustment *
-    evidenceStrength;
-
-  const adjustment = Math.round(
-    Math.max(
-      -growthLearningConfig.maxScoreAdjustment,
-      Math.min(
-        growthLearningConfig.maxScoreAdjustment,
-        rawAdjustment
-      )
-    )
-  );
-
-  const bestMatch = [...weightedMatches].sort(
-    (a, b) =>
-      b.weight - a.weight ||
-      b.similarity - a.similarity
-  )[0];
-
   const matureEvidenceCount =
     weightedMatches.filter(
       (item) =>
@@ -677,6 +678,32 @@ function calculateGrowthLearningAdjustment(
             growthLearningConfig.confidenceEvidence.minimumMatchesForMedium
         ? ("medium" as const)
         : ("low" as const);
+
+  const dynamicAdjustmentCap =
+    growthLearningConfig.adjustmentCaps[
+      learningConfidence
+    ];
+
+  const rawAdjustment =
+    (weightedPerformanceRatio - 1) *
+    dynamicAdjustmentCap *
+    evidenceStrength;
+
+  const adjustment = Math.round(
+    Math.max(
+      -dynamicAdjustmentCap,
+      Math.min(
+        dynamicAdjustmentCap,
+        rawAdjustment
+      )
+    )
+  );
+
+  const bestMatch = [...weightedMatches].sort(
+    (a, b) =>
+      b.weight - a.weight ||
+      b.similarity - a.similarity
+  )[0];
 
   return {
     adjustment,
@@ -715,6 +742,7 @@ type GrowthRecommendation = {
     | "7d"
     | "72h"
     | "24h"
+    | "late-recovery"
     | "age-normalized"
     | null;
   learningConfidence:
@@ -942,6 +970,12 @@ type SavedYoutubeProject = {
   measured_24h_at: string | null;
   measured_72h_at: string | null;
   measured_7d_at: string | null;
+
+  recovery_views: number | null;
+  recovery_age_hours: number | null;
+  recovery_ratio: number | null;
+  recovery_target: "24h" | "72h" | "7d" | null;
+  recovered_at: string | null;
   recommended_angle: string;
   why_this_angle: string;
   titles: string[];
@@ -1167,6 +1201,13 @@ export default function Home() {
 
   const [growthRecommendationJump, setGrowthRecommendationJump] =
     useState("");
+
+  const [
+    growthLearningHealthDetail,
+    setGrowthLearningHealthDetail,
+  ] = useState<
+    "waiting" | "due" | "missed" | null
+  >(null);
 
 
   const [manualMarketFitVideoId, setManualMarketFitVideoId] =
@@ -2818,14 +2859,102 @@ export default function Home() {
         }
       );
 
+    const waitingItems: Array<{
+      projectId: string;
+      title: string;
+      checkpoint: "24h" | "72h" | "7d";
+      ageHours: number;
+    }> = [];
+
+    const dueItems: Array<{
+      projectId: string;
+      title: string;
+      checkpoint: "24h" | "72h" | "7d";
+      ageHours: number;
+    }> = [];
+
+    const missedItems: Array<{
+      projectId: string;
+      title: string;
+      checkpoint: "24h" | "72h" | "7d";
+      ageHours: number;
+    }> = [];
+
+    for (const project of publishedProjects) {
+      if (!project.published_at) {
+        continue;
+      }
+
+      const publishedTime =
+        new Date(project.published_at).getTime();
+
+      if (!Number.isFinite(publishedTime)) {
+        continue;
+      }
+
+      const ageHours =
+        (Date.now() - publishedTime) /
+        (1000 * 60 * 60);
+
+      const checkpoints = [
+        {
+          name: "24h" as const,
+          measuredAt: project.measured_24h_at,
+          minAge:
+            youtubeLearningCheckpointWindows["24h"].minAgeHours,
+          maxAge:
+            youtubeLearningCheckpointWindows["24h"].maxAgeHours,
+        },
+        {
+          name: "72h" as const,
+          measuredAt: project.measured_72h_at,
+          minAge:
+            youtubeLearningCheckpointWindows["72h"].minAgeHours,
+          maxAge:
+            youtubeLearningCheckpointWindows["72h"].maxAgeHours,
+        },
+        {
+          name: "7d" as const,
+          measuredAt: project.measured_7d_at,
+          minAge:
+            youtubeLearningCheckpointWindows["7d"].minAgeHours,
+          maxAge:
+            youtubeLearningCheckpointWindows["7d"].maxAgeHours,
+        },
+      ];
+
+      for (const checkpoint of checkpoints) {
+        if (checkpoint.measuredAt) {
+          continue;
+        }
+
+        const item = {
+          projectId: project.id,
+          title:
+            project.source_video_title ||
+            "Untitled Growth project",
+          checkpoint: checkpoint.name,
+          ageHours: Number(ageHours.toFixed(1)),
+        };
+
+        if (ageHours < checkpoint.minAge) {
+          waitingItems.push(item);
+        } else if (ageHours <= checkpoint.maxAge) {
+          dueItems.push(item);
+        } else {
+          missedItems.push(item);
+        }
+      }
+    }
+
     const waitingCheckpoints =
-      checkpointHealth.waiting;
+      waitingItems.length;
 
     const dueCheckpoints =
-      checkpointHealth.due;
+      dueItems.length;
 
     const missedCheckpoints =
-      checkpointHealth.missed;
+      missedItems.length;
 
     const learningDates =
       growthProjects
@@ -2860,6 +2989,9 @@ export default function Home() {
       waitingCheckpoints,
       dueCheckpoints,
       missedCheckpoints,
+      waitingItems,
+      dueItems,
+      missedItems,
       confidence:
         growthLearningProfile.confidence,
       lastLearningUpdate,
@@ -3937,27 +4069,151 @@ export default function Home() {
                       </strong>
                     </div>
 
-                    <div className="statCard">
+                    <button
+                      type="button"
+                      className="statCard"
+                      onClick={() =>
+                        setGrowthLearningHealthDetail(
+                          growthLearningHealthDetail === "waiting"
+                            ? null
+                            : "waiting"
+                        )
+                      }
+                      style={{
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
                       <span>Waiting</span>
                       <strong>
                         {growthLearningHealth.waitingCheckpoints}
                       </strong>
-                    </div>
+                    </button>
 
-                    <div className="statCard">
+                    <button
+                      type="button"
+                      className="statCard"
+                      onClick={() =>
+                        setGrowthLearningHealthDetail(
+                          growthLearningHealthDetail === "due"
+                            ? null
+                            : "due"
+                        )
+                      }
+                      style={{
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
                       <span>Due now</span>
                       <strong>
                         {growthLearningHealth.dueCheckpoints}
                       </strong>
-                    </div>
+                    </button>
 
-                    <div className="statCard">
+                    <button
+                      type="button"
+                      className="statCard"
+                      onClick={() =>
+                        setGrowthLearningHealthDetail(
+                          growthLearningHealthDetail === "missed"
+                            ? null
+                            : "missed"
+                        )
+                      }
+                      style={{
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
                       <span>Missed</span>
                       <strong>
                         {growthLearningHealth.missedCheckpoints}
                       </strong>
-                    </div>
+                    </button>
                   </div>
+
+                  {growthLearningHealthDetail && (() => {
+                    const items =
+                      growthLearningHealthDetail === "waiting"
+                        ? growthLearningHealth.waitingItems
+                        : growthLearningHealthDetail === "due"
+                          ? growthLearningHealth.dueItems
+                          : growthLearningHealth.missedItems;
+
+                    const label =
+                      growthLearningHealthDetail === "waiting"
+                        ? "Waiting checkpoints"
+                        : growthLearningHealthDetail === "due"
+                          ? "Due now"
+                          : "Missed checkpoints";
+
+                    return (
+                      <div
+                        style={{
+                          marginTop: "16px",
+                          padding: "14px",
+                          borderRadius: "14px",
+                          background:
+                            "rgba(148,163,184,0.08)",
+                        }}
+                      >
+                        <strong
+                          style={{
+                            display: "block",
+                            marginBottom: "10px",
+                          }}
+                        >
+                          {label}
+                        </strong>
+
+                        {items.length === 0 ? (
+                          <p
+                            style={{
+                              margin: 0,
+                              opacity: 0.68,
+                            }}
+                          >
+                            No projects in this state.
+                          </p>
+                        ) : (
+                          <div
+                            style={{
+                              display: "grid",
+                              gap: "8px",
+                            }}
+                          >
+                            {items.map((item) => (
+                              <div
+                                key={`${item.projectId}-${item.checkpoint}`}
+                                style={{
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  gap: "12px",
+                                  flexWrap: "wrap",
+                                  padding: "10px 12px",
+                                  borderRadius: "10px",
+                                  background:
+                                    "rgba(255,255,255,0.45)",
+                                }}
+                              >
+                                <span>
+                                  <strong>
+                                    {item.title}
+                                  </strong>
+                                </span>
+
+                                <small>
+                                  {item.checkpoint} ·{" "}
+                                  {item.ageHours.toFixed(1)}h old
+                                </small>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <p
                     style={{
@@ -5214,7 +5470,10 @@ export default function Home() {
                                     {recommendation.bestMatchPerformanceSource ===
                                     "age-normalized"
                                       ? "age-normalized signal"
-                                      : `${recommendation.bestMatchPerformanceSource} checkpoint`}
+                                      : recommendation.bestMatchPerformanceSource ===
+                                          "late-recovery"
+                                        ? "late recovery signal"
+                                        : `${recommendation.bestMatchPerformanceSource} checkpoint`}
                                   </>
                                 )}
                               </small>
