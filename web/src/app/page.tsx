@@ -342,6 +342,17 @@ const growthLearningConfig = {
   highConfidenceWeight: 4,
   recencyHalfLifeDays: 180,
   minimumRecencyWeight: 0.5,
+  maturityReliability: {
+    "7d": 1,
+    "72h": 0.9,
+    "24h": 0.75,
+    "age-normalized": 0.65,
+  },
+  confidenceEvidence: {
+    minimumMatchesForMedium: 2,
+    minimumMatchesForHigh: 3,
+    minimumMatureMatchesForHigh: 1,
+  },
 } as const;
 
 function hasValidLearningNumber(
@@ -564,6 +575,11 @@ function calculateGrowthLearningAdjustment(
           ) /
             400;
 
+    const maturityReliability =
+      growthLearningConfig.maturityReliability[
+        item.performanceSource
+      ];
+
     const measuredTime = item.measuredAt
       ? new Date(item.measuredAt).getTime()
       : NaN;
@@ -592,6 +608,7 @@ function calculateGrowthLearningAdjustment(
       item.similarity *
       predictionReliability *
       channelFitReliability *
+      maturityReliability *
       recencyReliability;
 
     return {
@@ -640,10 +657,23 @@ function calculateGrowthLearningAdjustment(
       b.similarity - a.similarity
   )[0];
 
+  const matureEvidenceCount =
+    weightedMatches.filter(
+      (item) =>
+        item.performanceSource === "7d" ||
+        item.performanceSource === "72h"
+    ).length;
+
   const learningConfidence =
-    totalWeight >= growthLearningConfig.highConfidenceWeight
+    totalWeight >= growthLearningConfig.highConfidenceWeight &&
+    weightedMatches.length >=
+      growthLearningConfig.confidenceEvidence.minimumMatchesForHigh &&
+    matureEvidenceCount >=
+      growthLearningConfig.confidenceEvidence.minimumMatureMatchesForHigh
       ? ("high" as const)
-      : totalWeight >= growthLearningConfig.mediumConfidenceWeight
+      : totalWeight >= growthLearningConfig.mediumConfidenceWeight &&
+          weightedMatches.length >=
+            growthLearningConfig.confidenceEvidence.minimumMatchesForMedium
         ? ("medium" as const)
         : ("low" as const);
 
