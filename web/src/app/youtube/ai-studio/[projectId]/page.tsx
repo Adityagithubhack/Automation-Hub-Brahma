@@ -160,6 +160,12 @@ type Project = {
   measured_72h_at: string | null;
   measured_7d_at: string | null;
 
+  recovery_views: number | null;
+  recovery_age_hours: number | null;
+  recovery_ratio: number | null;
+  recovery_target: "24h" | "72h" | "7d" | null;
+  recovered_at: string | null;
+
   updated_at: string;
 };
 
@@ -1921,6 +1927,164 @@ export default function YouTubeAIStudioProjectPage() {
                   >
                     Learning status:{" "}
                     {project.learning_status ?? "published"}
+                  </div>
+
+                  {(() => {
+                    const publishedMs = project.published_at
+                      ? new Date(project.published_at).getTime()
+                      : null;
+
+                    const ageHours =
+                      publishedMs &&
+                      Number.isFinite(publishedMs)
+                        ? (Date.now() - publishedMs) /
+                          (1000 * 60 * 60)
+                        : null;
+
+                    const nextCheckpoint =
+                      !project.measured_24h_at
+                        ? {
+                            label: "24h",
+                            targetHours: 24,
+                          }
+                        : !project.measured_72h_at
+                          ? {
+                              label: "72h",
+                              targetHours: 72,
+                            }
+                          : !project.measured_7d_at
+                            ? {
+                                label: "7d",
+                                targetHours: 168,
+                              }
+                            : null;
+
+                    const remainingHours =
+                      nextCheckpoint &&
+                      ageHours !== null
+                        ? Math.max(
+                            0,
+                            nextCheckpoint.targetHours -
+                              ageHours
+                          )
+                        : null;
+
+                    return (
+                      <div
+                        style={{
+                          marginTop: "16px",
+                          padding: "14px",
+                          border: "1px solid var(--border)",
+                          borderRadius: "12px",
+                        }}
+                      >
+                        <span className="cardEyebrow">
+                          NEXT LEARNING EVENT
+                        </span>
+
+                        <div
+                          style={{
+                            marginTop: "10px",
+                          }}
+                        >
+                          <strong>
+                            {!project.published_at
+                              ? "Waiting for publish timestamp"
+                              : nextCheckpoint
+                                ? `${nextCheckpoint.label} checkpoint`
+                                : "Learning cycle complete ✓"}
+                          </strong>
+
+                          {nextCheckpoint &&
+                            remainingHours !== null && (
+                              <small
+                                style={{
+                                  display: "block",
+                                  marginTop: "6px",
+                                  opacity: 0.68,
+                                }}
+                              >
+                                {remainingHours > 1
+                                  ? `Approximately ${remainingHours.toFixed(
+                                      1
+                                    )} hours remaining`
+                                  : remainingHours > 0
+                                    ? "Due within the next hour"
+                                    : "Checkpoint window is due now"}
+                              </small>
+                            )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div
+                    style={{
+                      marginTop: "16px",
+                      padding: "14px",
+                      border: "1px solid var(--border)",
+                      borderRadius: "12px",
+                    }}
+                  >
+                    <span className="cardEyebrow">
+                      TRACKING STATUS
+                    </span>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(140px, 1fr))",
+                        gap: "10px",
+                        marginTop: "12px",
+                      }}
+                    >
+                      <div className="statCard">
+                        <span>Current stage</span>
+                        <strong
+                          style={{
+                            textTransform: "capitalize",
+                          }}
+                        >
+                          {project.learning_status ??
+                            "published"}
+                        </strong>
+                      </div>
+
+                      <div className="statCard">
+                        <span>Checkpoints captured</span>
+                        <strong>
+                          {[
+                            project.measured_24h_at,
+                            project.measured_72h_at,
+                            project.measured_7d_at,
+                          ].filter(Boolean).length}
+                          /3
+                        </strong>
+                      </div>
+
+                      <div className="statCard">
+                        <span>Late recovery</span>
+                        <strong>
+                          {project.recovered_at
+                            ? "Recovered ✓"
+                            : "Not needed"}
+                        </strong>
+
+                        {project.recovered_at &&
+                          project.recovery_target && (
+                            <small
+                              style={{
+                                display: "block",
+                                marginTop: "6px",
+                                opacity: 0.68,
+                              }}
+                            >
+                              {project.recovery_target} checkpoint
+                            </small>
+                          )}
+                      </div>
+                    </div>
                   </div>
 
                   <div

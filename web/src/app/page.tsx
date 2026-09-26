@@ -1196,6 +1196,11 @@ export default function Home() {
   const [growthAiStrategyVideoId, setGrowthAiStrategyVideoId] =
     useState<string | null>(null);
 
+  const [
+    growthAiProjectCreatingId,
+    setGrowthAiProjectCreatingId,
+  ] = useState<string | null>(null);
+
   const [growthRecommendationPage, setGrowthRecommendationPage] =
     useState(0);
 
@@ -2410,12 +2415,14 @@ export default function Home() {
     if (
       !growthAiStrategy ||
       growthAiStrategyVideoId !== recommendation.video.id ||
-      aiApprovalLoading
+      growthAiProjectCreatingId !== null
     ) {
       return;
     }
 
-    setAiApprovalLoading(true);
+    setGrowthAiProjectCreatingId(
+      recommendation.video.id
+    );
     setGrowthAiError("");
 
     try {
@@ -2447,6 +2454,12 @@ export default function Home() {
         );
       }
 
+      if (!data?.projectId) {
+        throw new Error(
+          "Growth AI Studio project was created without a project ID."
+        );
+      }
+
       router.push(
         `/youtube/ai-studio/${data.projectId}`
       );
@@ -2457,7 +2470,7 @@ export default function Home() {
           : "Failed to create Growth AI Studio project."
       );
     } finally {
-      setAiApprovalLoading(false);
+      setGrowthAiProjectCreatingId(null);
     }
   }
 
@@ -5711,13 +5724,20 @@ export default function Home() {
                                   >
                                     <button
                                       className="primaryButton"
+                                      disabled={
+                                        growthAiProjectCreatingId ===
+                                        recommendation.video.id
+                                      }
                                       onClick={() =>
-                                        openGrowthIdeaInAIStudio(
+                                        void openGrowthIdeaInAIStudio(
                                           recommendation
                                         )
                                       }
                                     >
-                                      Create in AI Studio →
+                                      {growthAiProjectCreatingId ===
+                                      recommendation.video.id
+                                        ? "Creating project..."
+                                        : "Create in AI Studio →"}
                                     </button>
                                   </div>
                                 </div>
