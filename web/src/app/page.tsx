@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
 
 type YouTubeChannelSummary = {
   id: string;
@@ -2599,9 +2600,7 @@ export default function Home() {
       (project) =>
         project.source_type === "growth" &&
         project.learning_status === "learned" &&
-        Number.isFinite(
-          Number(project.actual_performance_ratio)
-        )
+        getPreferredLearningPerformance(project) !== null
     );
 
     if (!learnedProjects.length) {
@@ -2723,14 +2722,156 @@ export default function Home() {
     };
   })();
 
+  const growthLearningHealth = (() => {
+    const growthProjects =
+      savedYoutubeProjects.filter(
+        (project) =>
+          project.source_type === "growth"
+      );
+
+    const captured24h =
+      growthProjects.filter(
+        (project) =>
+          project.measured_24h_at !== null
+      ).length;
+
+    const captured72h =
+      growthProjects.filter(
+        (project) =>
+          project.measured_72h_at !== null
+      ).length;
+
+    const captured7d =
+      growthProjects.filter(
+        (project) =>
+          project.measured_7d_at !== null
+      ).length;
+
+    const publishedProjects =
+      growthProjects.filter(
+        (project) =>
+          project.published_video_id !== null
+      );
+
+    const checkpointHealth =
+      publishedProjects.reduce(
+        (totals, project) => {
+          if (!project.published_at) {
+            return totals;
+          }
+
+          const publishedTime =
+            new Date(project.published_at).getTime();
+
+          if (!Number.isFinite(publishedTime)) {
+            return totals;
+          }
+
+          const ageHours =
+            (Date.now() - publishedTime) /
+            (1000 * 60 * 60);
+
+          const checkpoints = [
+            {
+              measuredAt: project.measured_24h_at,
+              minAge:
+                youtubeLearningCheckpointWindows["24h"].minAgeHours,
+              maxAge:
+                youtubeLearningCheckpointWindows["24h"].maxAgeHours,
+            },
+            {
+              measuredAt: project.measured_72h_at,
+              minAge:
+                youtubeLearningCheckpointWindows["72h"].minAgeHours,
+              maxAge:
+                youtubeLearningCheckpointWindows["72h"].maxAgeHours,
+            },
+            {
+              measuredAt: project.measured_7d_at,
+              minAge:
+                youtubeLearningCheckpointWindows["7d"].minAgeHours,
+              maxAge:
+                youtubeLearningCheckpointWindows["7d"].maxAgeHours,
+            },
+          ];
+
+          for (const checkpoint of checkpoints) {
+            if (checkpoint.measuredAt) {
+              continue;
+            }
+
+            if (ageHours < checkpoint.minAge) {
+              totals.waiting += 1;
+            } else if (ageHours <= checkpoint.maxAge) {
+              totals.due += 1;
+            } else {
+              totals.missed += 1;
+            }
+          }
+
+          return totals;
+        },
+        {
+          waiting: 0,
+          due: 0,
+          missed: 0,
+        }
+      );
+
+    const waitingCheckpoints =
+      checkpointHealth.waiting;
+
+    const dueCheckpoints =
+      checkpointHealth.due;
+
+    const missedCheckpoints =
+      checkpointHealth.missed;
+
+    const learningDates =
+      growthProjects
+        .flatMap((project) => [
+          project.measured_24h_at,
+          project.measured_72h_at,
+          project.measured_7d_at,
+          project.measured_at,
+        ])
+        .filter(
+          (value): value is string =>
+            Boolean(value)
+        )
+        .map((value) =>
+          new Date(value).getTime()
+        )
+        .filter(Number.isFinite);
+
+    const lastLearningUpdate =
+      learningDates.length > 0
+        ? new Date(
+            Math.max(...learningDates)
+          ).toISOString()
+        : null;
+
+    return {
+      learnedVideos:
+        growthLearningProfile.learnedCount,
+      captured24h,
+      captured72h,
+      captured7d,
+      waitingCheckpoints,
+      dueCheckpoints,
+      missedCheckpoints,
+      confidence:
+        growthLearningProfile.confidence,
+      lastLearningUpdate,
+    };
+  })();
+
   const learnedGrowthProjects =
     savedYoutubeProjects.filter(
       (project) =>
         project.source_type === "growth" &&
         project.learning_status === "learned" &&
-        Number.isFinite(
-          Number(project.actual_performance_ratio)
-        )
+        getPreferredLearningPerformance(project) !== null
     );
 
   const recentGrowthLearnings =
@@ -3723,6 +3864,116 @@ export default function Home() {
                     </p>
                   </section>
                 )}
+
+                <section
+                  className="contentSection"
+                  style={{
+                    padding: "20px",
+                    marginBottom: "18px",
+                  }}
+                >
+                  <div className="sectionHeading">
+                    <div>
+                      <span className="cardEyebrow">
+                        LEARNING HEALTH
+                      </span>
+                      <h2>
+                        Growth learning system status
+                      </h2>
+                    </div>
+
+                    <span
+                      style={{
+                        fontSize: "12px",
+                        fontWeight: 800,
+                        textTransform: "capitalize",
+                        padding: "6px 10px",
+                        borderRadius: "999px",
+                        background:
+                          growthLearningHealth.confidence === "high"
+                            ? "rgba(34,197,94,0.12)"
+                            : growthLearningHealth.confidence === "medium"
+                              ? "rgba(245,158,11,0.12)"
+                              : "rgba(148,163,184,0.14)",
+                      }}
+                    >
+                      {growthLearningHealth.confidence} confidence
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(140px, 1fr))",
+                      gap: "12px",
+                    }}
+                  >
+                    <div className="statCard">
+                      <span>Learned videos</span>
+                      <strong>
+                        {growthLearningHealth.learnedVideos}
+                      </strong>
+                    </div>
+
+                    <div className="statCard">
+                      <span>24h captured</span>
+                      <strong>
+                        {growthLearningHealth.captured24h}
+                      </strong>
+                    </div>
+
+                    <div className="statCard">
+                      <span>72h captured</span>
+                      <strong>
+                        {growthLearningHealth.captured72h}
+                      </strong>
+                    </div>
+
+                    <div className="statCard">
+                      <span>7d captured</span>
+                      <strong>
+                        {growthLearningHealth.captured7d}
+                      </strong>
+                    </div>
+
+                    <div className="statCard">
+                      <span>Waiting</span>
+                      <strong>
+                        {growthLearningHealth.waitingCheckpoints}
+                      </strong>
+                    </div>
+
+                    <div className="statCard">
+                      <span>Due now</span>
+                      <strong>
+                        {growthLearningHealth.dueCheckpoints}
+                      </strong>
+                    </div>
+
+                    <div className="statCard">
+                      <span>Missed</span>
+                      <strong>
+                        {growthLearningHealth.missedCheckpoints}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <p
+                    style={{
+                      marginTop: "14px",
+                      marginBottom: 0,
+                      opacity: 0.68,
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    {growthLearningHealth.lastLearningUpdate
+                      ? `Last learning update ${new Date(
+                          growthLearningHealth.lastLearningUpdate
+                        ).toLocaleString()}`
+                      : "No checkpoint learning has been captured yet."}
+                  </p>
+                </section>
 
                 <section
                   className="contentSection"
