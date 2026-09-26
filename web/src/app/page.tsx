@@ -329,6 +329,31 @@ function calculateGrowthChannelFit(
 }
 
 
+const growthLearningConfig = {
+  similarityThreshold: 0.20,
+  strongPredictionThreshold: 60,
+  strongPerformanceRatio: 1.0,
+  strongPositivePerformanceRatio: 1.5,
+  neutralPerformanceRatio: 0.75,
+  unreliablePredictionWeight: 0.55,
+  maxScoreAdjustment: 8,
+  evidenceWeightForFullStrength: 3,
+  mediumConfidenceWeight: 1.5,
+  highConfidenceWeight: 4,
+  recencyHalfLifeDays: 180,
+  minimumRecencyWeight: 0.5,
+} as const;
+
+function hasValidLearningNumber(
+  value: number | null | undefined
+): value is number {
+  return (
+    value !== null &&
+    value !== undefined &&
+    Number.isFinite(Number(value))
+  );
+}
+
 function calculateGrowthLearningAdjustment(
   trend: TrendVideo,
   learnedProjects: SavedYoutubeProject[]
@@ -350,6 +375,12 @@ function calculateGrowthLearningAdjustment(
       bestMatchTitle: null as string | null,
       bestMatchSimilarity: null as number | null,
       bestMatchPerformanceRatio: null as number | null,
+      bestMatchPerformanceSource: null as
+        | "7d"
+        | "72h"
+        | "24h"
+        | "age-normalized"
+        | null,
       learningConfidence: "none" as
         | "none"
         | "low"
@@ -363,8 +394,11 @@ function calculateGrowthLearningAdjustment(
       (project) =>
         project.source_type === "growth" &&
         project.learning_status === "learned" &&
-        Number.isFinite(
-          Number(project.actual_performance_ratio)
+        (
+          hasValidLearningNumber(project.ratio_7d) ||
+          hasValidLearningNumber(project.ratio_72h) ||
+          hasValidLearningNumber(project.ratio_24h) ||
+          hasValidLearningNumber(project.actual_performance_ratio)
         )
     )
     .map((project) => {
@@ -399,21 +433,44 @@ function calculateGrowthLearningAdjustment(
           )
         );
 
-      if (similarity < 0.2) {
+      if (similarity < growthLearningConfig.similarityThreshold) {
         return null;
       }
 
+      const performanceSource =
+        hasValidLearningNumber(project.ratio_7d)
+          ? "7d"
+          : hasValidLearningNumber(project.ratio_72h)
+            ? "72h"
+            : hasValidLearningNumber(project.ratio_24h)
+              ? "24h"
+              : "age-normalized";
+
+      const preferredPerformanceRatio =
+        performanceSource === "7d"
+          ? Number(project.ratio_7d)
+          : performanceSource === "72h"
+            ? Number(project.ratio_72h)
+            : performanceSource === "24h"
+              ? Number(project.ratio_24h)
+              : Number(project.actual_performance_ratio);
+
       return {
         similarity,
-        performanceRatio: Number(
-          project.actual_performance_ratio
-        ),
-        predictedOpportunity: Number(
-          project.predicted_opportunity_score ?? 0
-        ),
-        predictedChannelFit: Number(
-          project.predicted_channel_fit ?? 0
-        ),
+        performanceRatio: preferredPerformanceRatio,
+        performanceSource,
+        predictedOpportunity:
+          hasValidLearningNumber(
+            project.predicted_opportunity_score
+          )
+            ? Number(project.predicted_opportunity_score)
+            : null,
+        predictedChannelFit:
+          hasValidLearningNumber(
+            project.predicted_channel_fit
+          )
+            ? Number(project.predicted_channel_fit)
+            : null,
         measuredAt: project.measured_at,
         title: project.source_video_title,
       };
@@ -424,8 +481,9 @@ function calculateGrowthLearningAdjustment(
       ): item is {
         similarity: number;
         performanceRatio: number;
-        predictedOpportunity: number;
-        predictedChannelFit: number;
+        performanceSource: "7d" | "72h" | "24h" | "age-normalized";
+        predictedOpportunity: number | null;
+        predictedChannelFit: number | null;
         measuredAt: string | null;
         title: string;
       } => item !== null
@@ -439,6 +497,12 @@ function calculateGrowthLearningAdjustment(
       bestMatchTitle: null as string | null,
       bestMatchSimilarity: null as number | null,
       bestMatchPerformanceRatio: null as number | null,
+      bestMatchPerformanceSource: null as
+        | "7d"
+        | "72h"
+        | "24h"
+        | "age-normalized"
+        | null,
       learningConfidence: "none" as
         | "none"
         | "low"
@@ -448,24 +512,28 @@ function calculateGrowthLearningAdjustment(
   }
 
   const weightedMatches = matches.map((item) => {
-    const predictedHigh =
-      item.predictedOpportunity >= 60;
-
     const actuallyStrong =
-      item.performanceRatio >= 1;
+      item.performanceRatio >= growthLearningConfig.strongPerformanceRatio;
 
     const predictionReliability =
-      predictedHigh === actuallyStrong
-        ? 1
-        : 0.55;
+      item.predictedOpportunity === null
+        ? 0.75
+        : (
+            item.predictedOpportunity >=
+              growthLearningConfig.strongPredictionThreshold
+          ) === actuallyStrong
+          ? 1
+          : growthLearningConfig.unreliablePredictionWeight;
 
     const channelFitReliability =
-      0.75 +
-      Math.max(
-        0,
-        Math.min(100, item.predictedChannelFit)
-      ) /
-        400;
+      item.predictedChannelFit === null
+        ? 0.85
+        : 0.75 +
+          Math.max(
+            0,
+            Math.min(100, item.predictedChannelFit)
+          ) /
+            400;
 
     const measuredTime = item.measuredAt
       ? new Date(item.measuredAt).getTime()
@@ -483,8 +551,12 @@ function calculateGrowthLearningAdjustment(
       ageDays === null
         ? 0.75
         : Math.max(
-            0.5,
-            Math.exp(-ageDays / 180)
+            growthLearningConfig.minimumRecencyWeight,
+            Math.exp(
+              -Math.LN2 *
+                ageDays /
+                growthLearningConfig.recencyHalfLifeDays
+            )
           );
 
     const weight =
@@ -515,16 +587,22 @@ function calculateGrowthLearningAdjustment(
 
   const evidenceStrength = Math.min(
     1,
-    totalWeight / 3
+    totalWeight / growthLearningConfig.evidenceWeightForFullStrength
   );
 
   const rawAdjustment =
     (weightedPerformanceRatio - 1) *
-    8 *
+    growthLearningConfig.maxScoreAdjustment *
     evidenceStrength;
 
   const adjustment = Math.round(
-    Math.max(-8, Math.min(8, rawAdjustment))
+    Math.max(
+      -growthLearningConfig.maxScoreAdjustment,
+      Math.min(
+        growthLearningConfig.maxScoreAdjustment,
+        rawAdjustment
+      )
+    )
   );
 
   const bestMatch = [...weightedMatches].sort(
@@ -534,9 +612,9 @@ function calculateGrowthLearningAdjustment(
   )[0];
 
   const learningConfidence =
-    totalWeight >= 4
+    totalWeight >= growthLearningConfig.highConfidenceWeight
       ? ("high" as const)
-      : totalWeight >= 1.5
+      : totalWeight >= growthLearningConfig.mediumConfidenceWeight
         ? ("medium" as const)
         : ("low" as const);
 
@@ -552,6 +630,8 @@ function calculateGrowthLearningAdjustment(
       : null,
     bestMatchPerformanceRatio:
       bestMatch?.performanceRatio ?? null,
+    bestMatchPerformanceSource:
+      bestMatch?.performanceSource ?? null,
     learningConfidence,
   };
 }
@@ -571,6 +651,12 @@ type GrowthRecommendation = {
   bestMatchTitle: string | null;
   bestMatchSimilarity: number | null;
   bestMatchPerformanceRatio: number | null;
+  bestMatchPerformanceSource:
+    | "7d"
+    | "72h"
+    | "24h"
+    | "age-normalized"
+    | null;
   learningConfidence:
     | "none"
     | "low"
@@ -652,6 +738,7 @@ function calculateGrowthOpportunityScore(
     bestMatchTitle: null,
     bestMatchSimilarity: null,
     bestMatchPerformanceRatio: null,
+    bestMatchPerformanceSource: null,
     learningConfidence: "none",
   };
 }
@@ -780,6 +867,21 @@ type SavedYoutubeProject = {
     | null;
   learning_summary: string | null;
   measured_at: string | null;
+
+  published_at: string | null;
+  measurement_age_hours: number | null;
+
+  views_24h: number | null;
+  views_72h: number | null;
+  views_7d: number | null;
+
+  ratio_24h: number | null;
+  ratio_72h: number | null;
+  ratio_7d: number | null;
+
+  measured_24h_at: string | null;
+  measured_72h_at: string | null;
+  measured_7d_at: string | null;
   recommended_angle: string;
   why_this_angle: string;
   titles: string[];
@@ -2464,48 +2566,76 @@ export default function Home() {
 
     const predictedOpportunityValues =
       learnedProjects
+        .filter((project) =>
+          hasValidLearningNumber(
+            project.predicted_opportunity_score
+          )
+        )
         .map((project) =>
           Number(project.predicted_opportunity_score)
-        )
-        .filter(Number.isFinite);
+        );
 
     const predictedChannelFitValues =
       learnedProjects
+        .filter((project) =>
+          hasValidLearningNumber(
+            project.predicted_channel_fit
+          )
+        )
         .map((project) =>
           Number(project.predicted_channel_fit)
-        )
-        .filter(Number.isFinite);
+        );
 
     const actualPerformanceValues =
       learnedProjects
+        .filter((project) =>
+          hasValidLearningNumber(
+            project.actual_performance_ratio
+          )
+        )
         .map((project) =>
           Number(project.actual_performance_ratio)
-        )
-        .filter(Number.isFinite);
+        );
 
     const learnedCount = learnedProjects.length;
 
+    const accuracyEligibleProjects =
+      learnedProjects.filter(
+        (project) =>
+          hasValidLearningNumber(
+            project.predicted_opportunity_score
+          ) &&
+          hasValidLearningNumber(
+            project.actual_performance_ratio
+          )
+      );
+
     const alignedPredictions =
-      learnedProjects.filter((project) => {
+      accuracyEligibleProjects.filter((project) => {
         const predicted = Number(
-          project.predicted_opportunity_score ?? 0
+          project.predicted_opportunity_score
         );
 
         const actual = Number(
-          project.actual_performance_ratio ?? 0
+          project.actual_performance_ratio
         );
 
         return (
-          (predicted >= 60) ===
-          (actual >= 1)
+          (predicted >=
+            growthLearningConfig.strongPredictionThreshold) ===
+          (actual >=
+            growthLearningConfig.strongPerformanceRatio)
         );
       }).length;
 
-    const predictionAccuracy = Math.round(
-      (alignedPredictions /
-        Math.max(1, learnedCount)) *
-        100
-    );
+    const predictionAccuracy =
+      accuracyEligibleProjects.length > 0
+        ? Math.round(
+            (alignedPredictions /
+              accuracyEligibleProjects.length) *
+              100
+          )
+        : 0;
 
     return {
       learnedCount,
@@ -2599,6 +2729,8 @@ export default function Home() {
                 learning.bestMatchSimilarity,
               bestMatchPerformanceRatio:
                 learning.bestMatchPerformanceRatio,
+              bestMatchPerformanceSource:
+                learning.bestMatchPerformanceSource,
               learningConfidence:
                 learning.learningConfidence,
             };
@@ -2671,7 +2803,7 @@ export default function Home() {
     return {
       averageFit: Math.round(averageFit),
       bestTitle:
-        best
+        best && (manualBest || best.channelFit > 0)
           ? best.video.title
           : null,
       bestFit: best?.channelFit ?? 0,
@@ -3530,8 +3662,13 @@ export default function Home() {
                 <section
                   className="contentSection"
                   style={{
-                    padding: "20px",
+                    padding: "24px",
                     marginBottom: "18px",
+                    borderRadius: "18px",
+                    background:
+                      "linear-gradient(135deg, rgba(37,99,235,0.06), rgba(124,58,237,0.04))",
+                    border:
+                      "1px solid rgba(37,99,235,0.12)",
                   }}
                 >
                   <div className="sectionHeading">
@@ -3544,14 +3681,23 @@ export default function Home() {
                       </h2>
                     </div>
 
-                    <strong
+                    <span
                       style={{
-                        fontSize: "14px",
+                        fontSize: "12px",
+                        fontWeight: 800,
                         textTransform: "capitalize",
+                        padding: "6px 10px",
+                        borderRadius: "999px",
+                        background:
+                          growthLearningProfile.confidence === "high"
+                            ? "rgba(34,197,94,0.12)"
+                            : growthLearningProfile.confidence === "medium"
+                              ? "rgba(245,158,11,0.12)"
+                              : "rgba(148,163,184,0.14)",
                       }}
                     >
                       {growthLearningProfile.confidence} confidence
-                    </strong>
+                    </span>
                   </div>
 
                   {growthLearningProfile.learnedCount === 0 ? (
@@ -3572,7 +3718,7 @@ export default function Home() {
                         style={{
                           display: "grid",
                           gridTemplateColumns:
-                            "repeat(4, minmax(0, 1fr))",
+                            "repeat(auto-fit, minmax(150px, 1fr))",
                           gap: "12px",
                         }}
                       >
@@ -3662,7 +3808,9 @@ export default function Home() {
                     <div
                       style={{
                         display: "grid",
-                        gap: "12px",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(280px, 1fr))",
+                        gap: "14px",
                       }}
                     >
                       {recentGrowthLearnings.map((project) => (
@@ -3670,7 +3818,10 @@ export default function Home() {
                           key={project.id}
                           className="statCard"
                           style={{
-                            padding: "16px",
+                            padding: "18px",
+                            borderRadius: "14px",
+                            boxShadow:
+                              "0 8px 24px rgba(15,23,42,0.05)",
                           }}
                         >
                           <strong
@@ -3685,9 +3836,9 @@ export default function Home() {
 
                           <div
                             style={{
-                              marginTop: "10px",
+                              marginTop: "12px",
                               display: "flex",
-                              gap: "10px",
+                              gap: "8px",
                               flexWrap: "wrap",
                               alignItems: "center",
                             }}
@@ -3698,11 +3849,11 @@ export default function Home() {
                               );
 
                               const signal =
-                                ratio >= 1.5
+                                ratio >= growthLearningConfig.strongPositivePerformanceRatio
                                   ? "Strong positive"
-                                  : ratio >= 1
+                                  : ratio >= growthLearningConfig.strongPerformanceRatio
                                     ? "Positive"
-                                    : ratio >= 0.75
+                                    : ratio >= growthLearningConfig.neutralPerformanceRatio
                                       ? "Neutral"
                                       : "Negative";
 
@@ -3714,9 +3865,9 @@ export default function Home() {
                                     padding: "4px 8px",
                                     borderRadius: "999px",
                                     background:
-                                      ratio >= 1
+                                      ratio >= growthLearningConfig.strongPerformanceRatio
                                         ? "rgba(34,197,94,0.10)"
-                                        : ratio >= 0.75
+                                        : ratio >= growthLearningConfig.neutralPerformanceRatio
                                           ? "rgba(245,158,11,0.10)"
                                           : "rgba(239,68,68,0.10)",
                                   }}
@@ -3726,7 +3877,16 @@ export default function Home() {
                               );
                             })()}
 
-                            <span>
+                            <span
+                              style={{
+                                padding: "4px 8px",
+                                borderRadius: "999px",
+                                background:
+                                  "rgba(148,163,184,0.10)",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                              }}
+                            >
                               Actual{" "}
                               {Number(
                                 project.actual_performance_ratio ?? 0
@@ -3734,7 +3894,16 @@ export default function Home() {
                               ×
                             </span>
 
-                            <span>
+                            <span
+                              style={{
+                                padding: "4px 8px",
+                                borderRadius: "999px",
+                                background:
+                                  "rgba(37,99,235,0.08)",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                              }}
+                            >
                               Predicted{" "}
                               {project.predicted_opportunity_score ?? 0}
                               /100
@@ -3752,10 +3921,10 @@ export default function Home() {
                                 );
 
                               const predictedStrong =
-                                predicted >= 60;
+                                predicted >= growthLearningConfig.strongPredictionThreshold;
 
                               const actuallyStrong =
-                                actual >= 1;
+                                actual >= growthLearningConfig.strongPerformanceRatio;
 
                               const accurate =
                                 predictedStrong === actuallyStrong;
@@ -3779,7 +3948,16 @@ export default function Home() {
                               );
                             })()}
 
-                            <span>
+                            <span
+                              style={{
+                                padding: "4px 8px",
+                                borderRadius: "999px",
+                                background:
+                                  "rgba(124,58,237,0.08)",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                              }}
+                            >
                               Channel fit{" "}
                               {project.predicted_channel_fit ?? 0}%
                             </span>
@@ -4677,6 +4855,15 @@ export default function Home() {
                                   recommendation.bestMatchPerformanceRatio ?? 0
                                 ).toFixed(2)}
                                 × performance
+                                {recommendation.bestMatchPerformanceSource && (
+                                  <>
+                                    {" · "}
+                                    {recommendation.bestMatchPerformanceSource ===
+                                    "age-normalized"
+                                      ? "age-normalized signal"
+                                      : `${recommendation.bestMatchPerformanceSource} checkpoint`}
+                                  </>
+                                )}
                               </small>
                             )}
 

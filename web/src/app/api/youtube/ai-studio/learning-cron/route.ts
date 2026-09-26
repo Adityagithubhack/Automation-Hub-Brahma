@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createAuthenticatedYouTubeClient } from "@/lib/youtube/client";
+import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
 
 function isDueForCheckpoint(
   ageHours: number,
@@ -108,10 +109,20 @@ async function loadDueVideo(
     );
   }
 
+  const publishedAt =
+    video.snippet?.publishedAt ?? null;
+
+  if (!publishedAt) {
+    throw new Error(
+      `Published time missing for project ${item.projectId}.`
+    );
+  }
+
   return {
     actualViews: Number(
       video.statistics?.viewCount ?? 0
     ),
+    publishedAt,
   };
 }
 
@@ -264,7 +275,6 @@ export async function GET(request: Request) {
         `)
         .eq("source_type", "growth")
         .not("published_video_id", "is", null)
-        .not("published_at", "is", null)
         .limit(200);
 
     if (error) {
@@ -273,31 +283,82 @@ export async function GET(request: Request) {
 
     const now = Date.now();
 
-    const due = (projects ?? [])
-      .map((project) => {
+    const validDue: DueProject[] = [];
+    let bootstrappedCount = 0;
+
+    const bootstrapFailures: Array<{
+      projectId: string;
+      error: string;
+    }> = [];
+
+    for (const project of projects ?? []) {
+      try {
+        if (!project.published_video_id) {
+          continue;
+        }
+
+        let publishedAt =
+          project.published_at ?? null;
+
+        if (!publishedAt) {
+          const bootstrapItem: DueProject = {
+            projectId: project.id,
+            userId: project.user_id,
+            publishedVideoId:
+              project.published_video_id,
+            ageHours: 0,
+            checkpoints: [],
+          };
+
+          const video =
+            await loadDueVideo(
+              supabase,
+              bootstrapItem
+            );
+
+          publishedAt = video.publishedAt;
+
+          const {
+            error: bootstrapUpdateError,
+          } = await supabase
+            .from("youtube_ai_projects")
+            .update({
+              published_at: publishedAt,
+              learning_status: "published",
+              updated_at:
+                new Date().toISOString(),
+            })
+            .eq("id", project.id)
+            .eq("user_id", project.user_id);
+
+          if (bootstrapUpdateError) {
+            throw bootstrapUpdateError;
+          }
+
+          bootstrappedCount += 1;
+        }
+
         const publishedTime =
-          project.published_at
-            ? new Date(
-                project.published_at
-              ).getTime()
-            : NaN;
+          new Date(publishedAt).getTime();
 
         if (!Number.isFinite(publishedTime)) {
-          return null;
+          throw new Error(
+            `Invalid published time for project ${project.id}.`
+          );
         }
 
         const ageHours =
           (now - publishedTime) /
           (1000 * 60 * 60);
 
-        const checkpoints: string[] = [];
+        const checkpoints: DueCheckpoint[] = [];
 
         if (
           isDueForCheckpoint(
             ageHours,
             project.measured_24h_at,
-            20,
-            30
+            youtubeLearningCheckpointWindows["24h"].minAgeHours,
+            youtubeLearningCheckpointWindows["24h"].maxAgeHours
           )
         ) {
           checkpoints.push("24h");
@@ -307,8 +368,8 @@ export async function GET(request: Request) {
           isDueForCheckpoint(
             ageHours,
             project.measured_72h_at,
-            60,
-            84
+            youtubeLearningCheckpointWindows["72h"].minAgeHours,
+            youtubeLearningCheckpointWindows["72h"].maxAgeHours
           )
         ) {
           checkpoints.push("72h");
@@ -318,33 +379,43 @@ export async function GET(request: Request) {
           isDueForCheckpoint(
             ageHours,
             project.measured_7d_at,
-            156,
-            180
+            youtubeLearningCheckpointWindows["7d"].minAgeHours,
+            youtubeLearningCheckpointWindows["7d"].maxAgeHours
           )
         ) {
           checkpoints.push("7d");
         }
 
         if (!checkpoints.length) {
-          return null;
+          continue;
         }
 
-        return {
+        validDue.push({
           projectId: project.id,
           userId: project.user_id,
+          publishedVideoId:
+            project.published_video_id,
           ageHours: Number(
             ageHours.toFixed(1)
           ),
           checkpoints,
-        };
-      })
-      .filter(Boolean);
+        });
+      } catch (error) {
+        console.error(
+          "Learning bootstrap failed:",
+          project.id,
+          error
+        );
 
-    const validDue =
-      due.filter(
-        (item): item is DueProject =>
-          item !== null
-      );
+        bootstrapFailures.push({
+          projectId: project.id,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Unknown bootstrap error",
+        });
+      }
+    }
 
     const results: Array<{
       projectId: string;
@@ -381,6 +452,10 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       scanned: projects?.length ?? 0,
+      bootstrappedCount,
+      bootstrapFailedCount:
+        bootstrapFailures.length,
+      bootstrapFailures,
       dueCount: validDue.length,
       syncedCount: results.filter(
         (item) => !item.error

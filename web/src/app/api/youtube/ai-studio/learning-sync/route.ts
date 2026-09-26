@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
 import { createAuthenticatedYouTubeClient } from "@/lib/youtube/client";
+import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
 
 export async function POST(request: Request) {
   try {
@@ -262,24 +263,30 @@ export async function POST(request: Request) {
       const checkpointConfigs = [
         {
           key: "24h",
-          minAge: 20,
-          maxAge: 30,
+          minAge:
+            youtubeLearningCheckpointWindows["24h"].minAgeHours,
+          maxAge:
+            youtubeLearningCheckpointWindows["24h"].maxAgeHours,
           viewsField: "views_24h",
           ratioField: "ratio_24h",
           measuredField: "measured_24h_at",
         },
         {
           key: "72h",
-          minAge: 60,
-          maxAge: 84,
+          minAge:
+            youtubeLearningCheckpointWindows["72h"].minAgeHours,
+          maxAge:
+            youtubeLearningCheckpointWindows["72h"].maxAgeHours,
           viewsField: "views_72h",
           ratioField: "ratio_72h",
           measuredField: "measured_72h_at",
         },
         {
           key: "7d",
-          minAge: 156,
-          maxAge: 180,
+          minAge:
+            youtubeLearningCheckpointWindows["7d"].minAgeHours,
+          maxAge:
+            youtubeLearningCheckpointWindows["7d"].maxAgeHours,
           viewsField: "views_7d",
           ratioField: "ratio_7d",
           measuredField: "measured_7d_at",
