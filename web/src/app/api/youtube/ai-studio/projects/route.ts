@@ -34,6 +34,26 @@ export async function GET(request: Request) {
         opportunity,
         saturation,
         cluster_keywords,
+        predicted_opportunity_score,
+        predicted_channel_fit,
+        published_video_id,
+        actual_views,
+        actual_performance_ratio,
+        learning_status,
+        learning_summary,
+        measured_at,
+        published_at,
+        measurement_age_hours,
+        views_24h,
+        views_72h,
+        views_7d,
+        ratio_24h,
+        ratio_72h,
+        ratio_7d,
+        measured_24h_at,
+        measured_72h_at,
+        measured_7d_at,
+
         recommended_angle,
         why_this_angle,
         titles,
@@ -87,6 +107,26 @@ export async function GET(request: Request) {
         opportunity,
         saturation,
         cluster_keywords,
+        predicted_opportunity_score,
+        predicted_channel_fit,
+        published_video_id,
+        actual_views,
+        actual_performance_ratio,
+        learning_status,
+        learning_summary,
+        measured_at,
+        published_at,
+        measurement_age_hours,
+        views_24h,
+        views_72h,
+        views_7d,
+        ratio_24h,
+        ratio_72h,
+        ratio_7d,
+        measured_24h_at,
+        measured_72h_at,
+        measured_7d_at,
+
         recommended_angle,
         why_this_angle,
         titles,
@@ -296,6 +336,179 @@ export async function POST(request: Request) {
           error instanceof Error
             ? error.message
             : "Failed to create AI Studio project.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json();
+
+    const projectId =
+      typeof body?.projectId === "string"
+        ? body.projectId.trim()
+        : "";
+
+    const publishedVideoInput =
+      typeof body?.publishedVideo === "string"
+        ? body.publishedVideo.trim()
+        : "";
+
+    if (!projectId || !publishedVideoInput) {
+      return NextResponse.json(
+        {
+          error:
+            "Project ID and published YouTube video are required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    function extractYouTubeVideoId(value: string) {
+      const raw = value.trim();
+
+      if (/^[a-zA-Z0-9_-]{11}$/.test(raw)) {
+        return raw;
+      }
+
+      try {
+        const url = new URL(raw);
+
+        if (url.hostname.includes("youtu.be")) {
+          const id = url.pathname
+            .split("/")
+            .filter(Boolean)[0];
+
+          return id &&
+            /^[a-zA-Z0-9_-]{11}$/.test(id)
+            ? id
+            : null;
+        }
+
+        const queryId = url.searchParams.get("v");
+
+        if (
+          queryId &&
+          /^[a-zA-Z0-9_-]{11}$/.test(queryId)
+        ) {
+          return queryId;
+        }
+
+        const parts = url.pathname
+          .split("/")
+          .filter(Boolean);
+
+        const candidate =
+          parts.find(
+            (part) =>
+              /^[a-zA-Z0-9_-]{11}$/.test(part)
+          ) ?? null;
+
+        return candidate;
+      } catch {
+        return null;
+      }
+    }
+
+    const publishedVideoId =
+      extractYouTubeVideoId(
+        publishedVideoInput
+      );
+
+    if (!publishedVideoId) {
+      return NextResponse.json(
+        {
+          error:
+            "Enter a valid YouTube URL or 11-character video ID.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { data: project, error: findError } =
+      await supabase
+        .from("youtube_ai_projects")
+        .select("id, source_type")
+        .eq("id", projectId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+    if (findError) {
+      throw findError;
+    }
+
+    if (!project) {
+      return NextResponse.json(
+        { error: "Project not found." },
+        { status: 404 }
+      );
+    }
+
+    if (project.source_type !== "growth") {
+      return NextResponse.json(
+        {
+          error:
+            "Learning Memory is only available for Growth projects.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { error: updateError } =
+      await supabase
+        .from("youtube_ai_projects")
+        .update({
+          published_video_id:
+            publishedVideoId,
+          learning_status:
+            "published",
+          actual_views: null,
+          actual_performance_ratio: null,
+          learning_summary: null,
+          measured_at: null,
+          updated_at:
+            new Date().toISOString(),
+        })
+        .eq("id", projectId)
+        .eq("user_id", user.id);
+
+    if (updateError) {
+      throw updateError;
+    }
+
+    return NextResponse.json({
+      success: true,
+      publishedVideoId,
+      learningStatus: "published",
+    });
+  } catch (error) {
+    console.error(
+      "Published video link failed:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to link published video.",
       },
       { status: 500 }
     );

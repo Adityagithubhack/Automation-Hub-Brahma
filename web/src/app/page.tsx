@@ -329,14 +329,253 @@ function calculateGrowthChannelFit(
 }
 
 
+function calculateGrowthLearningAdjustment(
+  trend: TrendVideo,
+  learnedProjects: SavedYoutubeProject[]
+) {
+  const trendTokens = new Set(
+    normalizeGrowthTokens(
+      [
+        trend.title,
+        ...(trend.clusterKeywords ?? []),
+      ].join(" ")
+    )
+  );
+
+  if (trendTokens.size === 0) {
+    return {
+      adjustment: 0,
+      matchedLearnings: 0,
+      learnedPerformanceRatio: null as number | null,
+      bestMatchTitle: null as string | null,
+      bestMatchSimilarity: null as number | null,
+      bestMatchPerformanceRatio: null as number | null,
+      learningConfidence: "none" as
+        | "none"
+        | "low"
+        | "medium"
+        | "high",
+    };
+  }
+
+  const matches = learnedProjects
+    .filter(
+      (project) =>
+        project.source_type === "growth" &&
+        project.learning_status === "learned" &&
+        Number.isFinite(
+          Number(project.actual_performance_ratio)
+        )
+    )
+    .map((project) => {
+      const projectTokens = new Set(
+        normalizeGrowthTokens(
+          [
+            project.source_video_title ?? "",
+            ...(project.cluster_keywords ?? []),
+          ].join(" ")
+        )
+      );
+
+      if (projectTokens.size === 0) {
+        return null;
+      }
+
+      let overlap = 0;
+
+      for (const token of trendTokens) {
+        if (projectTokens.has(token)) {
+          overlap += 1;
+        }
+      }
+
+      const similarity =
+        overlap /
+        Math.max(
+          1,
+          Math.min(
+            trendTokens.size,
+            projectTokens.size
+          )
+        );
+
+      if (similarity < 0.2) {
+        return null;
+      }
+
+      return {
+        similarity,
+        performanceRatio: Number(
+          project.actual_performance_ratio
+        ),
+        predictedOpportunity: Number(
+          project.predicted_opportunity_score ?? 0
+        ),
+        predictedChannelFit: Number(
+          project.predicted_channel_fit ?? 0
+        ),
+        measuredAt: project.measured_at,
+        title: project.source_video_title,
+      };
+    })
+    .filter(
+      (
+        item
+      ): item is {
+        similarity: number;
+        performanceRatio: number;
+        predictedOpportunity: number;
+        predictedChannelFit: number;
+        measuredAt: string | null;
+        title: string;
+      } => item !== null
+    );
+
+  if (!matches.length) {
+    return {
+      adjustment: 0,
+      matchedLearnings: 0,
+      learnedPerformanceRatio: null as number | null,
+      bestMatchTitle: null as string | null,
+      bestMatchSimilarity: null as number | null,
+      bestMatchPerformanceRatio: null as number | null,
+      learningConfidence: "none" as
+        | "none"
+        | "low"
+        | "medium"
+        | "high",
+    };
+  }
+
+  const weightedMatches = matches.map((item) => {
+    const predictedHigh =
+      item.predictedOpportunity >= 60;
+
+    const actuallyStrong =
+      item.performanceRatio >= 1;
+
+    const predictionReliability =
+      predictedHigh === actuallyStrong
+        ? 1
+        : 0.55;
+
+    const channelFitReliability =
+      0.75 +
+      Math.max(
+        0,
+        Math.min(100, item.predictedChannelFit)
+      ) /
+        400;
+
+    const measuredTime = item.measuredAt
+      ? new Date(item.measuredAt).getTime()
+      : NaN;
+
+    const ageDays = Number.isFinite(measuredTime)
+      ? Math.max(
+          0,
+          (Date.now() - measuredTime) /
+            (1000 * 60 * 60 * 24)
+        )
+      : null;
+
+    const recencyReliability =
+      ageDays === null
+        ? 0.75
+        : Math.max(
+            0.5,
+            Math.exp(-ageDays / 180)
+          );
+
+    const weight =
+      item.similarity *
+      predictionReliability *
+      channelFitReliability *
+      recencyReliability;
+
+    return {
+      ...item,
+      weight,
+    };
+  });
+
+  const totalWeight = weightedMatches.reduce(
+    (sum, item) => sum + item.weight,
+    0
+  );
+
+  const weightedPerformanceRatio =
+    weightedMatches.reduce(
+      (sum, item) =>
+        sum +
+        item.performanceRatio *
+          item.weight,
+      0
+    ) / Math.max(totalWeight, 0.0001);
+
+  const evidenceStrength = Math.min(
+    1,
+    totalWeight / 3
+  );
+
+  const rawAdjustment =
+    (weightedPerformanceRatio - 1) *
+    8 *
+    evidenceStrength;
+
+  const adjustment = Math.round(
+    Math.max(-8, Math.min(8, rawAdjustment))
+  );
+
+  const bestMatch = [...weightedMatches].sort(
+    (a, b) =>
+      b.weight - a.weight ||
+      b.similarity - a.similarity
+  )[0];
+
+  const learningConfidence =
+    totalWeight >= 4
+      ? ("high" as const)
+      : totalWeight >= 1.5
+        ? ("medium" as const)
+        : ("low" as const);
+
+  return {
+    adjustment,
+    matchedLearnings: matches.length,
+    learnedPerformanceRatio: Number(
+      weightedPerformanceRatio.toFixed(2)
+    ),
+    bestMatchTitle: bestMatch?.title ?? null,
+    bestMatchSimilarity: bestMatch
+      ? Math.round(bestMatch.similarity * 100)
+      : null,
+    bestMatchPerformanceRatio:
+      bestMatch?.performanceRatio ?? null,
+    learningConfidence,
+  };
+}
+
 type GrowthRecommendation = {
   video: TrendVideo;
+  baseOpportunityScore: number;
+  learningAdjustment: number;
   opportunityScore: number;
   channelFit: number;
   momentumScore: number;
   opportunitySignalScore: number;
   saturationScore: number;
   globalReachScore: number;
+  matchedLearnings: number;
+  learnedPerformanceRatio: number | null;
+  bestMatchTitle: string | null;
+  bestMatchSimilarity: number | null;
+  bestMatchPerformanceRatio: number | null;
+  learningConfidence:
+    | "none"
+    | "low"
+    | "medium"
+    | "high";
 };
 
 function calculateGrowthOpportunityScore(
@@ -367,15 +606,16 @@ function calculateGrowthOpportunityScore(
           ? 55
           : 25;
 
-  // Lower saturation means more room to enter.
-  const saturationScore =
-    trend.saturation === "Low"
-      ? 100
-      : trend.saturation === "Medium"
-        ? 55
-        : trend.saturation === "High"
-          ? 20
-          : 50;
+  // saturationScore is topic density:
+  // 0 = low saturation, 100 = highly saturated.
+  // Invert it because lower competition is better for growth.
+  const saturationScore = Math.max(
+    0,
+    Math.min(
+      100,
+      100 - (trend.saturationScore ?? 0)
+    )
+  );
 
   const globalReachScore =
     Math.round(
@@ -389,22 +629,30 @@ function calculateGrowthOpportunityScore(
     );
 
   const opportunityScore =
-    trend.trendScore * 0.35 +
-    channelFit * 0.25 +
-    momentumScore * 0.15 +
-    opportunitySignalScore * 0.1 +
-    saturationScore * 0.1 +
-    globalReachScore * 0.05;
+    trend.trendScore * 0.45 +
+    channelFit * 0.30 +
+    saturationScore * 0.15 +
+    globalReachScore * 0.10;
+
+  const baseOpportunityScore =
+    Math.round(opportunityScore);
 
   return {
     video: trend,
-    opportunityScore:
-      Math.round(opportunityScore),
+    baseOpportunityScore,
+    learningAdjustment: 0,
+    opportunityScore: baseOpportunityScore,
     channelFit,
     momentumScore,
     opportunitySignalScore,
     saturationScore,
     globalReachScore,
+    matchedLearnings: 0,
+    learnedPerformanceRatio: null,
+    bestMatchTitle: null,
+    bestMatchSimilarity: null,
+    bestMatchPerformanceRatio: null,
+    learningConfidence: "none",
   };
 }
 
@@ -518,6 +766,20 @@ type SavedYoutubeProject = {
   opportunity: TrendVideo["opportunity"];
   saturation: TrendVideo["saturation"] | null;
   cluster_keywords: string[] | null;
+
+  predicted_opportunity_score: number | null;
+  predicted_channel_fit: number | null;
+  published_video_id: string | null;
+  actual_views: number | null;
+  actual_performance_ratio: number | null;
+  learning_status:
+    | "pending"
+    | "published"
+    | "measuring"
+    | "learned"
+    | null;
+  learning_summary: string | null;
+  measured_at: string | null;
   recommended_angle: string;
   why_this_angle: string;
   titles: string[];
@@ -736,6 +998,16 @@ export default function Home() {
     useState<any | null>(null);
 
   const [growthAiStrategyVideoId, setGrowthAiStrategyVideoId] =
+    useState<string | null>(null);
+
+  const [growthRecommendationPage, setGrowthRecommendationPage] =
+    useState(0);
+
+  const [growthRecommendationJump, setGrowthRecommendationJump] =
+    useState("");
+
+
+  const [manualMarketFitVideoId, setManualMarketFitVideoId] =
     useState<string | null>(null);
 
   const [trendRegionCount, setTrendRegionCount] = useState(0);
@@ -1955,6 +2227,10 @@ export default function Home() {
             sourceType: "growth",
             video: recommendation.video,
             strategy: growthAiStrategy,
+            predictedOpportunityScore:
+              recommendation.opportunityScore,
+            predictedChannelFit:
+              recommendation.channelFit,
           }),
         }
       );
@@ -2157,22 +2433,452 @@ export default function Home() {
     }
   }
 
-  const growthRecommendations: GrowthRecommendation[] =
+  const growthLearningProfile = (() => {
+    const learnedProjects = savedYoutubeProjects.filter(
+      (project) =>
+        project.source_type === "growth" &&
+        project.learning_status === "learned" &&
+        Number.isFinite(
+          Number(project.actual_performance_ratio)
+        )
+    );
+
+    if (!learnedProjects.length) {
+      return {
+        learnedCount: 0,
+        averagePredictedOpportunity: 0,
+        averagePredictedChannelFit: 0,
+        averageActualPerformanceRatio: 0,
+        predictionAccuracy: 0,
+        confidence: "none" as const,
+      };
+    }
+
+    const average = (
+      values: number[]
+    ) =>
+      values.length
+        ? values.reduce((sum, value) => sum + value, 0) /
+          values.length
+        : 0;
+
+    const predictedOpportunityValues =
+      learnedProjects
+        .map((project) =>
+          Number(project.predicted_opportunity_score)
+        )
+        .filter(Number.isFinite);
+
+    const predictedChannelFitValues =
+      learnedProjects
+        .map((project) =>
+          Number(project.predicted_channel_fit)
+        )
+        .filter(Number.isFinite);
+
+    const actualPerformanceValues =
+      learnedProjects
+        .map((project) =>
+          Number(project.actual_performance_ratio)
+        )
+        .filter(Number.isFinite);
+
+    const learnedCount = learnedProjects.length;
+
+    const alignedPredictions =
+      learnedProjects.filter((project) => {
+        const predicted = Number(
+          project.predicted_opportunity_score ?? 0
+        );
+
+        const actual = Number(
+          project.actual_performance_ratio ?? 0
+        );
+
+        return (
+          (predicted >= 60) ===
+          (actual >= 1)
+        );
+      }).length;
+
+    const predictionAccuracy = Math.round(
+      (alignedPredictions /
+        Math.max(1, learnedCount)) *
+        100
+    );
+
+    return {
+      learnedCount,
+      averagePredictedOpportunity: Math.round(
+        average(predictedOpportunityValues)
+      ),
+      averagePredictedChannelFit: Math.round(
+        average(predictedChannelFitValues)
+      ),
+      averageActualPerformanceRatio: Number(
+        average(actualPerformanceValues).toFixed(2)
+      ),
+      predictionAccuracy,
+      confidence:
+        learnedCount >= 10
+          ? ("high" as const)
+          : learnedCount >= 4
+          ? ("medium" as const)
+          : ("low" as const),
+    };
+  })();
+
+  const learnedGrowthProjects =
+    savedYoutubeProjects.filter(
+      (project) =>
+        project.source_type === "growth" &&
+        project.learning_status === "learned" &&
+        Number.isFinite(
+          Number(project.actual_performance_ratio)
+        )
+    );
+
+  const recentGrowthLearnings =
+    savedYoutubeProjects
+      .filter(
+        (project) =>
+          project.source_type === "growth" &&
+          project.learning_status === "learned"
+      )
+      .sort((a, b) => {
+        const aTime = a.measured_at
+          ? new Date(a.measured_at).getTime()
+          : 0;
+
+        const bTime = b.measured_at
+          ? new Date(b.measured_at).getTime()
+          : 0;
+
+        return bTime - aTime;
+      })
+      .slice(0, 5);
+
+  const allGrowthRecommendations: GrowthRecommendation[] =
     youtubeGrowthData && youtubeGrowthTrends.length > 0
       ? youtubeGrowthTrends
-          .map((trend) =>
-            calculateGrowthOpportunityScore(
-              trend,
-              youtubeGrowthData.videos ?? []
-            )
-          )
+          .map((trend) => {
+            const base =
+              calculateGrowthOpportunityScore(
+                trend,
+                youtubeGrowthData.videos ?? []
+              );
+
+            const learning =
+              calculateGrowthLearningAdjustment(
+                trend,
+                learnedGrowthProjects
+              );
+
+            const personalizedScore = Math.max(
+              0,
+              Math.min(
+                100,
+                base.baseOpportunityScore +
+                  learning.adjustment
+              )
+            );
+
+            return {
+              ...base,
+              learningAdjustment:
+                learning.adjustment,
+              opportunityScore:
+                personalizedScore,
+              matchedLearnings:
+                learning.matchedLearnings,
+              learnedPerformanceRatio:
+                learning.learnedPerformanceRatio,
+              bestMatchTitle:
+                learning.bestMatchTitle,
+              bestMatchSimilarity:
+                learning.bestMatchSimilarity,
+              bestMatchPerformanceRatio:
+                learning.bestMatchPerformanceRatio,
+              learningConfidence:
+                learning.learningConfidence,
+            };
+          })
           .sort(
             (a, b) =>
               b.opportunityScore - a.opportunityScore ||
               b.video.trendScore - a.video.trendScore
           )
-          .slice(0, 5)
       : [];
+
+  const growthRecommendationBatchSize = 5;
+
+  const growthRecommendationPageCount = Math.max(
+    1,
+    Math.ceil(
+      allGrowthRecommendations.length /
+        growthRecommendationBatchSize
+    )
+  );
+
+  const safeGrowthRecommendationPage = Math.min(
+    growthRecommendationPage,
+    growthRecommendationPageCount - 1
+  );
+
+  const growthRecommendations =
+    allGrowthRecommendations.slice(
+      safeGrowthRecommendationPage *
+        growthRecommendationBatchSize,
+      (safeGrowthRecommendationPage + 1) *
+        growthRecommendationBatchSize
+    );
+
+
+  const nextGrowthRecommendation =
+    allGrowthRecommendations[0] ?? null;
+
+
+  const channelMarketFit = (() => {
+    if (!allGrowthRecommendations.length) {
+      return null;
+    }
+
+    const top = allGrowthRecommendations.slice(0, 10);
+
+    const averageFit =
+      top.reduce(
+        (sum, item) => sum + item.channelFit,
+        0
+      ) / top.length;
+
+    const autoBest = [...allGrowthRecommendations]
+      .sort(
+        (a, b) =>
+          b.channelFit - a.channelFit ||
+          b.opportunityScore - a.opportunityScore
+      )[0];
+
+    const manualBest =
+      manualMarketFitVideoId
+        ? allGrowthRecommendations.find(
+            (item) =>
+              item.video.id === manualMarketFitVideoId
+          ) ?? null
+        : null;
+
+    const best = manualBest ?? autoBest;
+
+    return {
+      averageFit: Math.round(averageFit),
+      bestTitle:
+        best
+          ? best.video.title
+          : null,
+      bestFit: best?.channelFit ?? 0,
+      bestVideoId: best?.video.id ?? null,
+      isManual: Boolean(manualBest),
+      message:
+        averageFit >= 60
+          ? "Strong channel-market alignment. Double down on adjacent winning topics."
+          : averageFit >= 35
+            ? "Moderate alignment. Keep your core niche, but test adjacent trend clusters."
+            : "Weak current alignment. Explore broader adjacent topics before scaling.",
+    };
+  })();
+
+
+  const exploreExploitMix = (() => {
+    if (!youtubeGrowthData) {
+      return null;
+    }
+
+    const analyzed = Number(
+      youtubeGrowthData.analyzedVideos ?? 0
+    );
+
+    const winners = Number(
+      youtubeGrowthData.summary?.winners ?? 0
+    );
+
+    const normal = Number(
+      youtubeGrowthData.summary?.normal ?? 0
+    );
+
+    const underperformers = Number(
+      youtubeGrowthData.summary?.underperformers ?? 0
+    );
+
+    if (analyzed < 5) {
+      return {
+        exploit: 60,
+        explore: 40,
+        note:
+          "Early-stage channel: keep a stable core while testing more new topics.",
+      };
+    }
+
+    if (winners > underperformers) {
+      return {
+        exploit: 75,
+        explore: 25,
+        note:
+          "Your proven patterns are working. Lean into them while keeping room for experiments.",
+      };
+    }
+
+    if (underperformers > winners) {
+      return {
+        exploit: 50,
+        explore: 50,
+        note:
+          "Current patterns are not clearly winning. Increase experimentation to find stronger topics.",
+      };
+    }
+
+    return {
+      exploit: 65,
+      explore: 35,
+      note:
+        "Keep most uploads around proven themes while exploring adjacent opportunities.",
+    };
+  })();
+
+  const growthDataConfidence = (() => {
+    if (!youtubeGrowthData) {
+      return null;
+    }
+
+    const videos = youtubeGrowthData.videos ?? [];
+    const analyzed = Number(
+      youtubeGrowthData.analyzedVideos ?? videos.length ?? 0
+    );
+
+    const totalSampleViews = videos.reduce(
+      (sum: number, video: any) =>
+        sum + Number(video.views ?? 0),
+      0
+    );
+
+    const averageViews = Number(
+      youtubeGrowthData.baseline?.averageViews ?? 0
+    );
+
+    const ratios = videos
+      .map((video: any) =>
+        Number(video.performanceRatio ?? 0)
+      )
+      .filter((value: number) =>
+        Number.isFinite(value)
+      );
+
+    const ratioSpread =
+      ratios.length > 1
+        ? Math.max(...ratios) - Math.min(...ratios)
+        : 0;
+
+    let score = 0;
+
+    score += Math.min(40, analyzed * 4);
+    score += Math.min(25, totalSampleViews / 200);
+    score += Math.min(20, averageViews / 100);
+
+    if (ratios.length >= 3) {
+      score += Math.min(15, ratioSpread * 10);
+    }
+
+    const roundedScore = Math.max(
+      0,
+      Math.min(100, Math.round(score))
+    );
+
+    return {
+      score: roundedScore,
+      label:
+        roundedScore >= 70
+          ? "High confidence"
+          : roundedScore >= 40
+            ? "Medium confidence"
+            : "Low confidence",
+      detail:
+        roundedScore >= 70
+          ? "Brahma has enough recent performance evidence for stronger recommendations."
+          : roundedScore >= 40
+            ? "Brahma has a usable sample, but more uploads will improve reliability."
+            : "More uploads and performance history will improve pattern detection.",
+    };
+  })();
+
+  const growthBottleneck = (() => {
+    if (!youtubeGrowthData) {
+      return null;
+    }
+
+    const analyzed = Number(
+      youtubeGrowthData.analyzedVideos ?? 0
+    );
+
+    const engagement = Number(
+      youtubeGrowthData.baseline?.overallEngagementRate ?? 0
+    );
+
+    const winners = Number(
+      youtubeGrowthData.summary?.winners ?? 0
+    );
+
+    const underperformers = Number(
+      youtubeGrowthData.summary?.underperformers ?? 0
+    );
+
+    const confidenceScore =
+      growthDataConfidence?.score ?? 0;
+
+    const tentative =
+      confidenceScore < 70;
+
+    if (confidenceScore < 40) {
+      return {
+        label: "Early signal",
+        detail:
+          "Brahma does not have enough evidence yet to identify a reliable growth bottleneck. Keep publishing so the diagnosis can improve.",
+      };
+    }
+
+    if (engagement < 2) {
+      return {
+        label: tentative
+          ? "Engagement bottleneck · tentative"
+          : "Engagement bottleneck",
+        detail:
+          "Audience response currently looks like the main constraint. Improve hooks, retention and interaction before scaling reach.",
+      };
+    }
+
+    if (winners === 0 && underperformers > 0) {
+      return {
+        label: tentative
+          ? "Discovery bottleneck · tentative"
+          : "Discovery bottleneck",
+        detail:
+          "Audience response is acceptable, but recent uploads are not consistently breaking above your channel baseline.",
+      };
+    }
+
+    if (winners > 0 && engagement >= 2) {
+      return {
+        label: tentative
+          ? "Scaling opportunity · tentative"
+          : "Scaling opportunity",
+        detail:
+          "Positive performance signals are emerging. Repeat the strongest topics and formats while testing adjacent trends.",
+      };
+    }
+
+    return {
+      label: "Stable signal",
+      detail:
+        "No single growth constraint dominates yet. Keep publishing while Brahma collects more performance evidence.",
+    };
+  })();
 
   return (
     <div className="appShell">
@@ -2583,86 +3289,874 @@ export default function Home() {
 
             {youtubeGrowthData && (
               <>
-                <div className="youtubeComingSoon">
-                  <span className="cardEyebrow">BRAHMA GROWTH ENGINE</span>
-                  <h3>
-                    {youtubeGrowthData.channel?.title ?? "Your channel"} growth
-                    intelligence
-                  </h3>
-                  <p>
-                    Based on {youtubeGrowthData.analyzedVideos ?? 0} recent
-                    videos from your connected YouTube channel.
-                  </p>
-                </div>
+                <section
+                  className="contentSection"
+                  style={{
+                    padding: "26px 28px",
+                    borderRadius: "20px",
+                    borderLeft: "5px solid #2563eb",
+                    background:
+                      "linear-gradient(135deg, rgba(37,99,235,0.08), rgba(124,58,237,0.04))",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "20px",
+                      alignItems: "flex-start",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div>
+                      <span className="cardEyebrow">BRAHMA GROWTH ENGINE</span>
+                      <h2
+                        style={{
+                          marginBottom: "7px",
+                          fontSize: "28px",
+                          fontWeight: 800,
+                          letterSpacing: "-0.02em",
+                        }}
+                      >
+                        {youtubeGrowthData.channel?.title ?? "Your channel"}{" "}
+                        <span style={{ opacity: 0.72 }}>
+                          Growth Pulse
+                        </span>
+                      </h2>
+                      <p style={{ margin: 0, opacity: 0.72 }}>
+                        {youtubeGrowthData.analyzedVideos ?? 0} recent video
+                        {(youtubeGrowthData.analyzedVideos ?? 0) === 1 ? "" : "s"} analyzed
+                      </p>
+                    </div>
 
-                <section className="statsGrid">
+                    <div
+                      style={{
+                        minWidth: "180px",
+                        padding: "12px 14px",
+                        border: "1px solid var(--border)",
+                        borderRadius: "12px",
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: "12px",
+                          fontWeight: 800,
+                          opacity: 0.9,
+                          letterSpacing: "0.06em",
+                          marginBottom: "6px",
+                        }}
+                      >
+                        DATA CONFIDENCE
+                      </span>
+                      <strong
+                        style={{
+                          display: "inline-block",
+                          marginTop: "2px",
+                          padding: "5px 10px",
+                          borderRadius: "999px",
+                          background: "rgba(37,99,235,0.10)",
+                          fontSize: "14px",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {growthDataConfidence?.label ?? "Low confidence"}
+                      </strong>
+
+                      <small
+                        style={{
+                          display: "block",
+                          marginTop: "6px",
+                          opacity: 0.8,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {growthDataConfidence?.score ?? 0}/100 confidence
+                      </small>
+
+                      <small
+                        style={{
+                          display: "block",
+                          marginTop: "4px",
+                          opacity: 0.65,
+                        }}
+                      >
+                        {growthDataConfidence?.detail ??
+                          "More channel data is needed."}
+                      </small>
+                    </div>
+                  </div>
+                </section>
+
+                {growthBottleneck && (
+                  <section
+                    style={{
+                      marginTop: "14px",
+                      marginBottom: "18px",
+                      padding: "18px 20px",
+                      borderRadius: "16px",
+                      background:
+                        growthBottleneck.label === "Early signal"
+                          ? "linear-gradient(135deg, rgba(37,99,235,0.10), rgba(124,58,237,0.07))"
+                          : "linear-gradient(135deg, rgba(15,23,42,0.96), rgba(30,41,59,0.94))",
+                      color:
+                        growthBottleneck.label === "Early signal"
+                          ? "var(--foreground)"
+                          : "white",
+                      border:
+                        growthBottleneck.label === "Early signal"
+                          ? "1px solid rgba(37,99,235,0.18)"
+                          : "1px solid transparent",
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: "block",
+                        fontSize: "11px",
+                        fontWeight: 700,
+                        letterSpacing: "0.12em",
+                        opacity: 0.65,
+                        marginBottom: "7px",
+                      }}
+                    >
+                      GROWTH BOTTLENECK
+                    </span>
+
+                    <strong
+                      style={{
+                        display: "block",
+                        fontSize: "20px",
+                        marginBottom: "6px",
+                      }}
+                    >
+                      {growthBottleneck.label}
+                    </strong>
+
+                    <small
+                      style={{
+                        display: "block",
+                        marginBottom: "8px",
+                        opacity: 0.68,
+                        fontWeight: 600,
+                      }}
+                    >
+                      Based on {growthDataConfidence?.score ?? 0}/100 data confidence
+                    </small>
+
+                    <p
+                      style={{
+                        margin: 0,
+                        maxWidth: "820px",
+                        lineHeight: 1.6,
+                        opacity: 0.78,
+                      }}
+                    >
+                      {growthBottleneck.detail}
+                    </p>
+                  </section>
+                )}
+
+                {exploreExploitMix && (
+                  <section
+                    className="contentSection"
+                    style={{
+                      padding: "20px",
+                      marginBottom: "18px",
+                    }}
+                  >
+                    <div className="sectionHeading">
+                      <div>
+                        <span className="cardEyebrow">
+                          CONTENT STRATEGY MIX
+                        </span>
+                        <h2>Explore vs Exploit</h2>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        height: "14px",
+                        overflow: "hidden",
+                        borderRadius: "999px",
+                        marginBottom: "14px",
+                        background: "rgba(148,163,184,0.16)",
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${exploreExploitMix.exploit}%`,
+                          background: "rgba(37,99,235,0.9)",
+                        }}
+                      />
+                      <div
+                        style={{
+                          width: `${exploreExploitMix.explore}%`,
+                          background: "rgba(124,58,237,0.85)",
+                        }}
+                      />
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        flexWrap: "wrap",
+                        marginBottom: "10px",
+                      }}
+                    >
+                      <strong>
+                        Exploit {exploreExploitMix.exploit}% · proven themes
+                      </strong>
+
+                      <strong>
+                        Explore {exploreExploitMix.explore}% · new opportunities
+                      </strong>
+                    </div>
+
+                    <p
+                      style={{
+                        margin: 0,
+                        opacity: 0.75,
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      {exploreExploitMix.note}
+                    </p>
+                  </section>
+                )}
+
+                <section
+                  className="contentSection"
+                  style={{
+                    padding: "20px",
+                    marginBottom: "18px",
+                  }}
+                >
+                  <div className="sectionHeading">
+                    <div>
+                      <span className="cardEyebrow">
+                        BRAHMA LEARNING PROFILE
+                      </span>
+                      <h2>
+                        What Brahma has learned from your channel
+                      </h2>
+                    </div>
+
+                    <strong
+                      style={{
+                        fontSize: "14px",
+                        textTransform: "capitalize",
+                      }}
+                    >
+                      {growthLearningProfile.confidence} confidence
+                    </strong>
+                  </div>
+
+                  {growthLearningProfile.learnedCount === 0 ? (
+                    <p
+                      style={{
+                        margin: 0,
+                        opacity: 0.72,
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      No learned videos yet. Publish a Growth project,
+                      link the YouTube video, and sync its actual results
+                      to start training Brahma on your channel.
+                    </p>
+                  ) : (
+                    <>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "repeat(4, minmax(0, 1fr))",
+                          gap: "12px",
+                        }}
+                      >
+                        <div className="statCard">
+                          <span>Learned videos</span>
+                          <strong>
+                            {growthLearningProfile.learnedCount}
+                          </strong>
+                        </div>
+
+                        <div className="statCard">
+                          <span>Avg predicted opportunity</span>
+                          <strong>
+                            {
+                              growthLearningProfile.averagePredictedOpportunity
+                            }
+                            /100
+                          </strong>
+                        </div>
+
+                        <div className="statCard">
+                          <span>Avg channel fit</span>
+                          <strong>
+                            {
+                              growthLearningProfile.averagePredictedChannelFit
+                            }
+                            %
+                          </strong>
+                        </div>
+
+                        <div className="statCard">
+                          <span>Avg actual performance</span>
+                          <strong>
+                            {
+                              growthLearningProfile.averageActualPerformanceRatio
+                            }
+                            ×
+                          </strong>
+                        </div>
+
+                        <div className="statCard">
+                          <span>Prediction accuracy</span>
+                          <strong>
+                            {
+                              growthLearningProfile.predictionAccuracy
+                            }
+                            %
+                          </strong>
+                        </div>
+                      </div>
+
+                      <p
+                        style={{
+                          marginTop: "14px",
+                          marginBottom: 0,
+                          opacity: 0.72,
+                          lineHeight: 1.6,
+                        }}
+                      >
+                        Future Growth scores can now be adjusted using
+                        similar topics that Brahma has already measured
+                        on this channel.
+                      </p>
+                    </>
+                  )}
+                </section>
+
+                {recentGrowthLearnings.length > 0 && (
+                  <section
+                    className="contentSection"
+                    style={{
+                      padding: "20px",
+                      marginBottom: "18px",
+                    }}
+                  >
+                    <div className="sectionHeading">
+                      <div>
+                        <span className="cardEyebrow">
+                          RECENT LEARNINGS
+                        </span>
+                        <h2>
+                          What Brahma learned from recent uploads
+                        </h2>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gap: "12px",
+                      }}
+                    >
+                      {recentGrowthLearnings.map((project) => (
+                        <div
+                          key={project.id}
+                          className="statCard"
+                          style={{
+                            padding: "16px",
+                          }}
+                        >
+                          <strong
+                            style={{
+                              display: "block",
+                              fontSize: "16px",
+                              lineHeight: 1.4,
+                            }}
+                          >
+                            {project.source_video_title}
+                          </strong>
+
+                          <div
+                            style={{
+                              marginTop: "10px",
+                              display: "flex",
+                              gap: "10px",
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                            }}
+                          >
+                            {(() => {
+                              const ratio = Number(
+                                project.actual_performance_ratio ?? 0
+                              );
+
+                              const signal =
+                                ratio >= 1.5
+                                  ? "Strong positive"
+                                  : ratio >= 1
+                                    ? "Positive"
+                                    : ratio >= 0.75
+                                      ? "Neutral"
+                                      : "Negative";
+
+                              return (
+                                <span
+                                  style={{
+                                    fontSize: "12px",
+                                    fontWeight: 800,
+                                    padding: "4px 8px",
+                                    borderRadius: "999px",
+                                    background:
+                                      ratio >= 1
+                                        ? "rgba(34,197,94,0.10)"
+                                        : ratio >= 0.75
+                                          ? "rgba(245,158,11,0.10)"
+                                          : "rgba(239,68,68,0.10)",
+                                  }}
+                                >
+                                  {signal}
+                                </span>
+                              );
+                            })()}
+
+                            <span>
+                              Actual{" "}
+                              {Number(
+                                project.actual_performance_ratio ?? 0
+                              ).toFixed(2)}
+                              ×
+                            </span>
+
+                            <span>
+                              Predicted{" "}
+                              {project.predicted_opportunity_score ?? 0}
+                              /100
+                            </span>
+
+                            {(() => {
+                              const predicted =
+                                Number(
+                                  project.predicted_opportunity_score ?? 0
+                                );
+
+                              const actual =
+                                Number(
+                                  project.actual_performance_ratio ?? 0
+                                );
+
+                              const predictedStrong =
+                                predicted >= 60;
+
+                              const actuallyStrong =
+                                actual >= 1;
+
+                              const accurate =
+                                predictedStrong === actuallyStrong;
+
+                              return (
+                                <span
+                                  style={{
+                                    fontSize: "12px",
+                                    fontWeight: 800,
+                                    padding: "4px 8px",
+                                    borderRadius: "999px",
+                                    background: accurate
+                                      ? "rgba(37,99,235,0.10)"
+                                      : "rgba(245,158,11,0.10)",
+                                  }}
+                                >
+                                  {accurate
+                                    ? "Prediction aligned"
+                                    : "Prediction missed"}
+                                </span>
+                              );
+                            })()}
+
+                            <span>
+                              Channel fit{" "}
+                              {project.predicted_channel_fit ?? 0}%
+                            </span>
+                          </div>
+
+                          {project.learning_summary && (
+                            <p
+                              style={{
+                                marginTop: "10px",
+                                marginBottom: 0,
+                                opacity: 0.72,
+                                lineHeight: 1.6,
+                              }}
+                            >
+                              {project.learning_summary}
+                            </p>
+                          )}
+
+                          {project.measured_at && (
+                            <small
+                              style={{
+                                display: "block",
+                                marginTop: "10px",
+                                opacity: 0.55,
+                              }}
+                            >
+                              Measured{" "}
+                              {new Date(
+                                project.measured_at
+                              ).toLocaleString()}
+                            </small>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {channelMarketFit && (
+                  <section
+                    className="contentSection"
+                    style={{
+                      padding: "20px",
+                      marginBottom: "18px",
+                    }}
+                  >
+                    <div className="sectionHeading">
+                      <div>
+                        <span className="cardEyebrow">
+                          CHANNEL × MARKET FIT
+                        </span>
+                        <h2>
+                          How well your channel matches current demand
+                        </h2>
+                      </div>
+
+                      <strong
+                        style={{
+                          fontSize: "24px",
+                          fontWeight: 800,
+                        }}
+                      >
+                        {channelMarketFit.averageFit}%
+                      </strong>
+                    </div>
+
+                    <div
+                      style={{
+                        height: "10px",
+                        borderRadius: "999px",
+                        overflow: "hidden",
+                        background: "rgba(148,163,184,0.16)",
+                        marginBottom: "16px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${channelMarketFit.averageFit}%`,
+                          height: "100%",
+                          background:
+                            "linear-gradient(90deg, rgba(37,99,235,0.95), rgba(124,58,237,0.9))",
+                        }}
+                      />
+                    </div>
+
+                    <div
+                      style={{
+                        padding: "14px 16px",
+                        borderRadius: "12px",
+                        border: "1px solid var(--border)",
+                        marginBottom: "12px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          marginBottom: "8px",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: "12px",
+                            opacity: 0.65,
+                            fontWeight: 700,
+                          }}
+                        >
+                          BEST CURRENT MATCH
+                        </span>
+
+                        {channelMarketFit.isManual && (
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              padding: "4px 8px",
+                              borderRadius: "999px",
+                              background: "rgba(37,99,235,0.10)",
+                            }}
+                          >
+                            Manual pick
+                          </span>
+                        )}
+                      </div>
+
+                      <strong
+                        style={{
+                          display: "block",
+                          fontSize: "17px",
+                          lineHeight: 1.4,
+                        }}
+                      >
+                        {channelMarketFit.bestTitle ??
+                          "No strong channel match yet"}
+                      </strong>
+
+                      <small
+                        style={{
+                          display: "block",
+                          marginTop: "6px",
+                          opacity: 0.7,
+                        }}
+                      >
+                        {channelMarketFit.bestFit > 0
+                          ? `${channelMarketFit.bestFit}% channel fit`
+                          : "Brahma needs more channel-topic overlap"}
+                      </small>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          marginTop: "14px",
+                        }}
+                      >
+                        <select
+                          value={manualMarketFitVideoId ?? ""}
+                          onChange={(event) =>
+                            setManualMarketFitVideoId(
+                              event.target.value || null
+                            )
+                          }
+                          style={{
+                            minWidth: "240px",
+                            maxWidth: "100%",
+                            padding: "8px 10px",
+                            borderRadius: "8px",
+                            border: "1px solid var(--border)",
+                            background: "var(--background)",
+                          }}
+                        >
+                          <option value="">
+                            Change match...
+                          </option>
+
+                          {allGrowthRecommendations
+                            .slice(0, 30)
+                            .map((item) => (
+                              <option
+                                key={item.video.id}
+                                value={item.video.id}
+                              >
+                                #{item.video.rank} · {item.video.title}
+                              </option>
+                            ))}
+                        </select>
+
+                        {manualMarketFitVideoId && (
+                          <button
+                            type="button"
+                            className="secondaryButton"
+                            onClick={() =>
+                              setManualMarketFitVideoId(null)
+                            }
+                          >
+                            Reset to Brahma pick
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <p
+                      style={{
+                        margin: 0,
+                        opacity: 0.76,
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      {channelMarketFit.message}
+                    </p>
+                  </section>
+                )}
+
+                <section
+                  className="statsGrid"
+                  style={{
+                    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                  }}
+                >
                   <div className="statCard">
-                    <span>Subscribers</span>
-                    <strong>
+                    <span
+                        style={{
+                          fontWeight: 800,
+                          fontSize: "15px",
+                          color: "var(--foreground)",
+                        }}
+                      >
+                        Subscribers
+                      </span>
+                    <strong style={{ fontSize: "24px", fontWeight: 800 }}>
                       {Number(
                         youtubeGrowthData.channel?.subscribers ?? 0
                       ).toLocaleString()}
                     </strong>
-                    <small>Current channel audience</small>
+                    <small style={{ fontWeight: 600, opacity: 0.72 }}>
+                      Audience size
+                    </small>
                   </div>
 
                   <div className="statCard">
-                    <span>Channel views</span>
-                    <strong>
+                    <span
+                        style={{
+                          fontWeight: 800,
+                          fontSize: "15px",
+                          color: "var(--foreground)",
+                        }}
+                      >
+                        Total views
+                      </span>
+                    <strong style={{ fontSize: "24px", fontWeight: 800 }}>
                       {Number(
                         youtubeGrowthData.channel?.views ?? 0
                       ).toLocaleString()}
                     </strong>
-                    <small>Lifetime views</small>
+                    <small style={{ fontWeight: 600, opacity: 0.72 }}>
+                      Lifetime reach
+                    </small>
                   </div>
 
                   <div className="statCard">
-                    <span>Average views</span>
-                    <strong>
+                    <span
+                        style={{
+                          fontWeight: 800,
+                          fontSize: "15px",
+                          color: "var(--foreground)",
+                        }}
+                      >
+                        Average views
+                      </span>
+                    <strong style={{ fontSize: "24px", fontWeight: 800 }}>
                       {Math.round(
                         Number(
                           youtubeGrowthData.baseline?.averageViews ?? 0
                         )
                       ).toLocaleString()}
                     </strong>
-                    <small>Recent video baseline</small>
+                    <small style={{ fontWeight: 600, opacity: 0.72 }}>
+                      Recent baseline
+                    </small>
                   </div>
 
                   <div className="statCard">
-                    <span>Engagement rate</span>
-                    <strong>
+                    <span
+                        style={{
+                          fontWeight: 800,
+                          fontSize: "15px",
+                          color: "var(--foreground)",
+                        }}
+                      >
+                        Engagement
+                      </span>
+                    <strong style={{ fontSize: "24px", fontWeight: 800 }}>
                       {Number(
                         youtubeGrowthData.baseline?.overallEngagementRate ?? 0
                       ).toFixed(2)}
                       %
                     </strong>
-                    <small>Likes + comments / views</small>
+                    <small style={{ fontWeight: 600, opacity: 0.72 }}>
+                      Likes + comments / views
+                    </small>
                   </div>
                 </section>
 
-                <section className="statsGrid">
-                  <div className="statCard">
-                    <span>Winners</span>
-                    <strong>
-                      {youtubeGrowthData.summary?.winners ?? 0}
-                    </strong>
-                    <small>1.5× or more above baseline</small>
+                <section
+                  className="contentSection"
+                  style={{
+                    padding: "20px",
+                  }}
+                >
+                  <div className="sectionHeading">
+                    <div>
+                      <span className="cardEyebrow">PERFORMANCE DISTRIBUTION</span>
+                      <h2>How your recent uploads are performing</h2>
+                    </div>
                   </div>
 
-                  <div className="statCard">
-                    <span>Normal</span>
-                    <strong>
-                      {youtubeGrowthData.summary?.normal ?? 0}
-                    </strong>
-                    <small>Near channel baseline</small>
-                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                      gap: "12px",
+                    }}
+                  >
+                    <div className="statCard">
+                      <span
+                        style={{
+                          fontWeight: 800,
+                          fontSize: "15px",
+                          color: "var(--foreground)",
+                        }}
+                      >
+                        Winners
+                      </span>
+                      <strong style={{ fontSize: "22px", fontWeight: 800 }}>{youtubeGrowthData.summary?.winners ?? 0}</strong>
+                      <small style={{ fontWeight: 600, opacity: 0.72 }}>
+                        1.5×+ above baseline
+                      </small>
+                    </div>
 
-                  <div className="statCard">
-                    <span>Underperformers</span>
-                    <strong>
-                      {youtubeGrowthData.summary?.underperformers ?? 0}
-                    </strong>
-                    <small>Below 0.75× baseline</small>
+                    <div className="statCard">
+                      <span
+                        style={{
+                          fontWeight: 800,
+                          fontSize: "15px",
+                          color: "var(--foreground)",
+                        }}
+                      >
+                        Normal
+                      </span>
+                      <strong style={{ fontSize: "22px", fontWeight: 800 }}>{youtubeGrowthData.summary?.normal ?? 0}</strong>
+                      <small style={{ fontWeight: 600, opacity: 0.72 }}>
+                        Near baseline
+                      </small>
+                    </div>
+
+                    <div className="statCard">
+                      <span
+                        style={{
+                          fontWeight: 800,
+                          fontSize: "15px",
+                          color: "var(--foreground)",
+                        }}
+                      >
+                        Underperformers
+                      </span>
+                      <strong style={{ fontSize: "22px", fontWeight: 800 }}>
+                        {youtubeGrowthData.summary?.underperformers ?? 0}
+                      </strong>
+                      <small style={{ fontWeight: 600, opacity: 0.72 }}>
+                        Below 0.75× baseline
+                      </small>
+                    </div>
                   </div>
                 </section>
 
@@ -2680,25 +4174,183 @@ export default function Home() {
                     {(youtubeGrowthData.topPerformers ?? [])
                       .slice(0, 5)
                       .map((video: any) => (
-                        <div className="statCard" key={video.id}>
-                          <span>{video.title}</span>
-                          <strong>
-                            {Number(video.views ?? 0).toLocaleString()}
+                        <div
+                          className="statCard"
+                          key={video.id}
+                          style={{
+                            padding: "16px",
+                          }}
+                        >
+                          <img
+                            src={
+                              video.thumbnail ??
+                              `https://img.youtube.com/vi/${video.id}/hqdefault.jpg`
+                            }
+                            alt={video.title}
+                            loading="lazy"
+                            style={{
+                              width: "100%",
+                              aspectRatio: "16 / 9",
+                              objectFit: "cover",
+                              borderRadius: "12px",
+                              marginBottom: "14px",
+                            }}
+                          />
+
+                          <strong
+                            style={{
+                              display: "block",
+                              fontSize: "17px",
+                              lineHeight: 1.4,
+                              marginBottom: "12px",
+                            }}
+                          >
+                            {video.title}
                           </strong>
-                          <small>
-                            {Number(
-                              video.performanceRatio ?? 0
-                            ).toFixed(2)}
-                            × baseline ·{" "}
-                            {Number(
-                              video.engagementRate ?? 0
-                            ).toFixed(2)}
-                            % engagement
-                          </small>
+
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: "10px",
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontWeight: 800,
+                                fontSize: "16px",
+                              }}
+                            >
+                              {Number(video.views ?? 0).toLocaleString()} Views
+                            </span>
+
+                            <span>
+                              {Number(
+                                video.performanceRatio ?? 0
+                              ).toFixed(2)}
+                              × baseline
+                            </span>
+
+                            <span>
+                              {Number(
+                                video.engagementRate ?? 0
+                              ).toFixed(2)}
+                              % engagement
+                            </span>
+                          </div>
                         </div>
                       ))}
                   </div>
                 </section>
+
+                {nextGrowthRecommendation && (
+                  <section
+                    className="contentSection"
+                    style={{
+                      padding: "22px",
+                      background:
+                        "linear-gradient(135deg, rgba(37,99,235,0.07), rgba(124,58,237,0.05))",
+                    }}
+                  >
+                    <div className="sectionHeading">
+                      <div>
+                        <span className="cardEyebrow">
+                          NEXT UPLOAD BRIEF
+                        </span>
+                        <h2>Best opportunity to act on now</h2>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "220px 1fr",
+                        gap: "20px",
+                        alignItems: "start",
+                      }}
+                    >
+                      <img
+                        src={
+                          nextGrowthRecommendation.video.thumbnail ??
+                          `https://img.youtube.com/vi/${nextGrowthRecommendation.video.id}/hqdefault.jpg`
+                        }
+                        alt={nextGrowthRecommendation.video.title}
+                        style={{
+                          width: "100%",
+                          aspectRatio: "16 / 9",
+                          objectFit: "cover",
+                          borderRadius: "12px",
+                        }}
+                      />
+
+                      <div>
+                        <h3
+                          style={{
+                            marginTop: 0,
+                            marginBottom: "10px",
+                            fontSize: "21px",
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          {nextGrowthRecommendation.video.title}
+                        </h3>
+
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: "8px",
+                            flexWrap: "wrap",
+                            marginBottom: "12px",
+                          }}
+                        >
+                          <span className="cardEyebrow">
+                            Opportunity {nextGrowthRecommendation.opportunityScore}/100
+                          </span>
+
+                          <span className="cardEyebrow">
+                            Channel fit {nextGrowthRecommendation.channelFit}%
+                          </span>
+
+                          <span className="cardEyebrow">
+                            Trend {nextGrowthRecommendation.video.trendScore}/100
+                          </span>
+                        </div>
+
+                        <p
+                          style={{
+                            marginTop: 0,
+                            marginBottom: "14px",
+                            lineHeight: 1.6,
+                            opacity: 0.78,
+                          }}
+                        >
+                          This is currently Brahma&apos;s highest-ranked growth
+                          opportunity based on trend strength, channel fit,
+                          saturation and global reach.
+                        </p>
+
+                        <button
+                          type="button"
+                          className="primaryButton"
+                          disabled={
+                            growthAiGeneratingId ===
+                            nextGrowthRecommendation.video.id
+                          }
+                          onClick={() =>
+                            generateGrowthVideoIdea(
+                              nextGrowthRecommendation
+                            )
+                          }
+                        >
+                          {growthAiGeneratingId ===
+                          nextGrowthRecommendation.video.id
+                            ? "Generating..."
+                            : "Generate AI Concept ✦"}
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                )}
 
                 <section className="contentSection">
                   <div className="sectionHeading">
@@ -2708,6 +4360,133 @@ export default function Home() {
                       </span>
                       <h2>What you should explore next</h2>
                     </div>
+
+                    {allGrowthRecommendations.length >
+                      growthRecommendationBatchSize && (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="secondaryButton"
+                          disabled={safeGrowthRecommendationPage === 0}
+                          onClick={() =>
+                            setGrowthRecommendationPage((current) =>
+                              Math.max(0, current - 1)
+                            )
+                          }
+                        >
+                          ← Previous
+                        </button>
+
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                          }}
+                        >
+                          <input
+                            type="number"
+                            min="1"
+                            max={allGrowthRecommendations.length}
+                            value={growthRecommendationJump}
+                            placeholder="Search"
+                            onChange={(event) =>
+                              setGrowthRecommendationJump(
+                                event.target.value
+                              )
+                            }
+                            onKeyDown={(event) => {
+                              if (event.key !== "Enter") return;
+
+                              const rank = Number(
+                                growthRecommendationJump
+                              );
+
+                              if (
+                                Number.isInteger(rank) &&
+                                rank >= 1 &&
+                                rank <=
+                                  allGrowthRecommendations.length
+                              ) {
+                                setGrowthRecommendationPage(
+                                  Math.floor(
+                                    (rank - 1) /
+                                      growthRecommendationBatchSize
+                                  )
+                                );
+                              }
+                            }}
+                            style={{
+                              width: "96px",
+                              padding: "6px 9px",
+                              borderRadius: "8px",
+                            }}
+                          />
+
+                          <span
+                            style={{
+                              opacity: 0.7,
+                              fontSize: "13px",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            of {allGrowthRecommendations.length}
+                          </span>
+
+                          <button
+                            type="button"
+                            className="secondaryButton"
+                            onClick={() => {
+                              const rank = Number(
+                                growthRecommendationJump
+                              );
+
+                              if (
+                                Number.isInteger(rank) &&
+                                rank >= 1 &&
+                                rank <=
+                                  allGrowthRecommendations.length
+                              ) {
+                                setGrowthRecommendationPage(
+                                  Math.floor(
+                                    (rank - 1) /
+                                      growthRecommendationBatchSize
+                                  )
+                                );
+                              }
+                            }}
+                          >
+                            Go
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="secondaryButton"
+                          disabled={
+                            safeGrowthRecommendationPage >=
+                            growthRecommendationPageCount - 1
+                          }
+                          onClick={() =>
+                            setGrowthRecommendationPage((current) =>
+                              Math.min(
+                                growthRecommendationPageCount - 1,
+                                current + 1
+                              )
+                            )
+                          }
+                        >
+                          Show different ideas →
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {youtubeGrowthTrendsLoading && (
@@ -2748,14 +4527,110 @@ export default function Home() {
                             className="statCard"
                             key={recommendation.video.id}
                           >
-                            <span>
-                              #{index + 1} ·{" "}
+                            <img
+                              src={`https://img.youtube.com/vi/${recommendation.video.id}/hqdefault.jpg`}
+                              alt={recommendation.video.title}
+                              loading="lazy"
+                              style={{
+                                width: "100%",
+                                aspectRatio: "16 / 9",
+                                objectFit: "cover",
+                                borderRadius: "10px",
+                                marginBottom: "12px",
+                              }}
+                            />
+
+                            <span
+                              style={{
+                                fontWeight: 700,
+                                fontSize: "15px",
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              #{
+                                safeGrowthRecommendationPage *
+                                  growthRecommendationBatchSize +
+                                index +
+                                1
+                              } ·{" "}
                               {recommendation.video.title}
                             </span>
 
-                            <strong>
-                              {recommendation.opportunityScore}
-                            </strong>
+                            <div
+                              style={{
+                                marginTop: "10px",
+                                marginBottom: "6px",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: "12px",
+                                  opacity: 0.7,
+                                  display: "block",
+                                }}
+                              >
+                                Opportunity Score
+                              </span>
+                              <strong
+                                style={{
+                                  fontSize: "20px",
+                                }}
+                              >
+                                {recommendation.opportunityScore}/100
+                              </strong>
+
+                            {recommendation.learningAdjustment !== 0 && (
+                              <div
+                                style={{
+                                  marginTop: "6px",
+                                  display: "flex",
+                                  gap: "8px",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    fontSize: "12px",
+                                    fontWeight: 700,
+                                    padding: "4px 8px",
+                                    borderRadius: "999px",
+                                    background:
+                                      recommendation.learningAdjustment > 0
+                                        ? "rgba(34,197,94,0.10)"
+                                        : "rgba(239,68,68,0.10)",
+                                  }}
+                                >
+                                  Learning{" "}
+                                  {recommendation.learningAdjustment > 0
+                                    ? "+"
+                                    : ""}
+                                  {recommendation.learningAdjustment}
+                                </span>
+
+                                <small style={{ opacity: 0.68 }}>
+                                  Base{" "}
+                                  {recommendation.baseOpportunityScore}
+                                  /100
+                                </small>
+
+                                {recommendation.learningConfidence !== "none" && (
+                                  <span
+                                    style={{
+                                      fontSize: "12px",
+                                      fontWeight: 700,
+                                      padding: "4px 8px",
+                                      borderRadius: "999px",
+                                      background: "rgba(37,99,235,0.08)",
+                                    }}
+                                  >
+                                    {recommendation.learningConfidence}
+                                    {" "}confidence
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            </div>
 
                             <small>
                               Brahma Opportunity Score ·{" "}
@@ -2778,6 +4653,64 @@ export default function Home() {
                                   {recommendation.video.clusterKeywords
                                     .slice(0, 4)
                                     .join(" · ")}
+                                </small>
+                              )}
+
+                            {recommendation.bestMatchTitle && (
+                              <small
+                                style={{
+                                  display: "block",
+                                  marginTop: "8px",
+                                  opacity: 0.72,
+                                  lineHeight: 1.5,
+                                }}
+                              >
+                                Learned from:{" "}
+                                <strong>
+                                  {recommendation.bestMatchTitle}
+                                </strong>
+                                {" · "}
+                                {recommendation.bestMatchSimilarity ?? 0}%
+                                similar
+                                {" · "}
+                                {Number(
+                                  recommendation.bestMatchPerformanceRatio ?? 0
+                                ).toFixed(2)}
+                                × performance
+                              </small>
+                            )}
+
+
+                            {recommendation.matchedLearnings > 0 &&
+                              recommendation.learnedPerformanceRatio !== null && (
+                                <small
+                                  style={{
+                                    display: "block",
+                                    marginTop: "6px",
+                                    opacity: 0.68,
+                                    lineHeight: 1.5,
+                                  }}
+                                >
+                                  Why score changed:{" "}
+                                  <strong>
+                                    {recommendation.learningAdjustment > 0
+                                      ? "+"
+                                      : ""}
+                                    {recommendation.learningAdjustment}
+                                  </strong>
+                                  {" because "}
+                                  {recommendation.matchedLearnings} similar
+                                  learned{" "}
+                                  {recommendation.matchedLearnings === 1
+                                    ? "video"
+                                    : "videos"}{" "}
+                                  averaged{" "}
+                                  {recommendation.learnedPerformanceRatio.toFixed(
+                                    2
+                                  )}
+                                  × performance
+                                  {" · "}
+                                  {recommendation.learningConfidence} confidence
                                 </small>
                               )}
 

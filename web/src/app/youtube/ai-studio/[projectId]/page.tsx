@@ -130,6 +130,36 @@ type Project = {
   voice_settings: VoiceSettings | null;
   voiceover_result: VoiceoverResult | null;
   render_result: VideoRenderResult | null;
+  
+  predicted_opportunity_score: number | null;
+  predicted_channel_fit: number | null;
+  published_video_id: string | null;
+  actual_views: number | null;
+  actual_performance_ratio: number | null;
+  learning_status:
+    | "pending"
+    | "published"
+    | "measuring"
+    | "learned"
+    | null;
+  learning_summary: string | null;
+  measured_at: string | null;
+
+  published_at: string | null;
+  measurement_age_hours: number | null;
+
+  views_24h: number | null;
+  views_72h: number | null;
+  views_7d: number | null;
+
+  ratio_24h: number | null;
+  ratio_72h: number | null;
+  ratio_7d: number | null;
+
+  measured_24h_at: string | null;
+  measured_72h_at: string | null;
+  measured_7d_at: string | null;
+
   updated_at: string;
 };
 
@@ -190,6 +220,23 @@ export default function YouTubeAIStudioProjectPage() {
 
   const [videoRendering, setVideoRendering] =
     useState(false);
+
+
+  const [publishedVideoInput, setPublishedVideoInput] =
+    useState("");
+
+  const [publishedVideoSaving, setPublishedVideoSaving] =
+    useState(false);
+
+  const [publishedVideoError, setPublishedVideoError] =
+    useState("");
+
+
+  const [learningSyncing, setLearningSyncing] =
+    useState(false);
+
+  const [learningSyncError, setLearningSyncError] =
+    useState("");
   const [videoRenderError, setVideoRenderError] =
     useState("");
   const [videoRenderResult, setVideoRenderResult] =
@@ -630,6 +677,124 @@ export default function YouTubeAIStudioProjectPage() {
       );
     } finally {
       setBgmGenerating(false);
+    }
+  }
+
+  async function linkPublishedVideo() {
+    if (!project || !publishedVideoInput.trim()) {
+      return;
+    }
+
+    setPublishedVideoSaving(true);
+    setPublishedVideoError("");
+
+    try {
+      const response = await fetch(
+        "/api/youtube/ai-studio/projects",
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            projectId: project.id,
+            publishedVideo:
+              publishedVideoInput.trim(),
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to link published video."
+        );
+      }
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              published_video_id:
+                data.publishedVideoId,
+              learning_status: "published",
+              actual_views: null,
+              actual_performance_ratio: null,
+              learning_summary: null,
+              measured_at: null,
+            }
+          : current
+      );
+
+      setPublishedVideoInput("");
+    } catch (error) {
+      setPublishedVideoError(
+        error instanceof Error
+          ? error.message
+          : "Failed to link published video."
+      );
+    } finally {
+      setPublishedVideoSaving(false);
+    }
+  }
+
+  async function syncLearningMemory() {
+    if (!project?.published_video_id) {
+      return;
+    }
+
+    setLearningSyncing(true);
+    setLearningSyncError("");
+
+    try {
+      const response = await fetch(
+        "/api/youtube/ai-studio/learning-sync",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            projectId: project.id,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to sync Learning Memory."
+        );
+      }
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              actual_views:
+                data.actualViews,
+              actual_performance_ratio:
+                data.actualPerformanceRatio,
+              learning_summary:
+                data.learningSummary,
+              learning_status: "learned",
+              measured_at:
+                data.measuredAt,
+            }
+          : current
+      );
+    } catch (error) {
+      setLearningSyncError(
+        error instanceof Error
+          ? error.message
+          : "Failed to sync Learning Memory."
+      );
+    } finally {
+      setLearningSyncing(false);
     }
   }
 
@@ -1705,6 +1870,272 @@ export default function YouTubeAIStudioProjectPage() {
               </video>
             </div>
           )}
+          {project.source_type === "growth" && (
+            <div
+              className="commentBox"
+              style={{
+                marginTop: "18px",
+                padding: "18px",
+              }}
+            >
+              <span className="cardEyebrow">
+                LEARNING MEMORY
+              </span>
+
+              <h3 style={{ marginTop: "10px" }}>
+                Link the published YouTube video
+              </h3>
+
+              <p style={{ opacity: 0.72 }}>
+                Brahma will use the published result to compare
+                prediction vs actual performance and learn from it.
+              </p>
+
+              {project.published_video_id ? (
+                <div
+                  style={{
+                    marginTop: "14px",
+                    padding: "12px 14px",
+                    border: "1px solid var(--border)",
+                    borderRadius: "10px",
+                  }}
+                >
+                  <strong>
+                    Published video linked ✓
+                  </strong>
+
+                  <div
+                    style={{
+                      marginTop: "6px",
+                      opacity: 0.72,
+                    }}
+                  >
+                    Video ID: {project.published_video_id}
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: "6px",
+                      opacity: 0.72,
+                    }}
+                  >
+                    Learning status:{" "}
+                    {project.learning_status ?? "published"}
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: "14px",
+                      display: "flex",
+                      gap: "10px",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      disabled={learningSyncing}
+                      onClick={syncLearningMemory}
+                    >
+                      {learningSyncing
+                        ? "Syncing..."
+                        : "Sync Actual Results"}
+                    </button>
+
+                    {project.measured_at && (
+                      <small style={{ opacity: 0.65 }}>
+                        Last measured{" "}
+                        {new Date(
+                          project.measured_at
+                        ).toLocaleString()}
+                      </small>
+                    )}
+                  </div>
+
+                  {project.actual_views !== null && (
+                    <div
+                      style={{
+                        marginTop: "16px",
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(2, minmax(0, 1fr))",
+                        gap: "10px",
+                      }}
+                    >
+                      <div className="statCard">
+                        <span>Actual views</span>
+                        <strong>
+                          {Number(
+                            project.actual_views ?? 0
+                          ).toLocaleString()}
+                        </strong>
+                      </div>
+
+                      <div className="statCard">
+                        <span>
+                          Age-normalized performance
+                        </span>
+                        <strong>
+                          {Number(
+                            project.actual_performance_ratio ?? 0
+                          ).toFixed(2)}
+                          ×
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      marginTop: "14px",
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(3, minmax(0, 1fr))",
+                      gap: "10px",
+                    }}
+                  >
+                    {[
+                      {
+                        label: "24h",
+                        measured: project.measured_24h_at,
+                        ratio: project.ratio_24h,
+                      },
+                      {
+                        label: "72h",
+                        measured: project.measured_72h_at,
+                        ratio: project.ratio_72h,
+                      },
+                      {
+                        label: "7d",
+                        measured: project.measured_7d_at,
+                        ratio: project.ratio_7d,
+                      },
+                    ].map((checkpoint) => (
+                      <div
+                        key={checkpoint.label}
+                        className="statCard"
+                      >
+                        <span>
+                          {checkpoint.label} checkpoint
+                        </span>
+
+                        <strong>
+                          {checkpoint.measured
+                            ? "Captured ✓"
+                            : "Pending"}
+                        </strong>
+
+                        {checkpoint.measured &&
+                          checkpoint.ratio !== null && (
+                            <small
+                              style={{
+                                display: "block",
+                                marginTop: "6px",
+                                opacity: 0.68,
+                              }}
+                            >
+                              {Number(
+                                checkpoint.ratio
+                              ).toFixed(2)}
+                              × baseline
+                            </small>
+                          )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {project.learning_summary && (
+                    <div
+                      style={{
+                        marginTop: "14px",
+                        padding: "14px",
+                        borderRadius: "10px",
+                        background:
+                          "rgba(37,99,235,0.06)",
+                        border:
+                          "1px solid rgba(37,99,235,0.12)",
+                      }}
+                    >
+                      <span className="cardEyebrow">
+                        BRAHMA LESSON
+                      </span>
+
+                      <p
+                        style={{
+                          marginTop: "8px",
+                          marginBottom: 0,
+                          lineHeight: 1.6,
+                        }}
+                      >
+                        {project.learning_summary}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "10px",
+                    flexWrap: "wrap",
+                    marginTop: "14px",
+                  }}
+                >
+                  <input
+                    type="text"
+                    value={publishedVideoInput}
+                    placeholder="YouTube URL or video ID"
+                    onChange={(event) =>
+                      setPublishedVideoInput(
+                        event.target.value
+                      )
+                    }
+                    style={{
+                      flex: "1 1 320px",
+                      padding: "10px 12px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--border)",
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    className="primaryButton"
+                    disabled={
+                      publishedVideoSaving ||
+                      !publishedVideoInput.trim()
+                    }
+                    onClick={linkPublishedVideo}
+                  >
+                    {publishedVideoSaving
+                      ? "Linking..."
+                      : "Link Published Video"}
+                  </button>
+                </div>
+              )}
+
+              {publishedVideoError && (
+                <div
+                  className="emptyState errorState"
+                  style={{ marginTop: "12px" }}
+                >
+                  {publishedVideoError}
+                </div>
+              )}
+
+
+              {learningSyncError && (
+                <div
+                  className="emptyState errorState"
+                  style={{ marginTop: "12px" }}
+                >
+                  {learningSyncError}
+                </div>
+              )}
+            </div>
+          )}
+
         </section>
       )}
     </main>
