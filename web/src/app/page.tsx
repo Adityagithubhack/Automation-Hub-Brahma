@@ -1206,7 +1206,7 @@ export default function Home() {
     growthLearningHealthDetail,
     setGrowthLearningHealthDetail,
   ] = useState<
-    "waiting" | "due" | "missed" | null
+    "waiting" | "due" | "missed" | "recovered" | null
   >(null);
 
 
@@ -2928,6 +2928,14 @@ export default function Home() {
           continue;
         }
 
+        const recoveredCheckpoint =
+          Boolean(project.recovered_at) &&
+          project.recovery_target === checkpoint.name;
+
+        if (recoveredCheckpoint) {
+          continue;
+        }
+
         const item = {
           projectId: project.id,
           title:
@@ -2956,6 +2964,42 @@ export default function Home() {
     const missedCheckpoints =
       missedItems.length;
 
+    const recoveredItems = publishedProjects
+      .filter(
+        (project) =>
+          Boolean(project.recovered_at) &&
+          Boolean(project.recovery_target)
+      )
+      .map((project) => {
+        const fallbackAgeHours =
+          project.published_at
+            ? (Date.now() -
+                new Date(project.published_at).getTime()) /
+              (1000 * 60 * 60)
+            : 0;
+
+        return {
+          projectId: project.id,
+          title:
+            project.source_video_title ||
+            "Untitled Growth project",
+          checkpoint:
+            project.recovery_target as
+              | "24h"
+              | "72h"
+              | "7d",
+          ageHours:
+            hasValidLearningNumber(
+              project.recovery_age_hours
+            )
+              ? Number(project.recovery_age_hours)
+              : Number(fallbackAgeHours.toFixed(1)),
+        };
+      });
+
+    const recoveredCheckpoints =
+      recoveredItems.length;
+
     const learningDates =
       growthProjects
         .flatMap((project) => [
@@ -2963,6 +3007,7 @@ export default function Home() {
           project.measured_72h_at,
           project.measured_7d_at,
           project.measured_at,
+          project.recovered_at,
         ])
         .filter(
           (value): value is string =>
@@ -2989,9 +3034,11 @@ export default function Home() {
       waitingCheckpoints,
       dueCheckpoints,
       missedCheckpoints,
+      recoveredCheckpoints,
       waitingItems,
       dueItems,
       missedItems,
+      recoveredItems,
       confidence:
         growthLearningProfile.confidence,
       lastLearningUpdate,
@@ -4131,6 +4178,27 @@ export default function Home() {
                         {growthLearningHealth.missedCheckpoints}
                       </strong>
                     </button>
+
+                    <button
+                      type="button"
+                      className="statCard"
+                      onClick={() =>
+                        setGrowthLearningHealthDetail(
+                          growthLearningHealthDetail === "recovered"
+                            ? null
+                            : "recovered"
+                        )
+                      }
+                      style={{
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <span>Recovered</span>
+                      <strong>
+                        {growthLearningHealth.recoveredCheckpoints}
+                      </strong>
+                    </button>
                   </div>
 
                   {growthLearningHealthDetail && (() => {
@@ -4139,14 +4207,18 @@ export default function Home() {
                         ? growthLearningHealth.waitingItems
                         : growthLearningHealthDetail === "due"
                           ? growthLearningHealth.dueItems
-                          : growthLearningHealth.missedItems;
+                          : growthLearningHealthDetail === "missed"
+                            ? growthLearningHealth.missedItems
+                            : growthLearningHealth.recoveredItems;
 
                     const label =
                       growthLearningHealthDetail === "waiting"
                         ? "Waiting checkpoints"
                         : growthLearningHealthDetail === "due"
                           ? "Due now"
-                          : "Missed checkpoints";
+                          : growthLearningHealthDetail === "missed"
+                            ? "Missed checkpoints"
+                            : "Recovered checkpoints";
 
                     return (
                       <div

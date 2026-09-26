@@ -53,6 +53,11 @@ export async function GET(request: Request) {
         measured_24h_at,
         measured_72h_at,
         measured_7d_at,
+        recovery_views,
+        recovery_age_hours,
+        recovery_ratio,
+        recovery_target,
+        recovered_at,
 
         recommended_angle,
         why_this_angle,
@@ -126,6 +131,11 @@ export async function GET(request: Request) {
         measured_24h_at,
         measured_72h_at,
         measured_7d_at,
+        recovery_views,
+        recovery_age_hours,
+        recovery_ratio,
+        recovery_target,
+        recovered_at,
 
         recommended_angle,
         why_this_angle,

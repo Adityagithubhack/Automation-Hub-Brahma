@@ -556,23 +556,26 @@ export async function GET(request: Request) {
 
           if (!recoveryAlreadyCaptured) {
             if (
-              !project.measured_24h_at &&
-              ageHours >
-                youtubeLearningCheckpointWindows["24h"].maxAgeHours
-            ) {
-              recoveryTarget = "24h";
-            } else if (
-              !project.measured_72h_at &&
-              ageHours >
-                youtubeLearningCheckpointWindows["72h"].maxAgeHours
-            ) {
-              recoveryTarget = "72h";
-            } else if (
               !project.measured_7d_at &&
               ageHours >
                 youtubeLearningCheckpointWindows["7d"].maxAgeHours
             ) {
               recoveryTarget = "7d";
+            } else if (
+              !project.measured_72h_at &&
+              !project.measured_7d_at &&
+              ageHours >
+                youtubeLearningCheckpointWindows["72h"].maxAgeHours
+            ) {
+              recoveryTarget = "72h";
+            } else if (
+              !project.measured_24h_at &&
+              !project.measured_72h_at &&
+              !project.measured_7d_at &&
+              ageHours >
+                youtubeLearningCheckpointWindows["24h"].maxAgeHours
+            ) {
+              recoveryTarget = "24h";
             }
           }
         }
