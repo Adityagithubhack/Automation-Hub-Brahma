@@ -21,7 +21,12 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const projectId = String(body?.projectId ?? "").trim();
+
+    const projectId =
+      String(body?.projectId ?? "").trim();
+
+    const memoryVideoId =
+      String(body?.memoryVideoId ?? "").trim();
 
     if (!projectId) {
       return NextResponse.json(
@@ -74,7 +79,57 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!project.published_video_id) {
+    let learningVideo: any | null = null;
+
+    if (memoryVideoId) {
+      const {
+        data: memoryVideo,
+        error: memoryVideoError,
+      } = await supabase
+        .from("youtube_learning_videos")
+        .select(`
+          id,
+          project_id,
+          published_video_id,
+          actual_views,
+          measurement_age_hours,
+          views_24h,
+          views_72h,
+          views_7d,
+          ratio_24h,
+          ratio_72h,
+          ratio_7d,
+          measured_24h_at,
+          measured_72h_at,
+          measured_7d_at
+        `)
+        .eq("id", memoryVideoId)
+        .eq("project_id", projectId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (memoryVideoError) {
+        throw memoryVideoError;
+      }
+
+      if (!memoryVideo) {
+        return NextResponse.json(
+          {
+            error:
+              "Learning Memory video not found.",
+          },
+          { status: 404 }
+        );
+      }
+
+      learningVideo = memoryVideo;
+    }
+
+    const publishedVideoId =
+      learningVideo?.published_video_id ??
+      project.published_video_id;
+
+    if (!publishedVideoId) {
       return NextResponse.json(
         {
           error:
@@ -131,7 +186,7 @@ export async function POST(request: Request) {
 
     videoUrl.searchParams.set(
       "id",
-      project.published_video_id
+      publishedVideoId
     );
 
     const videoResponse = await youtube.request(videoUrl);
@@ -189,8 +244,41 @@ export async function POST(request: Request) {
           )
         : null;
 
-    const { data: previousProjects, error: historyError } =
-      await supabase
+    let previousProjects: any[] = [];
+
+    if (memoryVideoId) {
+      const {
+        data: memoryHistory,
+        error: historyError,
+      } = await supabase
+        .from("youtube_learning_videos")
+        .select(`
+          actual_views,
+          measurement_age_hours,
+          views_24h,
+          views_72h,
+          views_7d
+        `)
+        .eq("user_id", user.id)
+        .eq("learning_status", "learned")
+        .neq("id", memoryVideoId)
+        .not("actual_views", "is", null)
+        .order("measured_at", {
+          ascending: false,
+        })
+        .limit(25);
+
+      if (historyError) {
+        throw historyError;
+      }
+
+      previousProjects =
+        memoryHistory ?? [];
+    } else {
+      const {
+        data: projectHistory,
+        error: historyError,
+      } = await supabase
         .from("youtube_ai_projects")
         .select(`
           actual_views,
@@ -204,11 +292,17 @@ export async function POST(request: Request) {
         .eq("learning_status", "learned")
         .neq("id", projectId)
         .not("actual_views", "is", null)
-        .order("measured_at", { ascending: false })
+        .order("measured_at", {
+          ascending: false,
+        })
         .limit(25);
 
-    if (historyError) {
-      throw historyError;
+      if (historyError) {
+        throw historyError;
+      }
+
+      previousProjects =
+        projectHistory ?? [];
     }
 
     const historicalVelocities = (previousProjects ?? [])
@@ -247,7 +341,7 @@ export async function POST(request: Request) {
             (sum, value) => sum + value,
             0
           ) / historicalVelocities.length
-        : currentViewVelocity;
+        : null;
 
     const actualPerformanceRatio =
       currentViewVelocity !== null &&
@@ -255,7 +349,7 @@ export async function POST(request: Request) {
       baselineViewVelocity > 0
         ? currentViewVelocity /
           baselineViewVelocity
-        : 1;
+        : null;
 
     const checkpointUpdate: Record<string, unknown> = {};
 
@@ -294,8 +388,13 @@ export async function POST(request: Request) {
       ] as const;
 
       for (const checkpoint of checkpointConfigs) {
+        const checkpointSource =
+          learningVideo ?? project;
+
         const alreadyMeasured =
-          project[checkpoint.measuredField] != null;
+          checkpointSource[
+            checkpoint.measuredField
+          ] != null;
 
         const inWindow =
           measurementAgeHours >= checkpoint.minAge &&
@@ -304,13 +403,28 @@ export async function POST(request: Request) {
         if (!alreadyMeasured && inWindow) {
           const historicalCheckpointViews =
             (previousProjects ?? [])
-              .map((item) =>
-                Number(item[checkpoint.viewsField])
-              )
-              .filter(
-                (value) =>
-                  Number.isFinite(value) &&
+              .map((item) => {
+                const rawValue =
+                  item[checkpoint.viewsField];
+
+                if (
+                  rawValue === null ||
+                  rawValue === undefined
+                ) {
+                  return null;
+                }
+
+                const value =
+                  Number(rawValue);
+
+                return Number.isFinite(value) &&
                   value >= 0
+                  ? value
+                  : null;
+              })
+              .filter(
+                (value): value is number =>
+                  value !== null
               );
 
           const checkpointBaseline =
@@ -319,18 +433,21 @@ export async function POST(request: Request) {
                   (sum, value) => sum + value,
                   0
                 ) / historicalCheckpointViews.length
-              : actualViews;
+              : null;
 
           const checkpointRatio =
+            checkpointBaseline !== null &&
             checkpointBaseline > 0
               ? actualViews / checkpointBaseline
-              : 1;
+              : null;
 
           checkpointUpdate[checkpoint.viewsField] =
             actualViews;
 
           checkpointUpdate[checkpoint.ratioField] =
-            Number(checkpointRatio.toFixed(2));
+            checkpointRatio !== null
+              ? Number(checkpointRatio.toFixed(2))
+              : null;
 
           checkpointUpdate[checkpoint.measuredField] =
             new Date().toISOString();
@@ -348,9 +465,12 @@ export async function POST(request: Request) {
 
     let learningSummary = "";
 
-    if (historicalVelocities.length === 0) {
+    if (
+      historicalVelocities.length === 0 ||
+      actualPerformanceRatio === null
+    ) {
       learningSummary =
-        "First measured Growth result. Brahma has stored this video as the initial learning baseline for future comparisons.";
+        "First measured Growth result. Brahma has stored this video as baseline evidence for future comparisons. No performance ratio is assigned until enough historical data exists.";
     } else if (actualPerformanceRatio >= 1.5) {
       learningSummary =
         `This video strongly outperformed the age-normalized learned baseline at ${actualPerformanceRatio.toFixed(
@@ -375,33 +495,55 @@ export async function POST(request: Request) {
 
     const measuredAt = new Date().toISOString();
 
-    const { error: updateError } = await supabase
-      .from("youtube_ai_projects")
-      .update({
-        actual_views: actualViews,
-        actual_performance_ratio:
-          actualPerformanceRatio,
-        learning_status: "learned",
-        learning_summary: learningSummary,
-        published_at: publishedAt,
-        measurement_age_hours:
-          measurementAgeHours,
-        measured_at: measuredAt,
-        updated_at: measuredAt,
-        ...checkpointUpdate,
-      })
-      .eq("id", projectId)
-      .eq("user_id", user.id);
+    const updatePayload = {
+      actual_views: actualViews,
+      actual_performance_ratio:
+        actualPerformanceRatio,
+      learning_status: "learned",
+      learning_summary: learningSummary,
+      published_at: publishedAt,
+      measurement_age_hours:
+        measurementAgeHours,
+      measured_at: measuredAt,
+      updated_at: measuredAt,
+      ...checkpointUpdate,
+    };
 
-    if (updateError) {
-      throw updateError;
+    if (memoryVideoId) {
+      const { error: updateError } =
+        await supabase
+          .from("youtube_learning_videos")
+          .update(updatePayload)
+          .eq("id", memoryVideoId)
+          .eq("project_id", projectId)
+          .eq("user_id", user.id);
+
+      if (updateError) {
+        throw updateError;
+      }
+    } else {
+      const { error: updateError } =
+        await supabase
+          .from("youtube_ai_projects")
+          .update(updatePayload)
+          .eq("id", projectId)
+          .eq("user_id", user.id);
+
+      if (updateError) {
+        throw updateError;
+      }
     }
 
     return NextResponse.json({
+      memoryVideoId:
+        memoryVideoId || null,
       actualViews,
-      actualPerformanceRatio: Number(
-        actualPerformanceRatio.toFixed(2)
-      ),
+      actualPerformanceRatio:
+        actualPerformanceRatio !== null
+          ? Number(
+              actualPerformanceRatio.toFixed(2)
+            )
+          : null,
       learningSummary,
       measuredAt,
     });

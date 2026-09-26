@@ -27,6 +27,7 @@ type DueProject = {
   ageHours: number;
   checkpoints: DueCheckpoint[];
   recoveryTarget?: DueCheckpoint | null;
+  memoryVideoId?: string | null;
 };
 
 async function loadDueVideo(
@@ -137,8 +138,37 @@ async function syncDueProject(
       item
     );
 
-  const { data: history, error: historyError } =
-    await supabase
+  let history: any[] = [];
+
+  if (item.memoryVideoId) {
+    const {
+      data: memoryHistory,
+      error: historyError,
+    } = await supabase
+      .from("youtube_learning_videos")
+      .select(`
+        views_24h,
+        views_72h,
+        views_7d,
+        actual_views,
+        measurement_age_hours,
+        recovery_views,
+        recovery_age_hours
+      `)
+      .eq("user_id", item.userId)
+      .eq("learning_status", "learned")
+      .neq("id", item.memoryVideoId);
+
+    if (historyError) {
+      throw historyError;
+    }
+
+    history = memoryHistory ?? [];
+  } else {
+    const {
+      data: projectHistory,
+      error: historyError,
+    } = await supabase
       .from("youtube_ai_projects")
       .select(`
         views_24h,
@@ -154,8 +184,11 @@ async function syncDueProject(
       .eq("learning_status", "learned")
       .neq("id", item.projectId);
 
-  if (historyError) {
-    throw historyError;
+    if (historyError) {
+      throw historyError;
+    }
+
+    history = projectHistory ?? [];
   }
 
   const now = new Date().toISOString();
@@ -375,19 +408,34 @@ async function syncDueProject(
           `Historical recovery baseline is not available yet.`;
   }
 
-  const { error: updateError } =
-    await supabase
-      .from("youtube_ai_projects")
-      .update(update)
-      .eq("id", item.projectId)
-      .eq("user_id", item.userId);
+  if (item.memoryVideoId) {
+    const { error: updateError } =
+      await supabase
+        .from("youtube_learning_videos")
+        .update(update)
+        .eq("id", item.memoryVideoId)
+        .eq("project_id", item.projectId)
+        .eq("user_id", item.userId);
 
-  if (updateError) {
-    throw updateError;
+    if (updateError) {
+      throw updateError;
+    }
+  } else {
+    const { error: updateError } =
+      await supabase
+        .from("youtube_ai_projects")
+        .update(update)
+        .eq("id", item.projectId)
+        .eq("user_id", item.userId);
+
+    if (updateError) {
+      throw updateError;
+    }
   }
 
   return {
     projectId: item.projectId,
+    memoryVideoId: item.memoryVideoId ?? null,
     checkpoints: item.checkpoints,
     recoveryTarget:
       item.recoveryTarget ?? null,
@@ -420,23 +468,25 @@ export async function GET(request: Request) {
 
     const supabase = createAdminClient();
 
-    const { data: projects, error } =
-      await supabase
-        .from("youtube_ai_projects")
-        .select(`
-          id,
-          user_id,
-          published_video_id,
-          published_at,
-          measured_24h_at,
-          measured_72h_at,
-          measured_7d_at,
-          recovered_at,
-          recovery_target
-        `)
-        .eq("source_type", "growth")
-        .not("published_video_id", "is", null)
-        .limit(200);
+    const {
+      data: memoryVideos,
+      error,
+    } = await supabase
+      .from("youtube_learning_videos")
+      .select(`
+        id,
+        project_id,
+        user_id,
+        published_video_id,
+        published_at,
+        measured_24h_at,
+        measured_72h_at,
+        measured_7d_at,
+        recovered_at,
+        recovery_target
+      `)
+      .not("published_video_id", "is", null)
+      .limit(500);
 
     if (error) {
       throw error;
@@ -449,24 +499,29 @@ export async function GET(request: Request) {
 
     const bootstrapFailures: Array<{
       projectId: string;
+      memoryVideoId?: string;
       error: string;
     }> = [];
 
-    for (const project of projects ?? []) {
+    for (const memoryVideo of memoryVideos ?? []) {
       try {
-        if (!project.published_video_id) {
+        if (!memoryVideo.published_video_id) {
           continue;
         }
 
         let publishedAt =
-          project.published_at ?? null;
+          memoryVideo.published_at ?? null;
 
         if (!publishedAt) {
           const bootstrapItem: DueProject = {
-            projectId: project.id,
-            userId: project.user_id,
+            projectId:
+              memoryVideo.project_id,
+            memoryVideoId:
+              memoryVideo.id,
+            userId:
+              memoryVideo.user_id,
             publishedVideoId:
-              project.published_video_id,
+              memoryVideo.published_video_id,
             ageHours: 0,
             checkpoints: [],
           };
@@ -482,15 +537,22 @@ export async function GET(request: Request) {
           const {
             error: bootstrapUpdateError,
           } = await supabase
-            .from("youtube_ai_projects")
+            .from("youtube_learning_videos")
             .update({
               published_at: publishedAt,
               learning_status: "published",
               updated_at:
                 new Date().toISOString(),
             })
-            .eq("id", project.id)
-            .eq("user_id", project.user_id);
+            .eq("id", memoryVideo.id)
+            .eq(
+              "project_id",
+              memoryVideo.project_id
+            )
+            .eq(
+              "user_id",
+              memoryVideo.user_id
+            );
 
           if (bootstrapUpdateError) {
             throw bootstrapUpdateError;
@@ -504,7 +566,7 @@ export async function GET(request: Request) {
 
         if (!Number.isFinite(publishedTime)) {
           throw new Error(
-            `Invalid published time for project ${project.id}.`
+            `Invalid published time for Learning Memory video ${memoryVideo.id}.`
           );
         }
 
@@ -517,7 +579,7 @@ export async function GET(request: Request) {
         if (
           isDueForCheckpoint(
             ageHours,
-            project.measured_24h_at,
+            memoryVideo.measured_24h_at,
             youtubeLearningCheckpointWindows["24h"].minAgeHours,
             youtubeLearningCheckpointWindows["24h"].maxAgeHours
           )
@@ -528,7 +590,7 @@ export async function GET(request: Request) {
         if (
           isDueForCheckpoint(
             ageHours,
-            project.measured_72h_at,
+            memoryVideo.measured_72h_at,
             youtubeLearningCheckpointWindows["72h"].minAgeHours,
             youtubeLearningCheckpointWindows["72h"].maxAgeHours
           )
@@ -539,7 +601,7 @@ export async function GET(request: Request) {
         if (
           isDueForCheckpoint(
             ageHours,
-            project.measured_7d_at,
+            memoryVideo.measured_7d_at,
             youtubeLearningCheckpointWindows["7d"].minAgeHours,
             youtubeLearningCheckpointWindows["7d"].maxAgeHours
           )
@@ -552,26 +614,28 @@ export async function GET(request: Request) {
 
         if (!checkpoints.length) {
           const recoveryAlreadyCaptured =
-            Boolean(project.recovered_at);
+            Boolean(
+              memoryVideo.recovered_at
+            );
 
           if (!recoveryAlreadyCaptured) {
             if (
-              !project.measured_7d_at &&
+              !memoryVideo.measured_7d_at &&
               ageHours >
                 youtubeLearningCheckpointWindows["7d"].maxAgeHours
             ) {
               recoveryTarget = "7d";
             } else if (
-              !project.measured_72h_at &&
-              !project.measured_7d_at &&
+              !memoryVideo.measured_72h_at &&
+              !memoryVideo.measured_7d_at &&
               ageHours >
                 youtubeLearningCheckpointWindows["72h"].maxAgeHours
             ) {
               recoveryTarget = "72h";
             } else if (
-              !project.measured_24h_at &&
-              !project.measured_72h_at &&
-              !project.measured_7d_at &&
+              !memoryVideo.measured_24h_at &&
+              !memoryVideo.measured_72h_at &&
+              !memoryVideo.measured_7d_at &&
               ageHours >
                 youtubeLearningCheckpointWindows["24h"].maxAgeHours
             ) {
@@ -588,10 +652,14 @@ export async function GET(request: Request) {
         }
 
         validDue.push({
-          projectId: project.id,
-          userId: project.user_id,
+          projectId:
+            memoryVideo.project_id,
+          memoryVideoId:
+            memoryVideo.id,
+          userId:
+            memoryVideo.user_id,
           publishedVideoId:
-            project.published_video_id,
+            memoryVideo.published_video_id,
           ageHours: Number(
             ageHours.toFixed(1)
           ),
@@ -600,13 +668,16 @@ export async function GET(request: Request) {
         });
       } catch (error) {
         console.error(
-          "Learning bootstrap failed:",
-          project.id,
+          "Learning Memory bootstrap failed:",
+          memoryVideo.id,
           error
         );
 
         bootstrapFailures.push({
-          projectId: project.id,
+          projectId:
+            memoryVideo.project_id,
+          memoryVideoId:
+            memoryVideo.id,
           error:
             error instanceof Error
               ? error.message
@@ -649,7 +720,7 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json({
-      scanned: projects?.length ?? 0,
+      scanned: memoryVideos?.length ?? 0,
       bootstrappedCount,
       bootstrapFailedCount:
         bootstrapFailures.length,

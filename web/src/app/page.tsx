@@ -928,6 +928,50 @@ const youtubeRegions = [
   { code: "SA", name: "Saudi Arabia" },
 ] as const;
 
+type SavedLearningVideo = {
+  id: string;
+  project_id: string;
+
+  published_video_id: string;
+  published_video_url: string | null;
+  youtube_title: string | null;
+  youtube_channel_id: string | null;
+
+  published_at: string | null;
+
+  learning_status:
+    | "pending"
+    | "published"
+    | "measuring"
+    | "learned";
+
+  actual_views: number | null;
+  actual_performance_ratio: number | null;
+  learning_summary: string | null;
+  measurement_age_hours: number | null;
+  measured_at: string | null;
+
+  views_24h: number | null;
+  views_72h: number | null;
+  views_7d: number | null;
+
+  ratio_24h: number | null;
+  ratio_72h: number | null;
+  ratio_7d: number | null;
+
+  measured_24h_at: string | null;
+  measured_72h_at: string | null;
+  measured_7d_at: string | null;
+
+  recovery_views: number | null;
+  recovery_age_hours: number | null;
+  recovery_ratio: number | null;
+  recovery_target: "24h" | "72h" | "7d" | null;
+  recovered_at: string | null;
+
+  linked_at: string;
+};
+
 type SavedYoutubeProject = {
   id: string;
 
@@ -2000,6 +2044,36 @@ export default function Home() {
   const [savedYoutubeProjects, setSavedYoutubeProjects] =
     useState<SavedYoutubeProject[]>([]);
 
+  const [savedLearningVideos, setSavedLearningVideos] =
+    useState<SavedLearningVideo[]>([]);
+
+  const [growthMemoryError, setGrowthMemoryError] =
+    useState("");
+
+  const [growthMemoryProjectId, setGrowthMemoryProjectId] =
+    useState("");
+
+  const [growthMemoryNewVideoInput, setGrowthMemoryNewVideoInput] =
+    useState("");
+
+  const [growthMemoryAdding, setGrowthMemoryAdding] =
+    useState(false);
+
+  const [growthMemorySyncingId, setGrowthMemorySyncingId] =
+    useState<string | null>(null);
+
+  const [growthMemoryEditingId, setGrowthMemoryEditingId] =
+    useState<string | null>(null);
+
+  const [growthMemoryEditingInput, setGrowthMemoryEditingInput] =
+    useState("");
+
+  const [growthMemorySaving, setGrowthMemorySaving] =
+    useState(false);
+
+  const [growthMemoryDeletingId, setGrowthMemoryDeletingId] =
+    useState<string | null>(null);
+
   const [aiStudioLibrarySource, setAiStudioLibrarySource] =
     useState<"growth" | "trends">("growth");
   const [savedProjectsLoading, setSavedProjectsLoading] =
@@ -2284,7 +2358,33 @@ export default function Home() {
         );
       }
 
-      setSavedYoutubeProjects(data.projects ?? []);
+      const projects: SavedYoutubeProject[] =
+        data.projects ?? [];
+
+      setSavedYoutubeProjects(projects);
+
+      const learningResponse = await fetch(
+        "/api/youtube/ai-studio/learning-videos",
+        {
+          cache: "no-store",
+        }
+      );
+
+      const learningData =
+        await learningResponse.json();
+
+      if (!learningResponse.ok) {
+        throw new Error(
+          learningData?.error ||
+            "Failed to load Learning Memory videos."
+        );
+      }
+
+      setSavedLearningVideos(
+        Array.isArray(learningData?.videos)
+          ? learningData.videos
+          : []
+      );
     } catch (error) {
       setSavedProjectsError(
         error instanceof Error
@@ -2293,6 +2393,253 @@ export default function Home() {
       );
     } finally {
       setSavedProjectsLoading(false);
+    }
+  }
+
+  async function reloadGrowthLearningMemory() {
+    try {
+      setGrowthMemoryError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/learning-videos",
+        {
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to load Learning Memory."
+        );
+      }
+
+      setSavedLearningVideos(
+        Array.isArray(data?.videos)
+          ? data.videos
+          : []
+      );
+    } catch (error) {
+      setGrowthMemoryError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load Learning Memory."
+      );
+    }
+  }
+
+  async function addGrowthLearningVideo() {
+    if (
+      !growthMemoryProjectId ||
+      !growthMemoryNewVideoInput.trim() ||
+      growthMemoryAdding
+    ) {
+      return;
+    }
+
+    try {
+      setGrowthMemoryAdding(true);
+      setGrowthMemoryError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/learning-videos",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            projectId: growthMemoryProjectId,
+            publishedVideo:
+              growthMemoryNewVideoInput.trim(),
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to add video to Learning Memory."
+        );
+      }
+
+      setGrowthMemoryNewVideoInput("");
+
+      await reloadGrowthLearningMemory();
+    } catch (error) {
+      setGrowthMemoryError(
+        error instanceof Error
+          ? error.message
+          : "Failed to add video to Learning Memory."
+      );
+    } finally {
+      setGrowthMemoryAdding(false);
+    }
+  }
+
+  async function syncGrowthLearningVideo(
+    video: SavedLearningVideo
+  ) {
+    if (growthMemorySyncingId !== null) {
+      return;
+    }
+
+    try {
+      setGrowthMemorySyncingId(video.id);
+      setGrowthMemoryError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/learning-sync",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            projectId: video.project_id,
+            memoryVideoId: video.id,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to sync Learning Memory video."
+        );
+      }
+
+      await reloadGrowthLearningMemory();
+    } catch (error) {
+      setGrowthMemoryError(
+        error instanceof Error
+          ? error.message
+          : "Failed to sync Learning Memory video."
+      );
+    } finally {
+      setGrowthMemorySyncingId(null);
+    }
+  }
+
+  async function updateGrowthLearningVideo(
+    memoryVideoId: string
+  ) {
+    if (
+      !growthMemoryEditingInput.trim() ||
+      growthMemorySaving
+    ) {
+      return;
+    }
+
+    try {
+      setGrowthMemorySaving(true);
+      setGrowthMemoryError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/learning-videos",
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            memoryVideoId,
+            publishedVideo:
+              growthMemoryEditingInput.trim(),
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to edit Learning Memory video."
+        );
+      }
+
+      setGrowthMemoryEditingId(null);
+      setGrowthMemoryEditingInput("");
+
+      await reloadGrowthLearningMemory();
+    } catch (error) {
+      setGrowthMemoryError(
+        error instanceof Error
+          ? error.message
+          : "Failed to edit Learning Memory video."
+      );
+    } finally {
+      setGrowthMemorySaving(false);
+    }
+  }
+
+  async function deleteGrowthLearningVideo(
+    memoryVideoId: string
+  ) {
+    if (growthMemoryDeletingId !== null) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Delete this video from Learning Memory?"
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      setGrowthMemoryDeletingId(
+        memoryVideoId
+      );
+      setGrowthMemoryError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/learning-videos",
+        {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            memoryVideoId,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to delete Learning Memory video."
+        );
+      }
+
+      if (
+        growthMemoryEditingId ===
+        memoryVideoId
+      ) {
+        setGrowthMemoryEditingId(null);
+        setGrowthMemoryEditingInput("");
+      }
+
+      await reloadGrowthLearningMemory();
+    } catch (error) {
+      setGrowthMemoryError(
+        error instanceof Error
+          ? error.message
+          : "Failed to delete Learning Memory video."
+      );
+    } finally {
+      setGrowthMemoryDeletingId(null);
     }
   }
 
@@ -2366,7 +2713,7 @@ export default function Home() {
   useEffect(() => {
     if (
       activePlatform !== "youtube" ||
-      activeTab !== "ai-studio"
+      !["growth", "ai-studio"].includes(activeTab)
     ) {
       return;
     }
@@ -2649,13 +2996,121 @@ export default function Home() {
     }
   }
 
+  const growthLearningEvidence: SavedYoutubeProject[] =
+    savedYoutubeProjects
+      .filter(
+        (project) =>
+          project.source_type === "growth"
+      )
+      .flatMap((project) => {
+        const memoryVideos =
+          savedLearningVideos.filter(
+            (video) =>
+              video.project_id === project.id
+          );
+
+        if (memoryVideos.length > 0) {
+          return memoryVideos.map(
+            (video): SavedYoutubeProject => ({
+              ...project,
+
+              // Each published memory video is
+              // independent learning evidence.
+              id: video.id,
+
+              published_video_id:
+                video.published_video_id,
+
+              published_at:
+                video.published_at,
+
+              learning_status:
+                video.learning_status,
+
+              actual_views:
+                video.actual_views,
+
+              actual_performance_ratio:
+                video.actual_performance_ratio,
+
+              learning_summary:
+                video.learning_summary,
+
+              measurement_age_hours:
+                video.measurement_age_hours,
+
+              measured_at:
+                video.measured_at,
+
+              views_24h:
+                video.views_24h,
+
+              views_72h:
+                video.views_72h,
+
+              views_7d:
+                video.views_7d,
+
+              ratio_24h:
+                video.ratio_24h,
+
+              ratio_72h:
+                video.ratio_72h,
+
+              ratio_7d:
+                video.ratio_7d,
+
+              measured_24h_at:
+                video.measured_24h_at,
+
+              measured_72h_at:
+                video.measured_72h_at,
+
+              measured_7d_at:
+                video.measured_7d_at,
+
+              recovery_views:
+                video.recovery_views,
+
+              recovery_age_hours:
+                video.recovery_age_hours,
+
+              recovery_ratio:
+                video.recovery_ratio,
+
+              recovery_target:
+                video.recovery_target,
+
+              recovered_at:
+                video.recovered_at,
+
+              // Show the actual uploaded video title
+              // when YouTube returned one.
+              source_video_title:
+                video.youtube_title ||
+                project.source_video_title,
+
+              updated_at:
+                video.measured_at ||
+                video.recovered_at ||
+                video.linked_at ||
+                project.updated_at,
+            })
+          );
+        }
+
+        // Multi-video Learning Memory is now the
+        // single source of truth for Growth learning.
+        return [];
+      });
+
   const growthLearningProfile = (() => {
-    const learnedProjects = savedYoutubeProjects.filter(
-      (project) =>
-        project.source_type === "growth" &&
-        project.learning_status === "learned" &&
-        getPreferredLearningPerformance(project) !== null
-    );
+    const learnedProjects =
+      growthLearningEvidence.filter(
+        (project) =>
+          project.learning_status === "learned" &&
+          getPreferredLearningPerformance(project) !== null
+      );
 
     if (!learnedProjects.length) {
       return {
@@ -2778,10 +3233,7 @@ export default function Home() {
 
   const growthLearningHealth = (() => {
     const growthProjects =
-      savedYoutubeProjects.filter(
-        (project) =>
-          project.source_type === "growth"
-      );
+      growthLearningEvidence;
 
     const captured24h =
       growthProjects.filter(
@@ -3059,18 +3511,16 @@ export default function Home() {
   })();
 
   const learnedGrowthProjects =
-    savedYoutubeProjects.filter(
+    growthLearningEvidence.filter(
       (project) =>
-        project.source_type === "growth" &&
         project.learning_status === "learned" &&
         getPreferredLearningPerformance(project) !== null
     );
 
   const recentGrowthLearnings =
-    savedYoutubeProjects
+    growthLearningEvidence
       .filter(
         (project) =>
-          project.source_type === "growth" &&
           project.learning_status === "learned"
       )
       .sort((a, b) => {
@@ -4321,6 +4771,420 @@ export default function Home() {
                   style={{
                     padding: "24px",
                     marginBottom: "18px",
+                  }}
+                >
+                  <div className="sectionHeading">
+                    <div>
+                      <span className="cardEyebrow">
+                        LEARNING MEMORY
+                      </span>
+
+                      <h2>
+                        Published video learning library
+                      </h2>
+
+                      <p
+                        style={{
+                          marginTop: "8px",
+                          marginBottom: 0,
+                          opacity: 0.72,
+                          lineHeight: 1.6,
+                        }}
+                      >
+                        Every tracked Growth upload lives here. Brahma
+                        uses these results to improve future Growth
+                        recommendations.
+                      </p>
+                    </div>
+
+                    <span
+                      style={{
+                        fontSize: "12px",
+                        fontWeight: 800,
+                        padding: "6px 10px",
+                        borderRadius: "999px",
+                        background:
+                          "rgba(37,99,235,0.08)",
+                      }}
+                    >
+                      {savedLearningVideos.length} videos
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "minmax(180px, 0.8fr) minmax(260px, 1.4fr) auto",
+                      gap: "10px",
+                      marginTop: "18px",
+                      alignItems: "center",
+                    }}
+                  >
+                    <select
+                      value={growthMemoryProjectId}
+                      onChange={(event) =>
+                        setGrowthMemoryProjectId(
+                          event.target.value
+                        )
+                      }
+                    >
+                      <option value="">
+                        Select Growth project
+                      </option>
+
+                      {savedYoutubeProjects
+                        .filter(
+                          (project) =>
+                            project.source_type ===
+                            "growth"
+                        )
+                        .map((project) => (
+                          <option
+                            key={project.id}
+                            value={project.id}
+                          >
+                            {project.source_video_title}
+                          </option>
+                        ))}
+                    </select>
+
+                    <input
+                      value={growthMemoryNewVideoInput}
+                      onChange={(event) =>
+                        setGrowthMemoryNewVideoInput(
+                          event.target.value
+                        )
+                      }
+                      placeholder="Paste YouTube video link or ID"
+                    />
+
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      disabled={
+                        growthMemoryAdding ||
+                        !growthMemoryProjectId ||
+                        !growthMemoryNewVideoInput.trim()
+                      }
+                      onClick={() =>
+                        void addGrowthLearningVideo()
+                      }
+                    >
+                      {growthMemoryAdding
+                        ? "Adding..."
+                        : "+ Add Published Video"}
+                    </button>
+                  </div>
+
+                  {growthMemoryError && (
+                    <p
+                      className="errorText"
+                      style={{
+                        marginTop: "12px",
+                        marginBottom: 0,
+                      }}
+                    >
+                      {growthMemoryError}
+                    </p>
+                  )}
+
+                  {savedLearningVideos.length === 0 ? (
+                    <div
+                      className="emptyState"
+                      style={{
+                        marginTop: "18px",
+                      }}
+                    >
+                      No published videos in Learning Memory yet.
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        display: "grid",
+                        gap: "14px",
+                        marginTop: "20px",
+                      }}
+                    >
+                      {savedLearningVideos.map(
+                        (video) => {
+                          const sourceProject =
+                            savedYoutubeProjects.find(
+                              (project) =>
+                                project.id ===
+                                video.project_id
+                            );
+
+                          return (
+                            <div
+                              key={video.id}
+                              className="statCard"
+                              style={{
+                                padding: "18px",
+                                borderRadius: "14px",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  justifyContent:
+                                    "space-between",
+                                  gap: "12px",
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                <div>
+                                  <strong
+                                    style={{
+                                      display: "block",
+                                      fontSize: "16px",
+                                      lineHeight: 1.4,
+                                    }}
+                                  >
+                                    {video.youtube_title ||
+                                      video.published_video_id}
+                                  </strong>
+
+                                  <div
+                                    style={{
+                                      marginTop: "6px",
+                                      opacity: 0.65,
+                                      fontSize: "12px",
+                                    }}
+                                  >
+                                    Video ID:{" "}
+                                    {
+                                      video.published_video_id
+                                    }
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      marginTop: "4px",
+                                      opacity: 0.65,
+                                      fontSize: "12px",
+                                    }}
+                                  >
+                                    Growth project:{" "}
+                                    {sourceProject
+                                      ?.source_video_title ||
+                                      "Unknown project"}
+                                  </div>
+                                </div>
+
+                                <span
+                                  style={{
+                                    fontSize: "12px",
+                                    fontWeight: 800,
+                                    textTransform:
+                                      "capitalize",
+                                  }}
+                                >
+                                  {video.learning_status}
+                                </span>
+                              </div>
+
+                              <div
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns:
+                                    "repeat(auto-fit, minmax(120px, 1fr))",
+                                  gap: "10px",
+                                  marginTop: "14px",
+                                }}
+                              >
+                                <div className="statCard">
+                                  <span>Views</span>
+                                  <strong>
+                                    {video.actual_views !==
+                                    null
+                                      ? Number(
+                                          video.actual_views
+                                        ).toLocaleString()
+                                      : "—"}
+                                  </strong>
+                                </div>
+
+                                <div className="statCard">
+                                  <span>24h</span>
+                                  <strong>
+                                    {video.measured_24h_at
+                                      ? "Captured ✓"
+                                      : "Pending"}
+                                  </strong>
+                                </div>
+
+                                <div className="statCard">
+                                  <span>72h</span>
+                                  <strong>
+                                    {video.measured_72h_at
+                                      ? "Captured ✓"
+                                      : "Pending"}
+                                  </strong>
+                                </div>
+
+                                <div className="statCard">
+                                  <span>7d</span>
+                                  <strong>
+                                    {video.measured_7d_at
+                                      ? "Captured ✓"
+                                      : "Pending"}
+                                  </strong>
+                                </div>
+
+                                <div className="statCard">
+                                  <span>Recovery</span>
+                                  <strong>
+                                    {video.recovered_at
+                                      ? `${
+                                          video.recovery_target ??
+                                          "Recovered"
+                                        } ✓`
+                                      : "None"}
+                                  </strong>
+                                </div>
+                              </div>
+
+                              {growthMemoryEditingId ===
+                              video.id ? (
+                                <div
+                                  style={{
+                                    marginTop: "14px",
+                                    display: "grid",
+                                    gap: "8px",
+                                  }}
+                                >
+                                  <input
+                                    value={
+                                      growthMemoryEditingInput
+                                    }
+                                    onChange={(event) =>
+                                      setGrowthMemoryEditingInput(
+                                        event.target.value
+                                      )
+                                    }
+                                    placeholder="YouTube video link or ID"
+                                  />
+
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      gap: "8px",
+                                      flexWrap: "wrap",
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="primaryButton"
+                                      disabled={
+                                        growthMemorySaving ||
+                                        !growthMemoryEditingInput.trim()
+                                      }
+                                      onClick={() =>
+                                        void updateGrowthLearningVideo(
+                                          video.id
+                                        )
+                                      }
+                                    >
+                                      {growthMemorySaving
+                                        ? "Saving..."
+                                        : "Save"}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      className="secondaryButton"
+                                      onClick={() => {
+                                        setGrowthMemoryEditingId(
+                                          null
+                                        );
+                                        setGrowthMemoryEditingInput(
+                                          ""
+                                        );
+                                      }}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    gap: "8px",
+                                    flexWrap: "wrap",
+                                    marginTop: "14px",
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    className="primaryButton"
+                                    disabled={
+                                      growthMemorySyncingId ===
+                                      video.id
+                                    }
+                                    onClick={() =>
+                                      void syncGrowthLearningVideo(
+                                        video
+                                      )
+                                    }
+                                  >
+                                    {growthMemorySyncingId ===
+                                    video.id
+                                      ? "Syncing..."
+                                      : "Sync Actual Results"}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    className="secondaryButton"
+                                    onClick={() => {
+                                      setGrowthMemoryEditingId(
+                                        video.id
+                                      );
+
+                                      setGrowthMemoryEditingInput(
+                                        video.published_video_url ||
+                                          video.published_video_id
+                                      );
+                                    }}
+                                  >
+                                    Edit
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    className="secondaryButton"
+                                    disabled={
+                                      growthMemoryDeletingId ===
+                                      video.id
+                                    }
+                                    onClick={() =>
+                                      void deleteGrowthLearningVideo(
+                                        video.id
+                                      )
+                                    }
+                                  >
+                                    {growthMemoryDeletingId ===
+                                    video.id
+                                      ? "Deleting..."
+                                      : "Delete"}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <section
+                  className="contentSection"
+                  style={{
+                    padding: "24px",
+                    marginBottom: "18px",
                     borderRadius: "18px",
                     background:
                       "linear-gradient(135deg, rgba(37,99,235,0.06), rgba(124,58,237,0.04))",
@@ -4507,16 +5371,18 @@ export default function Home() {
                                 );
 
                               const ratio =
-                                preferredPerformance?.ratio ?? 0;
+                                preferredPerformance?.ratio ?? null;
 
                               const signal =
-                                ratio >= growthLearningConfig.strongPositivePerformanceRatio
-                                  ? "Strong positive"
-                                  : ratio >= growthLearningConfig.strongPerformanceRatio
-                                    ? "Positive"
-                                    : ratio >= growthLearningConfig.neutralPerformanceRatio
-                                      ? "Neutral"
-                                      : "Negative";
+                                ratio === null
+                                  ? "Baseline"
+                                  : ratio >= growthLearningConfig.strongPositivePerformanceRatio
+                                    ? "Strong positive"
+                                    : ratio >= growthLearningConfig.strongPerformanceRatio
+                                      ? "Positive"
+                                      : ratio >= growthLearningConfig.neutralPerformanceRatio
+                                        ? "Neutral"
+                                        : "Negative";
 
                               return (
                                 <span
@@ -4526,11 +5392,13 @@ export default function Home() {
                                     padding: "4px 8px",
                                     borderRadius: "999px",
                                     background:
-                                      ratio >= growthLearningConfig.strongPerformanceRatio
-                                        ? "rgba(34,197,94,0.10)"
-                                        : ratio >= growthLearningConfig.neutralPerformanceRatio
-                                          ? "rgba(245,158,11,0.10)"
-                                          : "rgba(239,68,68,0.10)",
+                                      ratio === null
+                                        ? "rgba(148,163,184,0.10)"
+                                        : ratio >= growthLearningConfig.strongPerformanceRatio
+                                          ? "rgba(34,197,94,0.10)"
+                                          : ratio >= growthLearningConfig.neutralPerformanceRatio
+                                            ? "rgba(245,158,11,0.10)"
+                                            : "rgba(239,68,68,0.10)",
                                   }}
                                 >
                                   {signal}
