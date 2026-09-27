@@ -143,6 +143,8 @@ type Project = {
   music_settings: MusicSettings | null;
   bgm_result: BgmResult | null;
   render_result: VideoRenderResult | null;
+  media_available: boolean;
+  media_expires_at: string | null;
   
   predicted_opportunity_score: number | null;
   predicted_channel_fit: number | null;
@@ -182,12 +184,58 @@ type Project = {
   updated_at: string;
 };
 
+function formatMediaRemaining(
+  expiresAt: string | null,
+  now: number
+) {
+  if (!expiresAt) {
+    return null;
+  }
+
+  const expiry = new Date(expiresAt).getTime();
+
+  if (!Number.isFinite(expiry)) {
+    return null;
+  }
+
+  const remaining = Math.max(0, expiry - now);
+
+  if (remaining <= 0) {
+    return "Expired";
+  }
+
+  const totalMinutes = Math.ceil(
+    remaining / (60 * 1000)
+  );
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours <= 0) {
+    return `${minutes}m`;
+  }
+
+  return `${hours}h ${minutes}m`;
+}
+
 export default function YouTubeAIStudioProjectPage() {
   const params = useParams<{ projectId: string }>();
   const router = useRouter();
 
   const [project, setProject] = useState<Project | null>(null);
+  const [mediaClockNow, setMediaClockNow] =
+    useState(() => Date.now());
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setMediaClockNow(Date.now());
+    }, 60_000);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, []);
   const [error, setError] = useState("");
 
   const [targetVideoMinutes, setTargetVideoMinutes] =
@@ -2262,6 +2310,43 @@ export default function YouTubeAIStudioProjectPage() {
                       )} sec`
                     : "Final render pending"}
                 </div>
+
+                {project.media_available &&
+                  project.media_expires_at && (
+                    <div
+                      style={{
+                        marginTop: "8px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        opacity: 0.85,
+                      }}
+                    >
+                      {formatMediaRemaining(
+                        project.media_expires_at,
+                        mediaClockNow
+                      ) === "Expired"
+                        ? "Media expiry reached · cleanup pending"
+                        : `Media expires in ${formatMediaRemaining(
+                            project.media_expires_at,
+                            mediaClockNow
+                          )}`}
+                    </div>
+                  )}
+
+                {!project.media_available &&
+                  (project.voiceover_result ||
+                    project.render_result) && (
+                    <div
+                      style={{
+                        marginTop: "8px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        opacity: 0.75,
+                      }}
+                    >
+                      Local media expired · regenerate to continue
+                    </div>
+                  )}
               </div>
             </div>
           </div>

@@ -1,5 +1,55 @@
 import { NextResponse } from "next/server";
+import { stat } from "node:fs/promises";
+import path from "node:path";
 import { createClient } from "@/lib/supabase/server";
+import { BRAHMA_VIDEO_JOBS_ROOT } from "@/lib/youtube/media-storage";
+import { getMediaExpiryAt } from "@/lib/youtube/media-retention";
+
+async function enrichProjectWithMediaRetention<
+  T extends {
+    voiceover_job_id?: string | null;
+    voiceover_result?: { jobId?: string } | null;
+    render_result?: { jobId?: string } | null;
+  }
+>(project: T) {
+  const jobId =
+    project.render_result?.jobId ??
+    project.voiceover_result?.jobId ??
+    project.voiceover_job_id ??
+    null;
+
+  if (!jobId) {
+    return {
+      ...project,
+      media_available: false,
+      media_expires_at: null,
+    };
+  }
+
+  const manifestPath = path.join(
+    BRAHMA_VIDEO_JOBS_ROOT,
+    jobId,
+    "manifest.json"
+  );
+
+  try {
+    const manifestStats = await stat(manifestPath);
+
+    return {
+      ...project,
+      media_available: true,
+      media_expires_at: getMediaExpiryAt(
+        manifestStats.mtime
+      ),
+    };
+  } catch {
+    return {
+      ...project,
+      media_available: false,
+      media_expires_at: null,
+    };
+  }
+}
 
 export async function GET(request: Request) {
   try {
@@ -97,7 +147,14 @@ export async function GET(request: Request) {
         );
       }
 
-      return NextResponse.json({ project });
+      const enrichedProject =
+        await enrichProjectWithMediaRetention(
+          project
+        );
+
+      return NextResponse.json({
+        project: enrichedProject,
+      });
     }
 
     const { data, error } = await supabase
@@ -165,8 +222,14 @@ export async function GET(request: Request) {
       throw error;
     }
 
+    const projects = await Promise.all(
+      (data ?? []).map((project) =>
+        enrichProjectWithMediaRetention(project)
+      )
+    );
+
     return NextResponse.json({
-      projects: data ?? [],
+      projects,
     });
   } catch (error) {
     console.error("Saved projects load failed:", error);
@@ -756,18 +819,98 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const {
+      data: duplicateProject,
+      error: duplicateProjectError,
+    } = await supabase
+      .from("youtube_ai_projects")
+      .select("id, source_video_title")
+      .eq("user_id", user.id)
+      .eq(
+        "published_video_id",
+        publishedVideoId
+      )
+      .neq("id", projectId)
+      .limit(1)
+      .maybeSingle();
+
+    if (duplicateProjectError) {
+      throw duplicateProjectError;
+    }
+
+    if (duplicateProject) {
+      return NextResponse.json(
+        {
+          error:
+            "This YouTube video is already linked to another Brahma project.",
+        },
+        { status: 409 }
+      );
+    }
+
+    const {
+      data: duplicateMemoryVideo,
+      error: duplicateMemoryError,
+    } = await supabase
+      .from("youtube_learning_videos")
+      .select("id, project_id")
+      .eq("user_id", user.id)
+      .eq(
+        "published_video_id",
+        publishedVideoId
+      )
+      .neq("project_id", projectId)
+      .limit(1)
+      .maybeSingle();
+
+    if (duplicateMemoryError) {
+      throw duplicateMemoryError;
+    }
+
+    if (duplicateMemoryVideo) {
+      return NextResponse.json(
+        {
+          error:
+            "This YouTube video already belongs to another Learning Memory project.",
+        },
+        { status: 409 }
+      );
+    }
+
     const { error: updateError } =
       await supabase
         .from("youtube_ai_projects")
         .update({
           published_video_id:
             publishedVideoId,
+          published_at: null,
           learning_status:
             "published",
+
           actual_views: null,
           actual_performance_ratio: null,
           learning_summary: null,
+          measurement_age_hours: null,
           measured_at: null,
+
+          views_24h: null,
+          views_72h: null,
+          views_7d: null,
+
+          ratio_24h: null,
+          ratio_72h: null,
+          ratio_7d: null,
+
+          measured_24h_at: null,
+          measured_72h_at: null,
+          measured_7d_at: null,
+
+          recovery_views: null,
+          recovery_age_hours: null,
+          recovery_ratio: null,
+          recovery_target: null,
+          recovered_at: null,
+
           updated_at:
             new Date().toISOString(),
         })

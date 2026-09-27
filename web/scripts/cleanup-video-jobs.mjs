@@ -1,4 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
 import {
   readdir,
   readFile,
@@ -16,85 +15,6 @@ const jobsRoot = path.resolve(
   ".brahma",
   "video-jobs"
 );
-
-const supabaseUrl =
-  process.env.NEXT_PUBLIC_SUPABASE_URL;
-
-const serviceRoleKey =
-  process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!supabaseUrl || !serviceRoleKey) {
-  throw new Error(
-    "Supabase environment variables are missing."
-  );
-}
-
-if (
-  !jobsRoot.endsWith(
-    path.join(".brahma", "video-jobs")
-  )
-) {
-  throw new Error(
-    `Unsafe cleanup root rejected: ${jobsRoot}`
-  );
-}
-
-const supabase = createClient(
-  supabaseUrl,
-  serviceRoleKey,
-  {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  }
-);
-
-function extractJobId(value) {
-  if (!value) {
-    return null;
-  }
-
-  if (typeof value === "string") {
-    try {
-      return extractJobId(JSON.parse(value));
-    } catch {
-      return null;
-    }
-  }
-
-  if (
-    typeof value === "object" &&
-    typeof value.jobId === "string"
-  ) {
-    return value.jobId;
-  }
-
-  return null;
-}
-
-async function directorySize(directory) {
-  let total = 0;
-
-  const entries = await readdir(directory, {
-    withFileTypes: true,
-  });
-
-  for (const entry of entries) {
-    const entryPath = path.join(
-      directory,
-      entry.name
-    );
-
-    if (entry.isDirectory()) {
-      total += await directorySize(entryPath);
-    } else if (entry.isFile()) {
-      total += (await stat(entryPath)).size;
-    }
-  }
-
-  return total;
-}
 
 function formatBytes(bytes) {
   const units = [
@@ -175,45 +95,6 @@ console.log(
   `Retention: ${RETENTION_HOURS} hours\n`
 );
 
-const {
-  data: projects,
-  error: projectError,
-} = await supabase
-  .from("youtube_ai_projects")
-  .select(
-    "voiceover_result,render_result"
-  );
-
-if (projectError) {
-  throw new Error(
-    `Could not read protected project jobs: ${projectError.message}`
-  );
-}
-
-const protectedJobIds = new Set();
-
-for (const project of projects ?? []) {
-  const voiceJobId = extractJobId(
-    project.voiceover_result
-  );
-
-  const renderJobId = extractJobId(
-    project.render_result
-  );
-
-  if (voiceJobId) {
-    protectedJobIds.add(voiceJobId);
-  }
-
-  if (renderJobId) {
-    protectedJobIds.add(renderJobId);
-  }
-}
-
-console.log(
-  `Protected DB-linked jobs: ${protectedJobIds.size}\n`
-);
-
 const entries = await readdir(jobsRoot, {
   withFileTypes: true,
 });
@@ -223,7 +104,6 @@ const retentionMs =
   RETENTION_HOURS * 60 * 60 * 1000;
 
 let scannedJobs = 0;
-let protectedJobs = 0;
 let eligibleJobs = 0;
 let eligibleBytes = 0;
 let deletedJobs = 0;
@@ -241,16 +121,6 @@ for (const entry of entries) {
     jobsRoot,
     jobId
   );
-
-  if (protectedJobIds.has(jobId)) {
-    protectedJobs += 1;
-
-    console.log(
-      `KEEP      ${jobId}  DB-linked`
-    );
-
-    continue;
-  }
 
   const timestamp =
     await getJobTimestamp(jobDirectory);
@@ -298,10 +168,7 @@ for (const entry of entries) {
 console.log("\n===== SUMMARY =====");
 console.log(`Scanned: ${scannedJobs}`);
 console.log(
-  `Protected DB-linked: ${protectedJobs}`
-);
-console.log(
-  `Eligible (>48h, unreferenced): ${eligibleJobs}`
+  `Eligible (>48h): ${eligibleJobs}`
 );
 console.log(
   `Eligible storage: ${formatBytes(
