@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 
+import {
+  getVideoJobDirectory,
+} from "@/lib/youtube/media-storage";
+
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -166,12 +170,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const jobDirectory = path.join(
-      process.cwd(),
-      ".brahma",
-      "video-jobs",
-      jobId
-    );
+    const jobDirectory = getVideoJobDirectory(jobId);
 
     const manifestPath = path.join(
       jobDirectory,

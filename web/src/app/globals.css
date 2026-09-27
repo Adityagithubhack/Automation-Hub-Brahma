@@ -1617,6 +1617,44 @@ button {
   gap: 24px;
 }
 
+/* =========================
+   BRAHMA GROWTH WORKSPACE
+========================= */
+
+.growthWorkspace {
+  gap: 14px;
+}
+
+/*
+  contentSection is shared across the app and normally carries
+  margin-top: 30px. Growth already uses workspace gap, so stacking
+  both created excessive vertical whitespace.
+*/
+.growthWorkspace .contentSection {
+  margin-top: 0;
+}
+
+/* Keep internal stat spacing intentional, not oversized. */
+.growthWorkspace .statsGrid {
+  margin-top: 12px;
+}
+
+/* Tighter heading rhythm inside Growth only. */
+.growthWorkspace .sectionHeading {
+  margin-bottom: 12px;
+}
+
+/* Keep cards readable while making Growth feel like a dashboard. */
+.growthWorkspace .statCard {
+  min-height: 72px;
+}
+
+@media (max-width: 900px) {
+  .growthWorkspace {
+    gap: 12px;
+  }
+}
+
 .platformHero,
 .youtubeComingSoon {
   background: var(--card);

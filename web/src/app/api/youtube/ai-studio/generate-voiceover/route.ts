@@ -6,6 +6,10 @@ import { promisify } from "node:util";
 
 import { NextResponse } from "next/server";
 
+import {
+  getVideoJobDirectory,
+} from "@/lib/youtube/media-storage";
+
 import { createClient } from "@/lib/supabase/server";
 
 const execFileAsync = promisify(execFile);
@@ -44,6 +48,26 @@ type GenerateVoiceoverRequest = {
   rate?: number;
   pitch?: number;
 };
+
+function normalizeTtsText(value: string) {
+  return value
+    .normalize("NFKC")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014\u2011\u2010]/g, "-")
+    .replace(/\u2026/g, "...")
+    .replace(/\u00A0/g, " ")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function simplifyTtsText(value: string) {
+  return normalizeTtsText(value)
+    .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 async function getAudioDuration(
   ffprobePath: string,
@@ -186,12 +210,7 @@ export async function POST(request: Request) {
 
     const jobId = randomUUID();
 
-    const jobDirectory = path.join(
-      process.cwd(),
-      ".brahma",
-      "video-jobs",
-      jobId
-    );
+    const jobDirectory = getVideoJobDirectory(jobId);
 
     const audioDirectory = path.join(jobDirectory, "audio");
 
@@ -223,8 +242,23 @@ export async function POST(request: Request) {
       let ttsSucceeded = false;
       let lastTtsError: unknown = null;
 
+      const normalizedNarration =
+        normalizeTtsText(scene.narration);
+
+      const simplifiedNarration =
+        simplifyTtsText(scene.narration);
+
+      const narrationCandidates = [
+        normalizedNarration,
+        normalizedNarration,
+        simplifiedNarration || normalizedNarration,
+      ];
+
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
+          const narrationForAttempt =
+            narrationCandidates[attempt - 1];
+
           await execFileAsync(edgeTtsPath, [
             "--voice",
             voice,
@@ -233,7 +267,7 @@ export async function POST(request: Request) {
             "--pitch",
             `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
             "--text",
-            scene.narration.trim(),
+            narrationForAttempt,
             "--write-media",
             outputPath,
           ]);

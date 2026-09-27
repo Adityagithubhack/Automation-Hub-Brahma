@@ -46,3 +46,6 @@ web/tools/stable-audio-3/.git-upstream-backup/
 web/telegram-vip-bot/
 web/telegram-vip-client2/
 web/telegram-vip-spidy/
+
+# Brahma local generated media jobs
+.brahma/

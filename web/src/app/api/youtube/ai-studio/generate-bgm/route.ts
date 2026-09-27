@@ -5,6 +5,10 @@ import { promisify } from "node:util";
 
 import { NextResponse } from "next/server";
 
+import {
+  getVideoJobDirectory,
+} from "@/lib/youtube/media-storage";
+
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -54,12 +58,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const jobDirectory = path.join(
-      process.cwd(),
-      ".brahma",
-      "video-jobs",
-      body.jobId
-    );
+    const jobDirectory =
+      getVideoJobDirectory(body.jobId);
 
     const manifestPath = path.join(
       jobDirectory,
@@ -204,11 +204,46 @@ export async function POST(request: Request) {
       "utf8"
     );
 
-    return NextResponse.json({
+    const bgmResult = {
       jobId: body.jobId,
       status: "bgm-ready",
       bgm: updatedManifest.bgm,
-    });
+    };
+
+    const { error: persistenceError } =
+      await supabase
+        .from("youtube_ai_projects")
+        .update({
+          music_settings: {
+            mode: "ai",
+            provider:
+              "stable-audio-3-mlx",
+            originalFileName: null,
+          },
+          bgm_result: bgmResult,
+          render_result: null,
+          updated_at:
+            new Date().toISOString(),
+        })
+        .eq("id", manifest.projectId)
+        .eq("user_id", user.id);
+
+    if (persistenceError) {
+      console.error(
+        "AI music persistence error:",
+        persistenceError
+      );
+
+      return NextResponse.json(
+        {
+          error:
+            "AI music generated but project state could not be saved.",
+        },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(bgmResult);
   } catch (error) {
     console.error(
       "Brahma BGM generation error:",

@@ -5,6 +5,10 @@ import { spawn } from "child_process";
 
 import sharp from "sharp";
 
+import {
+  BRAHMA_VIDEO_JOBS_ROOT,
+} from "@/lib/youtube/media-storage";
+
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -195,11 +199,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const jobsRoot = path.resolve(
-      process.cwd(),
-      ".brahma",
-      "video-jobs"
-    );
+    const jobsRoot =
+      BRAHMA_VIDEO_JOBS_ROOT;
 
     const jobDirectory = path.resolve(
       jobsRoot,

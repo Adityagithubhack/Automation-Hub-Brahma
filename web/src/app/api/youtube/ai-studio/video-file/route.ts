@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { open, readFile, stat } from "fs/promises";
 import path from "path";
 
+import {
+  BRAHMA_VIDEO_JOBS_ROOT,
+} from "@/lib/youtube/media-storage";
+
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -43,11 +47,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const jobsRoot = path.resolve(
-      process.cwd(),
-      ".brahma",
-      "video-jobs"
-    );
+    const jobsRoot =
+      BRAHMA_VIDEO_JOBS_ROOT;
 
     const jobDirectory = path.resolve(
       jobsRoot,

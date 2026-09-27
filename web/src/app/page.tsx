@@ -975,7 +975,7 @@ type SavedLearningVideo = {
 type SavedYoutubeProject = {
   id: string;
 
-  source_type: "growth" | "trends" | null;
+  source_type: "growth" | "trends" | "manual" | null;
   source_video_id: string;
   source_video_title: string;
   source_channel_title: string;
@@ -1053,6 +1053,10 @@ export default function Home() {
   const supabase = createClient();
 
   const [activeTab, setActiveTab] = useState("overview");
+
+  const [growthView, setGrowthView] = useState<
+    "overview" | "performance" | "learning" | "opportunities"
+  >("overview");
 
   const [copied, setCopied] = useState("");
   const [posts, setPosts] = useState<Post[]>([]);
@@ -2075,13 +2079,18 @@ export default function Home() {
     useState<string | null>(null);
 
   const [aiStudioLibrarySource, setAiStudioLibrarySource] =
-    useState<"growth" | "trends">("growth");
+    useState<"growth" | "trends" | "manual">("growth");
   const [savedProjectsLoading, setSavedProjectsLoading] =
     useState(false);
   const [savedProjectsError, setSavedProjectsError] =
     useState("");
   const [deletingProjectId, setDeletingProjectId] =
     useState<string | null>(null);
+
+  const [manualProjectCreating, setManualProjectCreating] =
+    useState(false);
+  const [manualProjectCreateError, setManualProjectCreateError] =
+    useState("");
 
 
   useEffect(() => {
@@ -2701,14 +2710,63 @@ export default function Home() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
 
+    const platform = params.get("platform");
+    const tab = params.get("tab");
+
+    const youtubeTabs = [
+      "overview",
+      "videos",
+      "trends",
+      "ai-studio",
+      "growth",
+      "comments",
+      "analytics",
+    ];
+
     if (
-      params.get("platform") === "youtube" &&
-      params.get("tab") === "ai-studio"
+      platform === "youtube" &&
+      tab &&
+      youtubeTabs.includes(tab)
     ) {
       setActivePlatform("youtube");
-      setActiveTab("ai-studio");
+      setActiveTab(tab);
     }
   }, []);
+
+  useEffect(() => {
+    if (activePlatform !== "youtube") {
+      return;
+    }
+
+    const youtubeTabs = [
+      "overview",
+      "videos",
+      "trends",
+      "ai-studio",
+      "growth",
+      "comments",
+      "analytics",
+    ];
+
+    if (!youtubeTabs.includes(activeTab)) {
+      return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+
+    params.set("platform", "youtube");
+    params.set("tab", activeTab);
+
+    const nextUrl =
+      `${window.location.pathname}?${params.toString()}` +
+      window.location.hash;
+
+    window.history.replaceState(
+      window.history.state,
+      "",
+      nextUrl
+    );
+  }, [activePlatform, activeTab]);
 
   useEffect(() => {
     if (
@@ -2818,6 +2876,57 @@ export default function Home() {
       );
     } finally {
       setGrowthAiProjectCreatingId(null);
+    }
+  }
+
+  async function createManualAIStudioProject() {
+    if (manualProjectCreating) {
+      return;
+    }
+
+    setManualProjectCreating(true);
+    setManualProjectCreateError("");
+
+    try {
+      const response = await fetch(
+        "/api/youtube/ai-studio/projects",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            action: "create-manual",
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to create My Script project."
+        );
+      }
+
+      if (!data?.projectId) {
+        throw new Error(
+          "My Script project was created without a project ID."
+        );
+      }
+
+      router.push(
+        `/youtube/ai-studio/${data.projectId}`
+      );
+    } catch (error) {
+      setManualProjectCreateError(
+        error instanceof Error
+          ? error.message
+          : "Failed to create My Script project."
+      );
+    } finally {
+      setManualProjectCreating(false);
     }
   }
 
@@ -3118,6 +3227,7 @@ export default function Home() {
         averagePredictedOpportunity: 0,
         averagePredictedChannelFit: 0,
         averageActualPerformanceRatio: 0,
+        actualPerformanceEvidenceCount: 0,
         predictionAccuracy: 0,
         confidence: "none" as const,
       };
@@ -3221,6 +3331,8 @@ export default function Home() {
       averageActualPerformanceRatio: Number(
         average(actualPerformanceValues).toFixed(2)
       ),
+      actualPerformanceEvidenceCount:
+        actualPerformanceValues.length,
       predictionAccuracy,
       confidence:
         learnedCount >= 10
@@ -3521,7 +3633,8 @@ export default function Home() {
     growthLearningEvidence
       .filter(
         (project) =>
-          project.learning_status === "learned"
+          project.learning_status === "learned" &&
+          getPreferredLearningPerformance(project) !== null
       )
       .sort((a, b) => {
         const aTime = a.measured_at
@@ -3590,6 +3703,15 @@ export default function Home() {
           )
       : [];
 
+  const verifiedTopPerformers = (
+    youtubeGrowthData?.topPerformers ?? []
+  )
+    .filter(
+      (video: any) =>
+        Number(video.performanceRatio ?? 0) >= 1.5
+    )
+    .slice(0, 5);
+
   const growthRecommendationBatchSize = 5;
 
   const growthRecommendationPageCount = Math.max(
@@ -3615,7 +3737,9 @@ export default function Home() {
 
 
   const nextGrowthRecommendation =
-    allGrowthRecommendations[0] ?? null;
+    allGrowthRecommendations.find(
+      (item) => item.channelFit >= 25
+    ) ?? null;
 
 
   const channelMarketFit = (() => {
@@ -4238,7 +4362,7 @@ export default function Home() {
         </header>
 
         {activeTab === "growth" && activePlatform === "youtube" && (
-          <section className="platformWorkspace">
+          <section className="platformWorkspace growthWorkspace">
             {youtubeGrowthLoading && !youtubeGrowthData && (
               <div className="youtubeComingSoon">
                 <span className="cardEyebrow">BRAHMA GROWTH ENGINE</span>
@@ -4272,11 +4396,14 @@ export default function Home() {
                 <section
                   className="contentSection"
                   style={{
-                    padding: "26px 28px",
-                    borderRadius: "20px",
-                    borderLeft: "5px solid #2563eb",
+                    padding: "30px 30px",
+                    borderRadius: "22px",
+                    border: "1px solid rgba(255,255,255,0.10)",
                     background:
-                      "linear-gradient(135deg, rgba(37,99,235,0.08), rgba(124,58,237,0.04))",
+                      "linear-gradient(135deg, #172554 0%, #1e3a8a 48%, #5b21b6 100%)",
+                    color: "#ffffff",
+                    boxShadow:
+                      "0 18px 44px rgba(30,58,138,0.20)",
                   }}
                 >
                   <div
@@ -4313,8 +4440,9 @@ export default function Home() {
                       style={{
                         minWidth: "180px",
                         padding: "12px 14px",
-                        border: "1px solid var(--border)",
-                        borderRadius: "12px",
+                        border: "1px solid rgba(255,255,255,0.16)",
+                        borderRadius: "14px",
+                        background: "rgba(255,255,255,0.08)",
                       }}
                     >
                       <span
@@ -4335,7 +4463,8 @@ export default function Home() {
                           marginTop: "2px",
                           padding: "5px 10px",
                           borderRadius: "999px",
-                          background: "rgba(37,99,235,0.10)",
+                          background: "rgba(255,255,255,0.14)",
+                          border: "1px solid rgba(255,255,255,0.12)",
                           fontSize: "14px",
                           fontWeight: 700,
                         }}
@@ -4368,11 +4497,243 @@ export default function Home() {
                   </div>
                 </section>
 
-                {growthBottleneck && (
+                                  <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    marginTop: "18px",
+                    marginBottom: "22px",
+                    padding: "6px",
+                    borderRadius: "14px",
+                    background: "rgba(148,163,184,0.08)",
+                    border:
+                      "1px solid rgba(148,163,184,0.12)",
+                    width: "fit-content",
+                    maxWidth: "100%",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  {[
+                    {
+                      id: "overview",
+                      label: "Growth Pulse",
+                    },
+                    {
+                      id: "performance",
+                      label: "Performance",
+                    },
+                    {
+                      id: "learning",
+                      label: "Learning",
+                    },
+                    {
+                      id: "opportunities",
+                      label: "Opportunities",
+                    },
+                  ].map((item) => {
+                    const active = growthView === item.id;
+
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          setGrowthView(
+                            item.id as
+                              | "overview"
+                              | "performance"
+                              | "learning"
+                              | "opportunities"
+                          )
+                        }
+                        style={{
+                          border: 0,
+                          cursor: "pointer",
+                          padding: "9px 14px",
+                          borderRadius: "10px",
+                          fontSize: "12px",
+                          fontWeight: 800,
+                          color: active
+                            ? "#ffffff"
+                            : "rgba(51,65,85,0.82)",
+                          background: active
+                            ? "linear-gradient(135deg, #2563eb, #7c3aed)"
+                            : "transparent",
+                          boxShadow: active
+                            ? "0 6px 18px rgba(37,99,235,0.18)"
+                            : "none",
+                          transition:
+                            "background 160ms ease, color 160ms ease, box-shadow 160ms ease",
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {growthView === "overview" && (
                   <section
                     style={{
-                      marginTop: "14px",
                       marginBottom: "18px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-end",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        flexWrap: "wrap",
+                        marginBottom: "12px",
+                      }}
+                    >
+                      <div>
+                        <span
+                          style={{
+                            display: "block",
+                            fontSize: "11px",
+                            fontWeight: 800,
+                            letterSpacing: "0.12em",
+                            color: "rgba(71,85,105,0.72)",
+                            marginBottom: "5px",
+                          }}
+                        >
+                          CHANNEL SNAPSHOT
+                        </span>
+
+                        <strong
+                          style={{
+                            display: "block",
+                            fontSize: "18px",
+                            color: "rgba(15,23,42,0.94)",
+                          }}
+                        >
+                          Current growth position
+                        </strong>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="secondaryButton"
+                        onClick={() => setGrowthView("performance")}
+                      >
+                        View full performance →
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(160px, 1fr))",
+                        gap: "12px",
+                      }}
+                    >
+                      {[
+                        {
+                          label: "Subscribers",
+                          value: Number(
+                            youtubeGrowthData.channel?.subscribers ?? 0
+                          ).toLocaleString(),
+                          detail: "Audience",
+                        },
+                        {
+                          label: "Total views",
+                          value: Number(
+                            youtubeGrowthData.channel?.views ?? 0
+                          ).toLocaleString(),
+                          detail: "Lifetime reach",
+                        },
+                        {
+                          label: "Avg views",
+                          value: Math.round(
+                            Number(
+                              youtubeGrowthData.baseline?.averageViews ?? 0
+                            )
+                          ).toLocaleString(),
+                          detail: "Recent baseline",
+                        },
+                        {
+                          label: "Engagement",
+                          value: `${Number(
+                            youtubeGrowthData.baseline
+                              ?.overallEngagementRate ?? 0
+                          ).toFixed(2)}%`,
+                          detail: "Recent baseline",
+                        },
+                      ].map((metric) => (
+                        <div
+                          key={metric.label}
+                          style={{
+                            padding: "16px 17px",
+                            borderRadius: "14px",
+                            background: "rgba(255,255,255,0.94)",
+                            border:
+                              "1px solid rgba(148,163,184,0.16)",
+                            boxShadow:
+                              "0 8px 24px rgba(15,23,42,0.035)",
+                          }}
+                        >
+                          <span
+                            style={{
+                              display: "block",
+                              fontSize: "11px",
+                              fontWeight: 750,
+                              color: "rgba(71,85,105,0.72)",
+                              marginBottom: "7px",
+                            }}
+                          >
+                            {metric.label}
+                          </span>
+
+                          <strong
+                            style={{
+                              display: "block",
+                              fontSize: "22px",
+                              lineHeight: 1.1,
+                              color: "rgba(15,23,42,0.96)",
+                            }}
+                          >
+                            {metric.value}
+                          </strong>
+
+                          <small
+                            style={{
+                              display: "block",
+                              marginTop: "6px",
+                              color: "rgba(71,85,105,0.58)",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {metric.detail}
+                          </small>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {growthView === "overview" && (
+                  <>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(360px, 1fr))",
+                        gap: "16px",
+                        alignItems: "stretch",
+                        marginBottom: "18px",
+                      }}
+                    >
+                {growthBottleneck && (
+<section
+                    style={{
+                      height: "100%",
+                      boxSizing: "border-box",
+                      marginTop: 0,
+                      marginBottom: 0,
                       padding: "18px 20px",
                       borderRadius: "16px",
                       background:
@@ -4440,8 +4801,18 @@ export default function Home() {
                   <section
                     className="contentSection"
                     style={{
-                      padding: "20px",
-                      marginBottom: "18px",
+                      height: "100%",
+                      boxSizing: "border-box",
+                      padding: "20px 22px",
+                      marginTop: 0,
+                      marginBottom: 0,
+                      borderRadius: "18px",
+                      border:
+                        "1px solid rgba(124,58,237,0.16)",
+                      background:
+                        "linear-gradient(135deg, rgba(124,58,237,0.075), rgba(37,99,235,0.045))",
+                      boxShadow:
+                        "0 8px 24px rgba(76,29,149,0.035)",
                     }}
                   >
                     <div className="sectionHeading">
@@ -4507,11 +4878,181 @@ export default function Home() {
                   </section>
                 )}
 
-                <section
+                    </div>
+
+                    <section
+                      style={{
+                        padding: "20px 22px",
+                        borderRadius: "18px",
+                        border:
+                          "1px solid rgba(37,99,235,0.14)",
+                        background:
+                          "linear-gradient(135deg, rgba(37,99,235,0.06), rgba(124,58,237,0.045))",
+                        marginBottom: "18px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "18px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div
+                          style={{
+                            flex: "1 1 520px",
+                            minWidth: 0,
+                          }}
+                        >
+                          <span
+                            style={{
+                              display: "block",
+                              fontSize: "11px",
+                              fontWeight: 800,
+                              letterSpacing: "0.12em",
+                              color: "rgba(37,99,235,0.76)",
+                              marginBottom: "7px",
+                            }}
+                          >
+                            NEXT BEST ACTION
+                          </span>
+
+                          {nextGrowthRecommendation ? (
+                            <>
+                              <strong
+                                style={{
+                                  display: "block",
+                                  fontSize: "19px",
+                                  lineHeight: 1.4,
+                                  color: "rgba(15,23,42,0.95)",
+                                  marginBottom: "8px",
+                                }}
+                              >
+                                {nextGrowthRecommendation.video.title}
+                              </strong>
+
+                              <div
+                                style={{
+                                  display: "flex",
+                                  gap: "8px",
+                                  flexWrap: "wrap",
+                                  marginBottom: "10px",
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    fontSize: "11px",
+                                    fontWeight: 750,
+                                    padding: "5px 8px",
+                                    borderRadius: "999px",
+                                    background:
+                                      "rgba(37,99,235,0.08)",
+                                    color:
+                                      "rgba(29,78,216,0.88)",
+                                  }}
+                                >
+                                  Opportunity{" "}
+                                  {nextGrowthRecommendation.opportunityScore}/100
+                                </span>
+
+                                <span
+                                  style={{
+                                    fontSize: "11px",
+                                    fontWeight: 750,
+                                    padding: "5px 8px",
+                                    borderRadius: "999px",
+                                    background:
+                                      "rgba(34,197,94,0.09)",
+                                    color:
+                                      "rgba(21,128,61,0.90)",
+                                  }}
+                                >
+                                  Channel fit{" "}
+                                  {nextGrowthRecommendation.channelFit}%
+                                </span>
+
+                                <span
+                                  style={{
+                                    fontSize: "11px",
+                                    fontWeight: 750,
+                                    padding: "5px 8px",
+                                    borderRadius: "999px",
+                                    background:
+                                      "rgba(124,58,237,0.08)",
+                                    color:
+                                      "rgba(109,40,217,0.88)",
+                                  }}
+                                >
+                                  Trend{" "}
+                                  {nextGrowthRecommendation.video.trendScore}/100
+                                </span>
+                              </div>
+
+                              <p
+                                style={{
+                                  margin: 0,
+                                  color: "rgba(51,65,85,0.74)",
+                                  fontSize: "13px",
+                                  lineHeight: 1.6,
+                                }}
+                              >
+                                Best current channel-fit opportunity that
+                                clears Brahma&apos;s recommendation guardrail.
+                                Open Opportunities to review the full market
+                                context before creating.
+                              </p>
+                            </>
+                          ) : (
+                            <>
+                              <strong
+                                style={{
+                                  display: "block",
+                                  fontSize: "17px",
+                                  color: "rgba(15,23,42,0.92)",
+                                  marginBottom: "7px",
+                                }}
+                              >
+                                No channel-fit recommendation yet
+                              </strong>
+
+                              <p
+                                style={{
+                                  margin: 0,
+                                  color: "rgba(51,65,85,0.72)",
+                                  fontSize: "13px",
+                                  lineHeight: 1.6,
+                                }}
+                              >
+                                Brahma is seeing market signals, but none
+                                currently clear the channel-fit guardrail.
+                                Review exploration candidates separately.
+                              </p>
+                            </>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="primaryButton"
+                          onClick={() =>
+                            setGrowthView("opportunities")
+                          }
+                        >
+                          Open Opportunities →
+                        </button>
+                      </div>
+                    </section>
+                  </>
+                )}
+
+                {growthView === "learning" && (
+<section
                   className="contentSection"
                   style={{
                     padding: "20px",
-                    marginBottom: "18px",
+                    marginBottom: "14px",
                   }}
                 >
                   <div className="sectionHeading">
@@ -4539,7 +5080,9 @@ export default function Home() {
                               : "rgba(148,163,184,0.14)",
                       }}
                     >
-                      {growthLearningHealth.confidence} confidence
+                      {growthLearningHealth.confidence === "none"
+                        ? "No evidence yet"
+                        : `${growthLearningHealth.confidence} confidence`}
                     </span>
                   </div>
 
@@ -4594,7 +5137,7 @@ export default function Home() {
                         cursor: "pointer",
                       }}
                     >
-                      <span>Waiting</span>
+                      <span>Pending checkpoints</span>
                       <strong>
                         {growthLearningHealth.waitingCheckpoints}
                       </strong>
@@ -4676,7 +5219,7 @@ export default function Home() {
 
                     const label =
                       growthLearningHealthDetail === "waiting"
-                        ? "Waiting checkpoints"
+                        ? "Pending checkpoints"
                         : growthLearningHealthDetail === "due"
                           ? "Due now"
                           : growthLearningHealthDetail === "missed"
@@ -4765,12 +5308,14 @@ export default function Home() {
                       : "No checkpoint learning has been captured yet."}
                   </p>
                 </section>
+                )}
 
-                <section
+                {growthView === "learning" && (
+<section
                   className="contentSection"
                   style={{
                     padding: "24px",
-                    marginBottom: "18px",
+                    marginBottom: "14px",
                   }}
                 >
                   <div className="sectionHeading">
@@ -4807,7 +5352,10 @@ export default function Home() {
                           "rgba(37,99,235,0.08)",
                       }}
                     >
-                      {savedLearningVideos.length} videos
+                      {savedLearningVideos.length}{" "}
+                      {savedLearningVideos.length === 1
+                        ? "video"
+                        : "videos"}
                     </span>
                   </div>
 
@@ -4815,10 +5363,15 @@ export default function Home() {
                     style={{
                       display: "grid",
                       gridTemplateColumns:
-                        "minmax(180px, 0.8fr) minmax(260px, 1.4fr) auto",
+                        "minmax(210px, 0.8fr) minmax(300px, 1.4fr) auto",
                       gap: "10px",
                       marginTop: "18px",
                       alignItems: "center",
+                      padding: "10px",
+                      borderRadius: "14px",
+                      background: "rgba(15,23,42,0.025)",
+                      border:
+                        "1px solid rgba(148,163,184,0.14)",
                     }}
                   >
                     <select
@@ -4828,6 +5381,18 @@ export default function Home() {
                           event.target.value
                         )
                       }
+                      style={{
+                        width: "100%",
+                        minHeight: "42px",
+                        padding: "0 12px",
+                        borderRadius: "10px",
+                        border:
+                          "1px solid rgba(148,163,184,0.28)",
+                        background: "rgba(255,255,255,0.92)",
+                        fontSize: "13px",
+                        fontWeight: 600,
+                        outline: "none",
+                      }}
                     >
                       <option value="">
                         Select Growth project
@@ -4857,6 +5422,17 @@ export default function Home() {
                         )
                       }
                       placeholder="Paste YouTube video link or ID"
+                      style={{
+                        width: "100%",
+                        minHeight: "42px",
+                        padding: "0 13px",
+                        borderRadius: "10px",
+                        border:
+                          "1px solid rgba(148,163,184,0.28)",
+                        background: "rgba(255,255,255,0.92)",
+                        fontSize: "13px",
+                        outline: "none",
+                      }}
                     />
 
                     <button
@@ -4920,8 +5496,13 @@ export default function Home() {
                               key={video.id}
                               className="statCard"
                               style={{
-                                padding: "18px",
-                                borderRadius: "14px",
+                                padding: "20px",
+                                borderRadius: "16px",
+                                background: "rgba(255,255,255,0.96)",
+                                border:
+                                  "1px solid rgba(148,163,184,0.16)",
+                                boxShadow:
+                                  "0 10px 30px rgba(15,23,42,0.045)",
                               }}
                             >
                               <div
@@ -4937,8 +5518,10 @@ export default function Home() {
                                   <strong
                                     style={{
                                       display: "block",
-                                      fontSize: "16px",
-                                      lineHeight: 1.4,
+                                      fontSize: "17px",
+                                      lineHeight: 1.35,
+                                      color: "rgba(15,23,42,0.94)",
+                                      letterSpacing: "-0.01em",
                                     }}
                                   >
                                     {video.youtube_title ||
@@ -4947,9 +5530,10 @@ export default function Home() {
 
                                   <div
                                     style={{
-                                      marginTop: "6px",
-                                      opacity: 0.65,
+                                      marginTop: "7px",
+                                      color: "rgba(51,65,85,0.78)",
                                       fontSize: "12px",
+                                      fontWeight: 600,
                                     }}
                                   >
                                     Video ID:{" "}
@@ -4961,8 +5545,9 @@ export default function Home() {
                                   <div
                                     style={{
                                       marginTop: "4px",
-                                      opacity: 0.65,
+                                      color: "rgba(51,65,85,0.72)",
                                       fontSize: "12px",
+                                      fontWeight: 600,
                                     }}
                                   >
                                     Growth project:{" "}
@@ -4974,13 +5559,25 @@ export default function Home() {
 
                                 <span
                                   style={{
-                                    fontSize: "12px",
+                                    fontSize: "11px",
                                     fontWeight: 800,
                                     textTransform:
                                       "capitalize",
+                                    padding: "6px 10px",
+                                    borderRadius: "999px",
+                                    color: "rgba(51,65,85,0.88)",
+                                    background:
+                                      "rgba(148,163,184,0.12)",
+                                    border:
+                                      "1px solid rgba(148,163,184,0.14)",
+                                    alignSelf: "flex-start",
+                                    whiteSpace: "nowrap",
                                   }}
                                 >
-                                  {video.learning_status}
+                                  {video.learning_status === "learned" &&
+                                  video.actual_performance_ratio === null
+                                    ? "Baseline"
+                                    : video.learning_status}
                                 </span>
                               </div>
 
@@ -4988,16 +5585,38 @@ export default function Home() {
                                 style={{
                                   display: "grid",
                                   gridTemplateColumns:
-                                    "repeat(auto-fit, minmax(120px, 1fr))",
-                                  gap: "10px",
-                                  marginTop: "14px",
+                                    "repeat(3, minmax(0, 1fr))",
+                                  gap: "12px",
+                                  marginTop: "18px",
                                 }}
                               >
-                                <div className="statCard">
-                                  <span>Views</span>
-                                  <strong>
-                                    {video.actual_views !==
-                                    null
+                                <div
+                                  style={{
+                                    padding: "14px 16px",
+                                    borderRadius: "12px",
+                                    background: "rgba(248,250,252,0.82)",
+                                    border:
+                                      "1px solid rgba(148,163,184,0.18)",
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      display: "block",
+                                      fontSize: "11px",
+                                      color: "rgba(51,65,85,0.70)",
+                                      fontWeight: 700,
+                                      marginBottom: "6px",
+                                      letterSpacing: "0.01em",
+                                    }}
+                                  >
+                                    Views
+                                  </span>
+                                  <strong
+                                    style={{
+                                      fontSize: "20px",
+                                    }}
+                                  >
+                                    {video.actual_views !== null
                                       ? Number(
                                           video.actual_views
                                         ).toLocaleString()
@@ -5005,44 +5624,151 @@ export default function Home() {
                                   </strong>
                                 </div>
 
-                                <div className="statCard">
-                                  <span>24h</span>
-                                  <strong>
-                                    {video.measured_24h_at
-                                      ? "Captured ✓"
-                                      : "Pending"}
+                                <div
+                                  style={{
+                                    padding: "14px 16px",
+                                    borderRadius: "12px",
+                                    background: "rgba(248,250,252,0.82)",
+                                    border:
+                                      "1px solid rgba(148,163,184,0.18)",
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      display: "block",
+                                      fontSize: "11px",
+                                      color: "rgba(51,65,85,0.70)",
+                                      fontWeight: 700,
+                                      marginBottom: "6px",
+                                      letterSpacing: "0.01em",
+                                    }}
+                                  >
+                                    Actual performance
+                                  </span>
+                                  <strong
+                                    style={{
+                                      fontSize: "16px",
+                                    }}
+                                  >
+                                    {video.actual_performance_ratio !== null
+                                      ? `${Number(
+                                          video.actual_performance_ratio
+                                        ).toFixed(2)}×`
+                                      : "Baseline"}
                                   </strong>
                                 </div>
 
-                                <div className="statCard">
-                                  <span>72h</span>
-                                  <strong>
-                                    {video.measured_72h_at
-                                      ? "Captured ✓"
-                                      : "Pending"}
+                                <div
+                                  style={{
+                                    padding: "14px 16px",
+                                    borderRadius: "12px",
+                                    background: "rgba(248,250,252,0.82)",
+                                    border:
+                                      "1px solid rgba(148,163,184,0.18)",
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      display: "block",
+                                      fontSize: "11px",
+                                      color: "rgba(51,65,85,0.70)",
+                                      fontWeight: 700,
+                                      marginBottom: "6px",
+                                      letterSpacing: "0.01em",
+                                    }}
+                                  >
+                                    Last synced
+                                  </span>
+                                  <strong
+                                    style={{
+                                      fontSize: "13px",
+                                      lineHeight: 1.35,
+                                    }}
+                                  >
+                                    {video.measured_at
+                                      ? new Date(
+                                          video.measured_at
+                                        ).toLocaleString()
+                                      : "Not synced"}
                                   </strong>
                                 </div>
+                              </div>
 
-                                <div className="statCard">
-                                  <span>7d</span>
-                                  <strong>
-                                    {video.measured_7d_at
-                                      ? "Captured ✓"
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "8px",
+                                  flexWrap: "wrap",
+                                  marginTop: "12px",
+                                }}
+                              >
+                                {[
+                                  {
+                                    label: "24h",
+                                    complete:
+                                      Boolean(video.measured_24h_at),
+                                  },
+                                  {
+                                    label: "72h",
+                                    complete:
+                                      Boolean(video.measured_72h_at),
+                                  },
+                                  {
+                                    label: "7d",
+                                    complete:
+                                      Boolean(video.measured_7d_at),
+                                  },
+                                ].map((checkpoint) => (
+                                  <span
+                                    key={checkpoint.label}
+                                    style={{
+                                      padding: "6px 9px",
+                                      borderRadius: "999px",
+                                      fontSize: "11px",
+                                      fontWeight: 750,
+                                      color: checkpoint.complete
+                                        ? "rgba(21,128,61,0.92)"
+                                        : "rgba(71,85,105,0.82)",
+                                      background:
+                                        checkpoint.complete
+                                          ? "rgba(34,197,94,0.10)"
+                                          : "rgba(148,163,184,0.10)",
+                                      border:
+                                        "1px solid rgba(148,163,184,0.12)",
+                                    }}
+                                  >
+                                    {checkpoint.label}{" "}
+                                    {checkpoint.complete
+                                      ? "✓"
                                       : "Pending"}
-                                  </strong>
-                                </div>
+                                  </span>
+                                ))}
 
-                                <div className="statCard">
-                                  <span>Recovery</span>
-                                  <strong>
-                                    {video.recovered_at
-                                      ? `${
-                                          video.recovery_target ??
-                                          "Recovered"
-                                        } ✓`
-                                      : "None"}
-                                  </strong>
-                                </div>
+                                <span
+                                  style={{
+                                    padding: "6px 9px",
+                                    borderRadius: "999px",
+                                    fontSize: "11px",
+                                    fontWeight: 750,
+                                    color: video.recovered_at
+                                      ? "rgba(29,78,216,0.90)"
+                                      : "rgba(71,85,105,0.82)",
+                                    background: video.recovered_at
+                                      ? "rgba(59,130,246,0.09)"
+                                      : "rgba(148,163,184,0.10)",
+                                    border:
+                                      "1px solid rgba(148,163,184,0.12)",
+                                  }}
+                                >
+                                  Recovery{" "}
+                                  {video.recovered_at
+                                    ? `${
+                                        video.recovery_target ??
+                                        "Recovered"
+                                      } ✓`
+                                    : "None"}
+                                </span>
                               </div>
 
                               {growthMemoryEditingId ===
@@ -5113,7 +5839,11 @@ export default function Home() {
                                     display: "flex",
                                     gap: "8px",
                                     flexWrap: "wrap",
-                                    marginTop: "14px",
+                                    justifyContent: "flex-end",
+                                    marginTop: "18px",
+                                    paddingTop: "14px",
+                                    borderTop:
+                                      "1px solid rgba(148,163,184,0.12)",
                                   }}
                                 >
                                   <button
@@ -5179,12 +5909,14 @@ export default function Home() {
                     </div>
                   )}
                 </section>
+                )}
 
-                <section
+                {growthView === "learning" && (
+<section
                   className="contentSection"
                   style={{
                     padding: "24px",
-                    marginBottom: "18px",
+                    marginBottom: "14px",
                     borderRadius: "18px",
                     background:
                       "linear-gradient(135deg, rgba(37,99,235,0.06), rgba(124,58,237,0.04))",
@@ -5204,42 +5936,84 @@ export default function Home() {
 
                     <span
                       style={{
-                        fontSize: "12px",
+                        fontSize: "11px",
                         fontWeight: 800,
-                        textTransform: "capitalize",
+                        textTransform:
+                          growthLearningProfile.confidence === "none"
+                            ? "none"
+                            : "capitalize",
                         padding: "6px 10px",
                         borderRadius: "999px",
+                        color:
+                          growthLearningProfile.confidence === "high"
+                            ? "rgba(21,128,61,0.92)"
+                            : growthLearningProfile.confidence === "medium"
+                              ? "rgba(180,83,9,0.92)"
+                              : growthLearningProfile.confidence === "low"
+                                ? "rgba(51,65,85,0.88)"
+                                : "rgba(71,85,105,0.78)",
                         background:
                           growthLearningProfile.confidence === "high"
                             ? "rgba(34,197,94,0.12)"
                             : growthLearningProfile.confidence === "medium"
                               ? "rgba(245,158,11,0.12)"
-                              : "rgba(148,163,184,0.14)",
+                              : growthLearningProfile.confidence === "low"
+                                ? "rgba(148,163,184,0.14)"
+                                : "rgba(148,163,184,0.10)",
+                        border:
+                          "1px solid rgba(148,163,184,0.14)",
+                        whiteSpace: "nowrap",
                       }}
                     >
-                      {growthLearningProfile.confidence} confidence
+                      {growthLearningProfile.confidence === "none"
+                        ? "No evidence yet"
+                        : `${growthLearningProfile.confidence} confidence`}
                     </span>
                   </div>
 
                   {growthLearningProfile.learnedCount === 0 ? (
-                    <p
+                    <div
                       style={{
-                        margin: 0,
-                        opacity: 0.72,
-                        lineHeight: 1.6,
+                        marginTop: "6px",
+                        padding: "18px",
+                        borderRadius: "14px",
+                        background: "rgba(255,255,255,0.72)",
+                        border:
+                          "1px solid rgba(148,163,184,0.14)",
                       }}
                     >
-                      No learned videos yet. Publish a Growth project,
-                      link the YouTube video, and sync its actual results
-                      to start training Brahma on your channel.
-                    </p>
+                      <strong
+                        style={{
+                          display: "block",
+                          fontSize: "14px",
+                          color: "rgba(15,23,42,0.90)",
+                          marginBottom: "6px",
+                        }}
+                      >
+                        Waiting for real performance evidence
+                      </strong>
+
+                      <p
+                        style={{
+                          margin: 0,
+                          color: "rgba(51,65,85,0.72)",
+                          fontSize: "13px",
+                          lineHeight: 1.65,
+                        }}
+                      >
+                        Brahma has your published video in Learning Memory,
+                        but it needs a real 24h, 72h, 7d, or recovery
+                        comparison before it can learn reliable channel
+                        performance patterns.
+                      </p>
+                    </div>
                   ) : (
                     <>
                       <div
                         style={{
                           display: "grid",
                           gridTemplateColumns:
-                            "repeat(auto-fit, minmax(150px, 1fr))",
+                            "repeat(auto-fit, minmax(165px, 1fr))",
                           gap: "12px",
                         }}
                       >
@@ -5273,10 +6047,10 @@ export default function Home() {
                         <div className="statCard">
                           <span>Avg actual performance</span>
                           <strong>
-                            {
-                              growthLearningProfile.averageActualPerformanceRatio
-                            }
-                            ×
+                            {growthLearningProfile.actualPerformanceEvidenceCount >
+                            0
+                              ? `${growthLearningProfile.averageActualPerformanceRatio}×`
+                              : "—"}
                           </strong>
                         </div>
 
@@ -5293,21 +6067,25 @@ export default function Home() {
 
                       <p
                         style={{
-                          marginTop: "14px",
+                          marginTop: "16px",
                           marginBottom: 0,
-                          opacity: 0.72,
-                          lineHeight: 1.6,
+                          color: "rgba(51,65,85,0.72)",
+                          fontSize: "13px",
+                          lineHeight: 1.65,
                         }}
                       >
-                        Future Growth scores can now be adjusted using
-                        similar topics that Brahma has already measured
-                        on this channel.
+                        Future Growth scores are adjusted using similar
+                        topics that Brahma has already measured on this
+                        channel, weighted by evidence quality, maturity,
+                        and recency.
                       </p>
                     </>
                   )}
                 </section>
+                )}
 
-                {recentGrowthLearnings.length > 0 && (
+                {growthView === "learning" &&
+                  recentGrowthLearnings.length > 0 && (
                   <section
                     className="contentSection"
                     style={{
@@ -5340,9 +6118,12 @@ export default function Home() {
                           className="statCard"
                           style={{
                             padding: "18px",
-                            borderRadius: "14px",
+                            borderRadius: "16px",
+                            background: "rgba(255,255,255,0.96)",
+                            border:
+                              "1px solid rgba(148,163,184,0.16)",
                             boxShadow:
-                              "0 8px 24px rgba(15,23,42,0.05)",
+                              "0 10px 28px rgba(15,23,42,0.05)",
                           }}
                         >
                           <strong
@@ -5350,6 +6131,8 @@ export default function Home() {
                               display: "block",
                               fontSize: "16px",
                               lineHeight: 1.4,
+                              color: "rgba(15,23,42,0.94)",
+                              letterSpacing: "-0.01em",
                             }}
                           >
                             {project.source_video_title}
@@ -5387,10 +6170,18 @@ export default function Home() {
                               return (
                                 <span
                                   style={{
-                                    fontSize: "12px",
+                                    fontSize: "11px",
                                     fontWeight: 800,
-                                    padding: "4px 8px",
+                                    padding: "5px 9px",
                                     borderRadius: "999px",
+                                    color:
+                                      ratio === null
+                                        ? "rgba(71,85,105,0.88)"
+                                        : ratio >= growthLearningConfig.strongPerformanceRatio
+                                          ? "rgba(21,128,61,0.94)"
+                                          : ratio >= growthLearningConfig.neutralPerformanceRatio
+                                            ? "rgba(180,83,9,0.94)"
+                                            : "rgba(185,28,28,0.94)",
                                     background:
                                       ratio === null
                                         ? "rgba(148,163,184,0.10)"
@@ -5399,6 +6190,8 @@ export default function Home() {
                                           : ratio >= growthLearningConfig.neutralPerformanceRatio
                                             ? "rgba(245,158,11,0.10)"
                                             : "rgba(239,68,68,0.10)",
+                                    border:
+                                      "1px solid rgba(148,163,184,0.12)",
                                   }}
                                 >
                                   {signal}
@@ -5419,11 +6212,14 @@ export default function Home() {
                               return (
                                 <span
                                   style={{
-                                    padding: "4px 8px",
+                                    padding: "5px 9px",
                                     borderRadius: "999px",
                                     background:
                                       "rgba(148,163,184,0.10)",
-                                    fontSize: "12px",
+                                    color: "rgba(51,65,85,0.86)",
+                                    border:
+                                      "1px solid rgba(148,163,184,0.12)",
+                                    fontSize: "11px",
                                     fontWeight: 700,
                                   }}
                                 >
@@ -5441,11 +6237,14 @@ export default function Home() {
 
                             <span
                               style={{
-                                padding: "4px 8px",
+                                padding: "5px 9px",
                                 borderRadius: "999px",
                                 background:
                                   "rgba(37,99,235,0.08)",
-                                fontSize: "12px",
+                                color: "rgba(29,78,216,0.88)",
+                                border:
+                                  "1px solid rgba(37,99,235,0.10)",
+                                fontSize: "11px",
                                 fontWeight: 700,
                               }}
                             >
@@ -5492,13 +6291,18 @@ export default function Home() {
                               return (
                                 <span
                                   style={{
-                                    fontSize: "12px",
+                                    fontSize: "11px",
                                     fontWeight: 800,
-                                    padding: "4px 8px",
+                                    padding: "5px 9px",
                                     borderRadius: "999px",
+                                    color: accurate
+                                      ? "rgba(29,78,216,0.90)"
+                                      : "rgba(180,83,9,0.92)",
                                     background: accurate
                                       ? "rgba(37,99,235,0.10)"
                                       : "rgba(245,158,11,0.10)",
+                                    border:
+                                      "1px solid rgba(148,163,184,0.12)",
                                   }}
                                 >
                                   {accurate
@@ -5510,11 +6314,14 @@ export default function Home() {
 
                             <span
                               style={{
-                                padding: "4px 8px",
+                                padding: "5px 9px",
                                 borderRadius: "999px",
                                 background:
                                   "rgba(124,58,237,0.08)",
-                                fontSize: "12px",
+                                color: "rgba(109,40,217,0.88)",
+                                border:
+                                  "1px solid rgba(124,58,237,0.10)",
+                                fontSize: "11px",
                                 fontWeight: 700,
                               }}
                             >
@@ -5528,10 +6335,11 @@ export default function Home() {
                           {project.learning_summary && (
                             <p
                               style={{
-                                marginTop: "10px",
+                                marginTop: "14px",
                                 marginBottom: 0,
-                                opacity: 0.72,
-                                lineHeight: 1.6,
+                                color: "rgba(51,65,85,0.74)",
+                                fontSize: "13px",
+                                lineHeight: 1.65,
                               }}
                             >
                               {project.learning_summary}
@@ -5542,8 +6350,10 @@ export default function Home() {
                             <small
                               style={{
                                 display: "block",
-                                marginTop: "10px",
-                                opacity: 0.55,
+                                marginTop: "12px",
+                                color: "rgba(71,85,105,0.58)",
+                                fontSize: "11px",
+                                fontWeight: 600,
                               }}
                             >
                               Measured{" "}
@@ -5558,7 +6368,8 @@ export default function Home() {
                   </section>
                 )}
 
-                {channelMarketFit && (
+                {growthView === "opportunities" &&
+                  channelMarketFit && (
                   <section
                     className="contentSection"
                     style={{
@@ -5688,16 +6499,26 @@ export default function Home() {
                             )
                           }
                           style={{
-                            minWidth: "240px",
-                            maxWidth: "100%",
-                            padding: "8px 10px",
-                            borderRadius: "8px",
-                            border: "1px solid var(--border)",
-                            background: "var(--background)",
+                            width: "100%",
+                            minWidth: "260px",
+                            maxWidth: "820px",
+                            minHeight: "42px",
+                            padding: "0 38px 0 12px",
+                            borderRadius: "10px",
+                            border:
+                              "1px solid rgba(148,163,184,0.30)",
+                            background: "rgba(255,255,255,0.96)",
+                            color: "rgba(15,23,42,0.90)",
+                            fontSize: "13px",
+                            fontWeight: 650,
+                            outline: "none",
+                            cursor: "pointer",
+                            boxShadow:
+                              "0 4px 14px rgba(15,23,42,0.035)",
                           }}
                         >
                           <option value="">
-                            Change match...
+                            Compare another opportunity...
                           </option>
 
                           {allGrowthRecommendations
@@ -5738,7 +6559,8 @@ export default function Home() {
                   </section>
                 )}
 
-                <section
+                {growthView === "performance" && (
+<section
                   className="statsGrid"
                   style={{
                     gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
@@ -5827,11 +6649,13 @@ export default function Home() {
                     </small>
                   </div>
                 </section>
+                )}
 
-                <section
+                {growthView === "performance" && (
+<section
                   className="contentSection"
                   style={{
-                    padding: "20px",
+                    padding: "18px 20px",
                   }}
                 >
                   <div className="sectionHeading">
@@ -5899,8 +6723,15 @@ export default function Home() {
                     </div>
                   </div>
                 </section>
+                )}
 
-                <section className="contentSection">
+                {growthView === "performance" && (
+<section
+                  className="contentSection"
+                  style={{
+                    padding: "18px 20px",
+                  }}
+                >
                   <div className="sectionHeading">
                     <div>
                       <span className="cardEyebrow">
@@ -5910,10 +6741,17 @@ export default function Home() {
                     </div>
                   </div>
 
-                  <div className="statsGrid">
-                    {(youtubeGrowthData.topPerformers ?? [])
-                      .slice(0, 5)
-                      .map((video: any) => (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(280px, 360px))",
+                      gap: "12px",
+                      marginTop: "10px",
+                      alignItems: "stretch",
+                    }}
+                  >
+                    {verifiedTopPerformers.map((video: any) => (
                         <div
                           className="statCard"
                           key={video.id}
@@ -5982,8 +6820,10 @@ export default function Home() {
                       ))}
                   </div>
                 </section>
+                )}
 
-                {nextGrowthRecommendation && (
+                {growthView === "opportunities" &&
+                  nextGrowthRecommendation && (
                   <section
                     className="contentSection"
                     style={{
@@ -6092,13 +6932,27 @@ export default function Home() {
                   </section>
                 )}
 
-                <section className="contentSection">
+                {growthView === "opportunities" && (
+<section className="contentSection">
                   <div className="sectionHeading">
                     <div>
                       <span className="cardEyebrow">
                         BRAHMA RECOMMENDATIONS
                       </span>
-                      <h2>What you should explore next</h2>
+                      <h2>Ranked growth opportunities</h2>
+                      <p
+                        style={{
+                          marginTop: "6px",
+                          marginBottom: 0,
+                          color: "rgba(71,85,105,0.70)",
+                          fontSize: "13px",
+                          lineHeight: 1.55,
+                        }}
+                      >
+                        Recommended ideas meet Brahma&apos;s channel-fit
+                        guardrail. Explore ideas have stronger market signals
+                        than current channel overlap.
+                      </p>
                     </div>
 
                     {allGrowthRecommendations.length >
@@ -6136,7 +6990,8 @@ export default function Home() {
                             min="1"
                             max={allGrowthRecommendations.length}
                             value={growthRecommendationJump}
-                            placeholder="Search"
+                            placeholder="Rank #"
+                            aria-label="Jump to recommendation rank"
                             onChange={(event) =>
                               setGrowthRecommendationJump(
                                 event.target.value
@@ -6164,9 +7019,16 @@ export default function Home() {
                               }
                             }}
                             style={{
-                              width: "96px",
-                              padding: "6px 9px",
-                              borderRadius: "8px",
+                              width: "88px",
+                              minHeight: "38px",
+                              padding: "0 10px",
+                              borderRadius: "9px",
+                              border:
+                                "1px solid rgba(148,163,184,0.28)",
+                              background: "rgba(255,255,255,0.96)",
+                              fontSize: "13px",
+                              fontWeight: 700,
+                              outline: "none",
                             }}
                           />
 
@@ -6203,7 +7065,7 @@ export default function Home() {
                               }
                             }}
                           >
-                            Go
+                            Jump
                           </button>
                         </div>
 
@@ -6223,7 +7085,7 @@ export default function Home() {
                             )
                           }
                         >
-                          Show different ideas →
+                          Next opportunities →
                         </button>
                       </div>
                     )}
@@ -6262,10 +7124,19 @@ export default function Home() {
                   {growthRecommendations.length > 0 && (
                     <div className="statsGrid">
                       {growthRecommendations.map(
-                        (recommendation, index) => (
+                        (recommendation, index) => {
+                          const isRecommended =
+                            recommendation.channelFit >= 25;
+
+                          return (
                           <div
                             className="statCard"
                             key={recommendation.video.id}
+                            style={{
+                              border: isRecommended
+                                ? undefined
+                                : "1px solid rgba(245,158,11,0.16)",
+                            }}
                           >
                             <img
                               src={`https://img.youtube.com/vi/${recommendation.video.id}/hqdefault.jpg`}
@@ -6279,6 +7150,45 @@ export default function Home() {
                                 marginBottom: "12px",
                               }}
                             />
+
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                padding: "5px 9px",
+                                borderRadius: "999px",
+                                marginBottom: "10px",
+                                fontSize: "11px",
+                                fontWeight: 800,
+                                color: isRecommended
+                                  ? "rgba(21,128,61,0.92)"
+                                  : "rgba(180,83,9,0.92)",
+                                background: isRecommended
+                                  ? "rgba(34,197,94,0.10)"
+                                  : "rgba(245,158,11,0.10)",
+                                border:
+                                  "1px solid rgba(148,163,184,0.12)",
+                              }}
+                            >
+                              {isRecommended
+                                ? "Recommended"
+                                : "Explore"}
+                            </span>
+
+                            <div
+                              style={{
+                                marginBottom: "10px",
+                                fontSize: "11px",
+                                fontWeight: 700,
+                                color: isRecommended
+                                  ? "rgba(21,128,61,0.82)"
+                                  : "rgba(180,83,9,0.82)",
+                              }}
+                            >
+                              {isRecommended
+                                ? "Meets channel-fit guardrail"
+                                : "High market signal · low channel overlap"}
+                            </div>
 
                             <span
                               style={{
@@ -6309,7 +7219,7 @@ export default function Home() {
                                   display: "block",
                                 }}
                               >
-                                Opportunity Score
+                                Market Opportunity
                               </span>
                               <strong
                                 style={{
@@ -6373,7 +7283,7 @@ export default function Home() {
                             </div>
 
                             <small>
-                              Brahma Opportunity Score ·{" "}
+                              Market opportunity ·{" "}
                               {recommendation.channelFit}% channel fit
                               {" · "}
                               {recommendation.video.trendScore} trend
@@ -6384,6 +7294,27 @@ export default function Home() {
                                 "Unknown"}{" "}
                               saturation
                             </small>
+
+                            {!isRecommended && (
+                              <div
+                                style={{
+                                  marginTop: "10px",
+                                  padding: "10px 12px",
+                                  borderRadius: "10px",
+                                  background: "rgba(245,158,11,0.06)",
+                                  border:
+                                    "1px solid rgba(245,158,11,0.10)",
+                                  color: "rgba(146,64,14,0.82)",
+                                  fontSize: "12px",
+                                  lineHeight: 1.55,
+                                  fontWeight: 600,
+                                }}
+                              >
+                                Strong trend signal, but current channel fit is
+                                low. Treat this as an exploration candidate,
+                                not a primary next-upload recommendation.
+                              </div>
+                            )}
 
                             {recommendation.video.clusterKeywords &&
                               recommendation.video.clusterKeywords.length >
@@ -6484,7 +7415,9 @@ export default function Home() {
                                 {growthAiGeneratingId ===
                                 recommendation.video.id
                                   ? "Generating idea..."
-                                  : "Generate Next Video Idea ✦"}
+                                  : isRecommended
+                                    ? "Generate Next Video Idea ✦"
+                                    : "Explore Video Idea ✦"}
                               </button>
                             </div>
 
@@ -6611,56 +7544,228 @@ export default function Home() {
                                 </div>
                               )}
                           </div>
-                        )
+                          );
+                        }
                       )}
                     </div>
                   )}
                 </section>
+                )}
 
-                <section className="contentSection">
+                {growthView === "performance" && (
+<section
+                  className="contentSection"
+                  style={{
+                    padding: "18px 20px",
+                  }}
+                >
                   <div className="sectionHeading">
                     <div>
                       <span className="cardEyebrow">
                         GROWTH OPPORTUNITIES
                       </span>
-                      <h2>High-engagement content</h2>
+
+                      <h2>High-engagement patterns</h2>
+
+                      <p
+                        style={{
+                          marginTop: "6px",
+                          marginBottom: 0,
+                          color: "rgba(51,65,85,0.70)",
+                          fontSize: "13px",
+                          lineHeight: 1.6,
+                        }}
+                      >
+                        Engagement signals from your recent uploads that may
+                        reveal repeatable audience interest.
+                      </p>
                     </div>
                   </div>
 
                   {(youtubeGrowthData.opportunities?.highEngagement ?? [])
                     .length > 0 ? (
-                    <div className="statsGrid">
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(260px, 1fr))",
+                        gap: "14px",
+                      }}
+                    >
                       {(
                         youtubeGrowthData.opportunities?.highEngagement ?? []
-                      ).map((video: any) => (
-                        <div className="statCard" key={video.id}>
-                          <span>{video.title}</span>
-                          <strong>
-                            {Number(
-                              video.engagementRate ?? 0
-                            ).toFixed(2)}
-                            %
-                          </strong>
-                          <small>
-                            {Number(video.views ?? 0).toLocaleString()} views ·
-                            above-average engagement
-                          </small>
-                        </div>
-                      ))}
+                      )
+                        .slice(0, 5)
+                        .map((video: any) => (
+                          <div
+                            key={video.id}
+                            style={{
+                              padding: "18px",
+                              borderRadius: "16px",
+                              background: "rgba(255,255,255,0.96)",
+                              border:
+                                "1px solid rgba(148,163,184,0.16)",
+                              boxShadow:
+                                "0 8px 24px rgba(15,23,42,0.04)",
+                            }}
+                          >
+                            <span
+                              style={{
+                                display: "block",
+                                fontSize: "11px",
+                                fontWeight: 800,
+                                color: "rgba(37,99,235,0.78)",
+                                marginBottom: "7px",
+                                letterSpacing: "0.04em",
+                              }}
+                            >
+                              HIGH ENGAGEMENT
+                            </span>
+
+                            <strong
+                              style={{
+                                display: "block",
+                                fontSize: "15px",
+                                lineHeight: 1.45,
+                                color: "rgba(15,23,42,0.94)",
+                              }}
+                            >
+                              {video.title}
+                            </strong>
+
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "baseline",
+                                gap: "8px",
+                                marginTop: "14px",
+                              }}
+                            >
+                              <strong
+                                style={{
+                                  fontSize: "22px",
+                                  lineHeight: 1,
+                                }}
+                              >
+                                {Number(
+                                  video.engagementRate ?? 0
+                                ).toFixed(2)}
+                                %
+                              </strong>
+
+                              <span
+                                style={{
+                                  fontSize: "12px",
+                                  color: "rgba(71,85,105,0.68)",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                engagement
+                              </span>
+                            </div>
+
+                            <div
+                              style={{
+                                marginTop: "12px",
+                                paddingTop: "12px",
+                                borderTop:
+                                  "1px solid rgba(148,163,184,0.12)",
+                                display: "flex",
+                                justifyContent: "space-between",
+                                gap: "12px",
+                                flexWrap: "wrap",
+                                fontSize: "12px",
+                                color: "rgba(71,85,105,0.70)",
+                                fontWeight: 600,
+                              }}
+                            >
+                              <span>
+                                {Number(
+                                  video.views ?? 0
+                                ).toLocaleString()}{" "}
+                                views
+                              </span>
+
+                              <span>
+                                Above channel engagement baseline
+                              </span>
+                            </div>
+                          </div>
+                        ))}
                     </div>
                   ) : (
-                    <div className="youtubeComingSoon">
-                      <span className="cardEyebrow">
-                        GROWTH OPPORTUNITIES
-                      </span>
-                      <h3>More performance data needed.</h3>
-                      <p>
-                        Brahma will surface high-engagement opportunities as
-                        your recent video dataset grows.
-                      </p>
+                    <div
+                      style={{
+                        padding: "18px",
+                        borderRadius: "16px",
+                        background:
+                          "linear-gradient(135deg, rgba(37,99,235,0.035), rgba(124,58,237,0.025))",
+                        border:
+                          "1px solid rgba(148,163,184,0.14)",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          justifyContent: "space-between",
+                          gap: "18px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div
+                          style={{
+                            maxWidth: "720px",
+                          }}
+                        >
+                          <strong
+                            style={{
+                              display: "block",
+                              fontSize: "15px",
+                              color: "rgba(15,23,42,0.92)",
+                              marginBottom: "6px",
+                            }}
+                          >
+                            Building an engagement baseline
+                          </strong>
+
+                          <p
+                            style={{
+                              margin: 0,
+                              color: "rgba(51,65,85,0.72)",
+                              fontSize: "13px",
+                              lineHeight: 1.65,
+                            }}
+                          >
+                            Brahma needs more recent upload performance before
+                            it can separate one-off engagement spikes from
+                            repeatable content patterns.
+                          </p>
+                        </div>
+
+                        <span
+                          style={{
+                            padding: "6px 10px",
+                            borderRadius: "999px",
+                            background: "rgba(148,163,184,0.10)",
+                            border:
+                              "1px solid rgba(148,163,184,0.12)",
+                            color: "rgba(71,85,105,0.78)",
+                            fontSize: "11px",
+                            fontWeight: 800,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {Number(
+                            youtubeGrowthData.analyzedVideos ?? 0
+                          )}{" "}
+                          recent videos analyzed
+                        </span>
+                      </div>
                     </div>
                   )}
                 </section>
+                )}
               </>
             )}
           </section>
@@ -10026,12 +11131,122 @@ export default function Home() {
           <section className="contentSection">
             <div className="pageIntro">
               <span className="cardEyebrow">YOUTUBE AI STUDIO</span>
-              <h2>Turn trend signals into original content</h2>
+              <h2>Create your next YouTube video</h2>
               <p>
-                Use validated trend data as context, then develop your own
-                angle, hook, title and video concept before publishing.
+                Start from Brahma's Growth and Trend intelligence,
+                or bring your own script and build the complete
+                production from scratch.
               </p>
             </div>
+
+            <div
+              style={{
+                padding: "24px",
+                marginBottom: "22px",
+                borderRadius: "20px",
+                border:
+                  "1px solid rgba(124,58,237,0.18)",
+                background:
+                  "linear-gradient(135deg, rgba(124,58,237,0.08), rgba(37,99,235,0.055))",
+                boxShadow:
+                  "0 10px 30px rgba(76,29,149,0.05)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "20px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ flex: "1 1 520px" }}>
+                  <span className="cardEyebrow">
+                    START FROM YOUR OWN SCRIPT
+                  </span>
+
+                  <h3 style={{ marginTop: "8px" }}>
+                    Create from My Script
+                  </h3>
+
+                  <p
+                    style={{
+                      marginTop: "8px",
+                      maxWidth: "720px",
+                      opacity: 0.76,
+                    }}
+                  >
+                    Bring your own script and let Brahma turn
+                    it into a complete production with scene
+                    planning, narration, visuals, background
+                    music and final rendering.
+                  </p>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "8px",
+                      flexWrap: "wrap",
+                      marginTop: "14px",
+                    }}
+                  >
+                    {[
+                      "Your script",
+                      "Scene plan",
+                      "Voice",
+                      "Music",
+                      "Visuals",
+                      "Render",
+                    ].map((label) => (
+                      <span
+                        key={label}
+                        style={{
+                          padding: "6px 9px",
+                          borderRadius: "999px",
+                          background:
+                            "rgba(124,58,237,0.08)",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="primaryButton"
+                  disabled={manualProjectCreating}
+                  onClick={() =>
+                    void createManualAIStudioProject()
+                  }
+                  style={{
+                    minWidth: "210px",
+                    minHeight: "44px",
+                  }}
+                >
+                  {manualProjectCreating
+                    ? "Creating project..."
+                    : "Create from My Script →"}
+                </button>
+              </div>
+
+              {manualProjectCreateError && (
+                <div
+                  className="emptyState errorState"
+                  style={{
+                    marginTop: "16px",
+                    textAlign: "left",
+                  }}
+                >
+                  {manualProjectCreateError}
+                </div>
+              )}
+            </div>
+
             <div
               className="commentBox"
               style={{ marginBottom: "22px" }}
@@ -10046,8 +11261,8 @@ export default function Home() {
                 </h3>
 
                 <p>
-                  Switch between Growth and Trends. Only projects
-                  from the selected source are shown below.
+                  Switch between Growth, Trends and My Script.
+                  Only projects from the selected source are shown below.
                 </p>
               </div>
 
@@ -10089,6 +11304,20 @@ export default function Home() {
 
                 <button
                   type="button"
+                  className={
+                    aiStudioLibrarySource === "manual"
+                      ? "primaryButton"
+                      : "secondaryButton"
+                  }
+                  onClick={() =>
+                    setAiStudioLibrarySource("manual")
+                  }
+                >
+                  ✎ My Script
+                </button>
+
+                <button
+                  type="button"
                   className="secondaryButton"
                   disabled={savedProjectsLoading}
                   onClick={loadSavedYoutubeProjects}
@@ -10122,13 +11351,17 @@ export default function Home() {
                   <span className="cardEyebrow">
                     {aiStudioLibrarySource === "growth"
                       ? "GROWTH VIDEOS"
-                      : "TREND VIDEOS"}
+                      : aiStudioLibrarySource === "trends"
+                        ? "TREND VIDEOS"
+                        : "MY SCRIPT PROJECTS"}
                   </span>
 
                   <h3 style={{ marginTop: "6px" }}>
                     {aiStudioLibrarySource === "growth"
                       ? "Growth projects"
-                      : "Trend projects"}
+                      : aiStudioLibrarySource === "trends"
+                        ? "Trend projects"
+                        : "My Script projects"}
                   </h3>
                 </div>
 
@@ -10157,7 +11390,9 @@ export default function Home() {
                     No{" "}
                     {aiStudioLibrarySource === "growth"
                       ? "Growth"
-                      : "Trend"}{" "}
+                      : aiStudioLibrarySource === "trends"
+                        ? "Trend"
+                        : "My Script"}{" "}
                     projects yet.
                   </div>
                 )}
@@ -10222,17 +11457,67 @@ export default function Home() {
                             background: "rgba(15,23,42,0.9)",
                           }}
                         >
-                          <img
-                            src={`https://i.ytimg.com/vi/${project.source_video_id}/hqdefault.jpg`}
-                            alt={project.source_video_title}
-                            loading="lazy"
-                            style={{
-                              width: "100%",
-                              height: "100%",
-                              objectFit: "cover",
-                              display: "block",
-                            }}
-                          />
+                          {project.source_type === "manual" ? (
+                            <div
+                              style={{
+                                width: "100%",
+                                height: "100%",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                background:
+                                  "linear-gradient(135deg, rgba(124,58,237,0.28), rgba(37,99,235,0.18))",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  textAlign: "center",
+                                  padding: "24px",
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    fontSize: "34px",
+                                    lineHeight: 1,
+                                  }}
+                                >
+                                  ✎
+                                </div>
+
+                                <strong
+                                  style={{
+                                    display: "block",
+                                    marginTop: "12px",
+                                    fontSize: "16px",
+                                  }}
+                                >
+                                  My Script
+                                </strong>
+
+                                <div
+                                  style={{
+                                    marginTop: "6px",
+                                    fontSize: "12px",
+                                    opacity: 0.7,
+                                  }}
+                                >
+                                  Creator-led production
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <img
+                              src={`https://i.ytimg.com/vi/${project.source_video_id}/hqdefault.jpg`}
+                              alt={project.source_video_title}
+                              loading="lazy"
+                              style={{
+                                width: "100%",
+                                height: "100%",
+                                objectFit: "cover",
+                                display: "block",
+                              }}
+                            />
+                          )}
 
                           <div
                             style={{
@@ -10258,7 +11543,9 @@ export default function Home() {
                           >
                             {project.source_type === "growth"
                               ? "↗ GROWTH"
-                              : "⌁ TRENDS"}
+                              : project.source_type === "manual"
+                                ? "✎ MY SCRIPT"
+                                : "⌁ TRENDS"}
                           </span>
                         </div>
                         <div style={{ padding: "12px 4px 4px" }}>
@@ -10268,7 +11555,11 @@ export default function Home() {
                               lineHeight: 1.4,
                             }}
                           >
-                            {project.source_video_title}
+                            {project.source_type === "manual"
+                              ? project.generated_script?.title ||
+                                project.source_video_title ||
+                                "My Script Project"
+                              : project.source_video_title}
                           </strong>
 
                           <div
@@ -10278,8 +11569,10 @@ export default function Home() {
                               fontSize: "13px",
                             }}
                           >
-                            {project.source_channel_title ||
-                              "Brahma AI Studio"}
+                            {project.source_type === "manual"
+                              ? "Creator-led Brahma production"
+                              : project.source_channel_title ||
+                                "Brahma AI Studio"}
                           </div>
 
                           <div
@@ -10287,19 +11580,19 @@ export default function Home() {
                             style={{ marginTop: "10px" }}
                           >
                             {project.generated_script && (
-                              <span>Script ✓</span>
+                              <span>Script Ready ✓</span>
                             )}
 
                             {project.scene_plan && (
-                              <span>Scenes ✓</span>
+                              <span>Scenes Ready ✓</span>
                             )}
 
                             {project.voiceover_result && (
-                              <span>Voice ✓</span>
+                              <span>Voice Ready ✓</span>
                             )}
 
                             {project.render_result && (
-                              <span>Video ✓</span>
+                              <span>Rendered ✓</span>
                             )}
                           </div>
 
@@ -10321,7 +11614,9 @@ export default function Home() {
                                 textAlign: "center",
                               }}
                             >
-                              Continue Project →
+                              {project.render_result
+                                ? "Open Production →"
+                                : "Continue Project →"}
                             </div>
 
                             <button

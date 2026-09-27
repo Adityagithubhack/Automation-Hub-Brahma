@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useParams, useRouter } from "next/navigation";
 
 type Script = {
@@ -98,7 +102,14 @@ type BgmResult = {
     relativePath: string;
     durationSeconds: number;
     prompt: string;
+    originalFileName?: string | null;
   };
+};
+
+type MusicSettings = {
+  mode?: "ai" | "upload" | "none";
+  provider?: string | null;
+  originalFileName?: string | null;
 };
 
 type VideoRenderResult = {
@@ -117,7 +128,7 @@ type VoiceSettings = {
 
 type Project = {
   id: string;
-  source_type: "growth" | "trends" | null;
+  source_type: "growth" | "trends" | "manual" | null;
   source_video_id: string;
   source_video_title: string;
   source_channel_title: string;
@@ -129,6 +140,8 @@ type Project = {
   scene_plan: ScenePlan | null;
   voice_settings: VoiceSettings | null;
   voiceover_result: VoiceoverResult | null;
+  music_settings: MusicSettings | null;
+  bgm_result: BgmResult | null;
   render_result: VideoRenderResult | null;
   
   predicted_opportunity_score: number | null;
@@ -187,6 +200,21 @@ export default function YouTubeAIStudioProjectPage() {
   const [scriptDiagnostics, setScriptDiagnostics] =
     useState<ScriptDiagnostics | null>(null);
 
+  const [manualScriptSaving, setManualScriptSaving] =
+    useState(false);
+  const [manualScriptTitle, setManualScriptTitle] =
+    useState("");
+  const [manualScriptHook, setManualScriptHook] =
+    useState("");
+  const [manualScriptIntro, setManualScriptIntro] =
+    useState("");
+  const [manualScriptBody, setManualScriptBody] =
+    useState("");
+  const [manualScriptOutro, setManualScriptOutro] =
+    useState("");
+  const [manualScriptCta, setManualScriptCta] =
+    useState("");
+
   const [scenePlan, setScenePlan] =
     useState<ScenePlan | null>(null);
   const [scenePlanLoading, setScenePlanLoading] =
@@ -198,6 +226,44 @@ export default function YouTubeAIStudioProjectPage() {
     useState("en-US-AndrewNeural");
   const [voiceRate, setVoiceRate] = useState(-5);
   const [voicePitch, setVoicePitch] = useState(-3);
+
+  const [voiceMode, setVoiceMode] = useState<
+    "ai" | "upload" | "none"
+  >("ai");
+  const [customVoiceFile, setCustomVoiceFile] =
+    useState<File | null>(null);
+  const [customVoiceUploading, setCustomVoiceUploading] =
+    useState(false);
+  const [customVoiceFileName, setCustomVoiceFileName] =
+    useState("");
+
+  const [voiceInputMode, setVoiceInputMode] = useState<
+    "file" | "record"
+  >("file");
+
+  const [voiceRecording, setVoiceRecording] =
+    useState(false);
+
+  const [voiceRecordingSeconds, setVoiceRecordingSeconds] =
+    useState(0);
+
+  const [recordedVoiceFile, setRecordedVoiceFile] =
+    useState<File | null>(null);
+
+  const [recordedVoiceUrl, setRecordedVoiceUrl] =
+    useState("");
+
+  const mediaRecorderRef =
+    useRef<MediaRecorder | null>(null);
+
+  const voiceStreamRef =
+    useRef<MediaStream | null>(null);
+
+  const voiceRecordingTimerRef =
+    useRef<number | null>(null);
+
+  const voiceRecordingChunksRef =
+    useRef<Blob[]>([]);
 
   const [voicePreviewLoading, setVoicePreviewLoading] =
     useState(false);
@@ -218,11 +284,30 @@ export default function YouTubeAIStudioProjectPage() {
   const [visualsResolveResult, setVisualsResolveResult] =
     useState<VisualsResolveResult | null>(null);
 
+  const [visualOverrideUploadingScene, setVisualOverrideUploadingScene] =
+    useState<number | null>(null);
+  const [visualOverrideError, setVisualOverrideError] =
+    useState("");
+  const [visualOverrideScenes, setVisualOverrideScenes] =
+    useState<number[]>([]);
+  const [visualRestorableScenes, setVisualRestorableScenes] =
+    useState<number[]>([]);
+
   const [bgmGenerating, setBgmGenerating] =
     useState(false);
   const [bgmError, setBgmError] = useState("");
   const [bgmResult, setBgmResult] =
     useState<BgmResult | null>(null);
+
+  const [musicMode, setMusicMode] = useState<
+    "ai" | "upload" | "none"
+  >("ai");
+  const [customMusicFile, setCustomMusicFile] =
+    useState<File | null>(null);
+  const [customMusicUploading, setCustomMusicUploading] =
+    useState(false);
+  const [customMusicFileName, setCustomMusicFileName] =
+    useState("");
 
   const [videoRendering, setVideoRendering] =
     useState(false);
@@ -232,6 +317,24 @@ export default function YouTubeAIStudioProjectPage() {
     useState("");
   const [videoRenderResult, setVideoRenderResult] =
     useState<VideoRenderResult | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (voiceRecordingTimerRef.current !== null) {
+        window.clearInterval(
+          voiceRecordingTimerRef.current
+        );
+      }
+
+      voiceStreamRef.current?.getTracks().forEach(
+        (track) => track.stop()
+      );
+
+      if (recordedVoiceUrl) {
+        URL.revokeObjectURL(recordedVoiceUrl);
+      }
+    };
+  }, [recordedVoiceUrl]);
 
   useEffect(() => {
     async function loadProject() {
@@ -261,19 +364,186 @@ export default function YouTubeAIStudioProjectPage() {
           loadedProject.target_video_minutes ?? 10
         );
         setScript(loadedProject.generated_script ?? null);
+
+        if (loadedProject.source_type === "manual") {
+          const loadedScript =
+            loadedProject.generated_script ?? null;
+
+          setManualScriptTitle(
+            loadedScript?.title ?? ""
+          );
+          setManualScriptHook(
+            loadedScript?.hook ?? ""
+          );
+          setManualScriptIntro(
+            loadedScript?.intro ?? ""
+          );
+          setManualScriptBody(
+            loadedScript?.sections
+              ?.map((section) => section.narration)
+              .filter(Boolean)
+              .join("\n\n") ?? ""
+          );
+          setManualScriptOutro(
+            loadedScript?.outro ?? ""
+          );
+          setManualScriptCta(
+            loadedScript?.callToAction ?? ""
+          );
+        }
+
         setScenePlan(loadedProject.scene_plan ?? null);
         setVoiceoverResult(
           loadedProject.voiceover_result ?? null
         );
+
+        setVisualOverrideScenes([]);
+
+        if (loadedProject.voiceover_result?.jobId) {
+          try {
+            const overrideResponse = await fetch(
+              `/api/youtube/ai-studio/visual-override?jobId=${encodeURIComponent(
+                loadedProject.voiceover_result.jobId
+              )}`,
+              {
+                cache: "no-store",
+              }
+            );
+
+            const overrideData =
+              await overrideResponse.json();
+
+            if (overrideResponse.ok) {
+              const restoredScenes = Array.isArray(
+                overrideData?.overriddenScenes
+              )
+                ? overrideData.overriddenScenes
+                    .map(
+                      (item: {
+                        sceneNumber?: unknown;
+                      }) => item.sceneNumber
+                    )
+                    .filter(
+                      (
+                        sceneNumber: unknown
+                      ): sceneNumber is number =>
+                        typeof sceneNumber ===
+                          "number" &&
+                        Number.isInteger(
+                          sceneNumber
+                        )
+                    )
+                : [];
+
+              setVisualOverrideScenes(
+                restoredScenes
+              );
+
+              const restorableScenes =
+                Array.isArray(
+                  overrideData?.overriddenScenes
+                )
+                  ? overrideData.overriddenScenes
+                      .filter(
+                        (item: {
+                          sceneNumber?: unknown;
+                          canRestore?: unknown;
+                        }) =>
+                          item.canRestore === true &&
+                          typeof item.sceneNumber ===
+                            "number" &&
+                          Number.isInteger(
+                            item.sceneNumber
+                          )
+                      )
+                      .map(
+                        (item: {
+                          sceneNumber: number;
+                        }) => item.sceneNumber
+                      )
+                  : [];
+
+              setVisualRestorableScenes(
+                restorableScenes
+              );
+            } else {
+              console.warn(
+                "Could not restore visual overrides:",
+                overrideData?.error
+              );
+            }
+          } catch (overrideError) {
+            console.warn(
+              "Visual override restore failed:",
+              overrideError
+            );
+          }
+        }
+
+        setBgmResult(
+          loadedProject.bgm_result ?? null
+        );
+
+        const savedMusicMode =
+          loadedProject.music_settings?.mode;
+
+        if (
+          savedMusicMode === "ai" ||
+          savedMusicMode === "upload" ||
+          savedMusicMode === "none"
+        ) {
+          setMusicMode(savedMusicMode);
+        } else if (
+          loadedProject.bgm_result?.bgm?.provider ===
+          "creator-upload"
+        ) {
+          setMusicMode("upload");
+        } else if (
+          loadedProject.bgm_result &&
+          loadedProject.bgm_result.bgm.enabled === false
+        ) {
+          setMusicMode("none");
+        } else {
+          setMusicMode("ai");
+        }
+
+        if (
+          savedMusicMode === "upload" ||
+          loadedProject.bgm_result?.bgm?.provider ===
+            "creator-upload"
+        ) {
+          setCustomMusicFileName(
+            loadedProject.music_settings
+              ?.originalFileName ||
+              loadedProject.bgm_result?.bgm
+                ?.originalFileName ||
+              ""
+          );
+        } else {
+          setCustomMusicFileName("");
+        }
 
         setVideoRenderResult(
           loadedProject.render_result ?? null
         );
 
         if (loadedProject.voice_settings?.voice) {
-          setVoiceName(
-            loadedProject.voice_settings.voice
-          );
+          if (
+            loadedProject.voice_settings.voice ===
+            "creator-upload"
+          ) {
+            setVoiceMode("upload");
+          } else if (
+            loadedProject.voice_settings.voice ===
+            "none"
+          ) {
+            setVoiceMode("none");
+          } else {
+            setVoiceMode("ai");
+            setVoiceName(
+              loadedProject.voice_settings.voice
+            );
+          }
         }
 
         if (
@@ -372,6 +642,264 @@ export default function YouTubeAIStudioProjectPage() {
       );
     } finally {
       setScriptGenerating(false);
+    }
+  }
+
+  async function saveManualScript() {
+    if (
+      !project ||
+      project.source_type !== "manual" ||
+      manualScriptSaving
+    ) {
+      return;
+    }
+
+    const hasContent =
+      manualScriptHook.trim() ||
+      manualScriptIntro.trim() ||
+      manualScriptBody.trim() ||
+      manualScriptOutro.trim() ||
+      manualScriptCta.trim();
+
+    if (!manualScriptTitle.trim() || !hasContent) {
+      setScriptError(
+        "Add a title and some spoken script content first."
+      );
+      return;
+    }
+
+    try {
+      setManualScriptSaving(true);
+      setScriptError("");
+      setScriptDiagnostics(null);
+
+      const manualScript: Script = {
+        title: manualScriptTitle.trim(),
+        hook: manualScriptHook.trim(),
+        intro: manualScriptIntro.trim(),
+        sections: [
+          {
+            heading: "Main Script",
+            narration: manualScriptBody.trim(),
+            visualNotes: "",
+          },
+        ],
+        outro: manualScriptOutro.trim(),
+        callToAction: manualScriptCta.trim(),
+      };
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/projects",
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            action: "save-script",
+            projectId: project.id,
+            script: manualScript,
+            targetVideoMinutes,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error || "Failed to save custom script."
+        );
+      }
+
+      setScript(data.script ?? manualScript);
+      setScenePlan(null);
+      setScenePlanError("");
+      setVoiceoverResult(null);
+      setVoiceoverError("");
+      setVisualsResolveResult(null);
+      setVisualsResolveError("");
+      setVisualOverrideScenes([]);
+      setVisualRestorableScenes([]);
+      setBgmResult(null);
+      setBgmError("");
+      setVideoRenderResult(null);
+      setVideoRenderError("");
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              source_video_title:
+                (data.script ?? manualScript).title,
+              generated_script:
+                data.script ?? manualScript,
+              target_video_minutes:
+                data.targetVideoMinutes ??
+                targetVideoMinutes,
+              scene_plan: null,
+              voice_settings: null,
+              voiceover_result: null,
+              music_settings: null,
+              bgm_result: null,
+              render_result: null,
+            }
+          : current
+      );
+    } catch (error) {
+      setScriptError(
+        error instanceof Error
+          ? error.message
+          : "Failed to save custom script."
+      );
+    } finally {
+      setManualScriptSaving(false);
+    }
+  }
+
+  function resetProductionAfterPlan() {
+    setVoiceoverResult(null);
+    setVoiceoverError("");
+    setVoicePreviewError("");
+
+    setVisualsResolveResult(null);
+    setVisualsResolveError("");
+    setVisualOverrideError("");
+    setVisualOverrideScenes([]);
+    setVisualRestorableScenes([]);
+
+    setBgmResult(null);
+    setBgmError("");
+
+    setCustomVoiceFile(null);
+    setCustomVoiceFileName("");
+    setVoiceInputMode("file");
+    discardVoiceRecording();
+    setVoiceMode("ai");
+
+    setCustomMusicFile(null);
+    setCustomMusicFileName("");
+    setMusicMode("ai");
+
+    setVideoRenderResult(null);
+    setVideoRenderError("");
+  }
+
+  async function clearVideoPlanAndProduction() {
+    if (!project) {
+      return;
+    }
+
+    try {
+      setScenePlanError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/projects",
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            action: "clear-video-plan",
+            projectId: project.id,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to clear video plan."
+        );
+      }
+
+      setScenePlan(null);
+      resetProductionAfterPlan();
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              scene_plan: null,
+              voice_settings: null,
+              voiceover_result: null,
+              music_settings: null,
+              bgm_result: null,
+              render_result: null,
+            }
+          : current
+      );
+    } catch (error) {
+      setScenePlanError(
+        error instanceof Error
+          ? error.message
+          : "Failed to clear video plan."
+      );
+    }
+  }
+
+  async function clearScriptAndProduction() {
+    if (!project) {
+      return;
+    }
+
+    try {
+      setScriptError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/projects",
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            action: "clear-script",
+            projectId: project.id,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to clear script."
+        );
+      }
+
+      setScript(null);
+      setScriptDiagnostics(null);
+
+      setScenePlan(null);
+      setScenePlanError("");
+
+      resetProductionAfterPlan();
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              generated_script: null,
+              scene_plan: null,
+              voice_settings: null,
+              voiceover_result: null,
+              music_settings: null,
+              bgm_result: null,
+              render_result: null,
+            }
+          : current
+      );
+    } catch (error) {
+      setScriptError(
+        error instanceof Error
+          ? error.message
+          : "Failed to clear script."
+      );
     }
   }
 
@@ -491,14 +1019,19 @@ export default function YouTubeAIStudioProjectPage() {
     }
 
     try {
+      setVoiceMode("ai");
       setVoiceoverGenerating(true);
       setVoiceoverError("");
       setVoiceoverResult(null);
+      setCustomVoiceFile(null);
+      setCustomVoiceFileName("");
 
       // New narration creates a new media job.
       // Everything produced from the previous job is stale.
       setVisualsResolveResult(null);
       setVisualsResolveError("");
+      setVisualOverrideScenes([]);
+      setVisualRestorableScenes([]);
       setBgmResult(null);
       setBgmError("");
       setVideoRenderResult(null);
@@ -564,6 +1097,414 @@ export default function YouTubeAIStudioProjectPage() {
     }
   }
 
+  function clearVoiceRecordingTimer() {
+    if (voiceRecordingTimerRef.current !== null) {
+      window.clearInterval(
+        voiceRecordingTimerRef.current
+      );
+      voiceRecordingTimerRef.current = null;
+    }
+  }
+
+  function stopVoiceStream() {
+    voiceStreamRef.current?.getTracks().forEach(
+      (track) => track.stop()
+    );
+    voiceStreamRef.current = null;
+  }
+
+  function discardVoiceRecording() {
+    clearVoiceRecordingTimer();
+
+    if (
+      mediaRecorderRef.current &&
+      mediaRecorderRef.current.state !== "inactive"
+    ) {
+      mediaRecorderRef.current.ondataavailable = null;
+      mediaRecorderRef.current.onstop = null;
+      mediaRecorderRef.current.stop();
+    }
+
+    mediaRecorderRef.current = null;
+    voiceRecordingChunksRef.current = [];
+    stopVoiceStream();
+
+    if (recordedVoiceUrl) {
+      URL.revokeObjectURL(recordedVoiceUrl);
+    }
+
+    setRecordedVoiceUrl("");
+    setRecordedVoiceFile(null);
+    setVoiceRecording(false);
+    setVoiceRecordingSeconds(0);
+  }
+
+  async function startVoiceRecording() {
+    if (
+      voiceRecording ||
+      customVoiceUploading ||
+      voiceoverGenerating
+    ) {
+      return;
+    }
+
+    try {
+      setVoiceoverError("");
+
+      if (
+        !navigator.mediaDevices?.getUserMedia ||
+        typeof MediaRecorder === "undefined"
+      ) {
+        throw new Error(
+          "Voice recording is not supported in this browser."
+        );
+      }
+
+      if (recordedVoiceUrl) {
+        URL.revokeObjectURL(recordedVoiceUrl);
+      }
+
+      setRecordedVoiceUrl("");
+      setRecordedVoiceFile(null);
+      setVoiceRecordingSeconds(0);
+
+      const stream =
+        await navigator.mediaDevices.getUserMedia({
+          audio: true,
+        });
+
+      voiceStreamRef.current = stream;
+
+      const preferredMimeTypes = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+        "audio/ogg",
+      ];
+
+      const supportedMimeType =
+        preferredMimeTypes.find((mimeType) =>
+          MediaRecorder.isTypeSupported(mimeType)
+        );
+
+      const recorder = supportedMimeType
+        ? new MediaRecorder(stream, {
+            mimeType: supportedMimeType,
+          })
+        : new MediaRecorder(stream);
+
+      mediaRecorderRef.current = recorder;
+      voiceRecordingChunksRef.current = [];
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          voiceRecordingChunksRef.current.push(
+            event.data
+          );
+        }
+      };
+
+      recorder.onstop = () => {
+        clearVoiceRecordingTimer();
+        stopVoiceStream();
+        setVoiceRecording(false);
+
+        const mimeType =
+          recorder.mimeType || "audio/webm";
+
+        const blob = new Blob(
+          voiceRecordingChunksRef.current,
+          {
+            type: mimeType,
+          }
+        );
+
+        voiceRecordingChunksRef.current = [];
+
+        if (!blob.size) {
+          setVoiceoverError(
+            "The recording was empty. Please record again."
+          );
+          return;
+        }
+
+        const baseMimeType =
+          mimeType
+            .toLowerCase()
+            .split(";")[0]
+            .trim();
+
+        const extension =
+          baseMimeType === "audio/mp4"
+            ? "m4a"
+            : baseMimeType === "audio/ogg"
+              ? "ogg"
+              : "webm";
+
+        const file = new File(
+          [blob],
+          `brahma-voice-${Date.now()}.${extension}`,
+          {
+            type: mimeType,
+          }
+        );
+
+        const previewUrl =
+          URL.createObjectURL(blob);
+
+        setRecordedVoiceFile(file);
+        setRecordedVoiceUrl(previewUrl);
+      };
+
+      recorder.onerror = () => {
+        clearVoiceRecordingTimer();
+        stopVoiceStream();
+        setVoiceRecording(false);
+        setVoiceoverError(
+          "Voice recording failed. Please try again."
+        );
+      };
+
+      recorder.start(1000);
+
+      setVoiceRecording(true);
+
+      voiceRecordingTimerRef.current =
+        window.setInterval(() => {
+          setVoiceRecordingSeconds(
+            (current) => current + 1
+          );
+        }, 1000);
+    } catch (error) {
+      clearVoiceRecordingTimer();
+      stopVoiceStream();
+      setVoiceRecording(false);
+
+      setVoiceoverError(
+        error instanceof Error
+          ? error.message
+          : "Could not access your microphone."
+      );
+    }
+  }
+
+  function stopVoiceRecording() {
+    if (
+      !mediaRecorderRef.current ||
+      mediaRecorderRef.current.state === "inactive"
+    ) {
+      return;
+    }
+
+    mediaRecorderRef.current.stop();
+  }
+
+  async function uploadCustomVoice(
+    fileOverride?: File
+  ) {
+    const voiceFile =
+      fileOverride ?? customVoiceFile;
+
+    if (
+      !project ||
+      !scenePlan ||
+      !voiceFile ||
+      customVoiceUploading ||
+      voiceoverGenerating
+    ) {
+      return;
+    }
+
+    try {
+      setVoiceMode("upload");
+      setCustomVoiceUploading(true);
+      setVoiceoverError("");
+      setVoicePreviewError("");
+      setVoiceoverResult(null);
+
+      // New narration creates a completely new media job.
+      setVisualsResolveResult(null);
+      setVisualsResolveError("");
+      setVisualOverrideScenes([]);
+      setVisualRestorableScenes([]);
+      setBgmResult(null);
+      setBgmError("");
+      setVideoRenderResult(null);
+      setVideoRenderError("");
+
+      const formData = new FormData();
+
+      formData.append(
+        "projectId",
+        project.id
+      );
+
+      formData.append(
+        "targetVideoMinutes",
+        String(targetVideoMinutes)
+      );
+
+      formData.append(
+        "scenes",
+        JSON.stringify(
+          scenePlan.scenes.map((scene) => ({
+            sceneNumber: scene.sceneNumber,
+            narration: scene.narration,
+            visualQuery: scene.visualQuery,
+            visualPrompt: scene.visualPrompt,
+            caption: scene.caption,
+            transition: scene.transition,
+          }))
+        )
+      );
+
+      formData.append(
+        "file",
+        voiceFile
+      );
+
+      setCustomVoiceFile(voiceFile);
+      setCustomVoiceFileName(voiceFile.name);
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/upload-voice",
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to prepare your narration."
+        );
+      }
+
+      setVoiceoverResult(data);
+      setCustomVoiceFileName(
+        voiceFile.name
+      );
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              voice_settings: {
+                voice: "creator-upload",
+                rate: 0,
+                pitch: 0,
+              },
+              voiceover_result: data,
+              render_result: null,
+            }
+          : current
+      );
+    } catch (error) {
+      setVoiceoverError(
+        error instanceof Error
+          ? error.message
+          : "Failed to prepare your narration."
+      );
+    } finally {
+      setCustomVoiceUploading(false);
+    }
+  }
+
+  async function prepareNoVoice() {
+    if (
+      !project ||
+      !scenePlan ||
+      voiceoverGenerating ||
+      customVoiceUploading
+    ) {
+      return;
+    }
+
+    try {
+      setVoiceMode("none");
+      setVoiceoverGenerating(true);
+      setVoiceoverError("");
+      setVoicePreviewError("");
+      setVoiceoverResult(null);
+      setCustomVoiceFile(null);
+      setCustomVoiceFileName("");
+
+      setVisualsResolveResult(null);
+      setVisualsResolveError("");
+      setVisualOverrideScenes([]);
+      setVisualRestorableScenes([]);
+      setBgmResult(null);
+      setBgmError("");
+      setVideoRenderResult(null);
+      setVideoRenderError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/no-voice",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            projectId: project.id,
+            targetVideoMinutes,
+            scenes: scenePlan.scenes.map(
+              (scene) => ({
+                sceneNumber: scene.sceneNumber,
+                narration: scene.narration,
+                durationSeconds:
+                  scene.durationSeconds,
+                visualQuery: scene.visualQuery,
+                visualPrompt:
+                  scene.visualPrompt,
+                caption: scene.caption,
+                transition: scene.transition,
+              })
+            ),
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "No Voice preparation failed."
+        );
+      }
+
+      setVoiceoverResult(data);
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              voice_settings: {
+                voice: "none",
+                rate: 0,
+                pitch: 0,
+              },
+              voiceover_result: data,
+              render_result: null,
+            }
+          : current
+      );
+    } catch (error) {
+      setVoiceoverError(
+        error instanceof Error
+          ? error.message
+          : "No Voice preparation failed."
+      );
+    } finally {
+      setVoiceoverGenerating(false);
+    }
+  }
+
   async function resolveVisuals() {
     if (
       !voiceoverResult ||
@@ -617,6 +1558,207 @@ export default function YouTubeAIStudioProjectPage() {
     }
   }
 
+  async function replaceSceneVisual(
+    sceneNumber: number,
+    file: File
+  ) {
+    if (
+      !voiceoverResult ||
+      visualOverrideUploadingScene !== null ||
+      videoRendering
+    ) {
+      return;
+    }
+
+    try {
+      setVisualOverrideUploadingScene(sceneNumber);
+      setVisualOverrideError("");
+
+      const formData = new FormData();
+
+      formData.append(
+        "jobId",
+        voiceoverResult.jobId
+      );
+
+      formData.append(
+        "sceneNumber",
+        String(sceneNumber)
+      );
+
+      formData.append(
+        "file",
+        file
+      );
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/visual-override",
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Visual replacement failed."
+        );
+      }
+
+      setVisualsResolveResult((current) => {
+        if (!current) {
+          return {
+            jobId: data.jobId,
+            status: data.status,
+            sceneCount: data.sceneCount,
+            resolvedCount: data.resolvedCount,
+            failedCount: data.failedCount,
+            failures: data.failures ?? [],
+          };
+        }
+
+        return {
+          ...current,
+          status: data.status,
+          sceneCount: data.sceneCount,
+          resolvedCount: data.resolvedCount,
+          failedCount: data.failedCount,
+          failures: data.failures ?? [],
+        };
+      });
+
+      setVisualOverrideScenes((current) =>
+        current.includes(sceneNumber)
+          ? current
+          : [...current, sceneNumber]
+      );
+
+      if (data?.canRestore === true) {
+        setVisualRestorableScenes(
+          (current) =>
+            current.includes(sceneNumber)
+              ? current
+              : [...current, sceneNumber]
+        );
+      }
+
+      // Visual change invalidates the final render only.
+      setVideoRenderResult(null);
+      setVideoRenderError("");
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              render_result: null,
+            }
+          : current
+      );
+    } catch (error) {
+      setVisualOverrideError(
+        error instanceof Error
+          ? error.message
+          : "Visual replacement failed."
+      );
+    } finally {
+      setVisualOverrideUploadingScene(null);
+    }
+  }
+
+  async function restoreSceneVisual(
+    sceneNumber: number
+  ) {
+    if (
+      !voiceoverResult ||
+      visualOverrideUploadingScene !== null ||
+      videoRendering
+    ) {
+      return;
+    }
+
+    try {
+      setVisualOverrideUploadingScene(
+        sceneNumber
+      );
+      setVisualOverrideError("");
+
+      const response = await fetch(
+        `/api/youtube/ai-studio/visual-override?jobId=${encodeURIComponent(
+          voiceoverResult.jobId
+        )}&sceneNumber=${encodeURIComponent(
+          String(sceneNumber)
+        )}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Original visual restore failed."
+        );
+      }
+
+      setVisualOverrideScenes(
+        (current) =>
+          current.filter(
+            (item) => item !== sceneNumber
+          )
+      );
+
+      setVisualRestorableScenes(
+        (current) =>
+          current.filter(
+            (item) => item !== sceneNumber
+          )
+      );
+
+      setVisualsResolveResult((current) =>
+        current
+          ? {
+              ...current,
+              status: data.status,
+              sceneCount: data.sceneCount,
+              resolvedCount:
+                data.resolvedCount,
+              failedCount:
+                data.failedCount,
+              failures:
+                data.failures ?? [],
+            }
+          : current
+      );
+
+      setVideoRenderResult(null);
+      setVideoRenderError("");
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              render_result: null,
+            }
+          : current
+      );
+    } catch (error) {
+      setVisualOverrideError(
+        error instanceof Error
+          ? error.message
+          : "Original visual restore failed."
+      );
+    } finally {
+      setVisualOverrideUploadingScene(
+        null
+      );
+    }
+  }
+
   async function generateBgm() {
     if (
       !voiceoverResult ||
@@ -629,9 +1771,11 @@ export default function YouTubeAIStudioProjectPage() {
     }
 
     try {
+      setMusicMode("ai");
       setBgmGenerating(true);
       setBgmError("");
       setBgmResult(null);
+      setCustomMusicFileName("");
 
       // New music invalidates the previous final render.
       setVideoRenderResult(null);
@@ -668,6 +1812,124 @@ export default function YouTubeAIStudioProjectPage() {
       );
     } finally {
       setBgmGenerating(false);
+    }
+  }
+
+  async function uploadCustomMusic() {
+    if (
+      !voiceoverResult ||
+      !visualsResolveResult ||
+      visualsResolveResult.failedCount > 0 ||
+      !customMusicFile ||
+      customMusicUploading ||
+      videoRendering
+    ) {
+      return;
+    }
+
+    try {
+      setMusicMode("upload");
+      setCustomMusicUploading(true);
+      setBgmError("");
+      setBgmResult(null);
+
+      // Any music change invalidates the previous render.
+      setVideoRenderResult(null);
+      setVideoRenderError("");
+
+      const formData = new FormData();
+      formData.append(
+        "jobId",
+        voiceoverResult.jobId
+      );
+      formData.append("mode", "upload");
+      formData.append("file", customMusicFile);
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/music",
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to upload background music."
+        );
+      }
+
+      setBgmResult(data);
+      setCustomMusicFileName(
+        customMusicFile.name
+      );
+    } catch (error) {
+      setBgmError(
+        error instanceof Error
+          ? error.message
+          : "Failed to upload background music."
+      );
+    } finally {
+      setCustomMusicUploading(false);
+    }
+  }
+
+  async function chooseNoMusic() {
+    if (
+      !voiceoverResult ||
+      !visualsResolveResult ||
+      visualsResolveResult.failedCount > 0 ||
+      customMusicUploading ||
+      bgmGenerating ||
+      videoRendering
+    ) {
+      return;
+    }
+
+    try {
+      setMusicMode("none");
+      setBgmError("");
+      setBgmResult(null);
+      setCustomMusicFile(null);
+      setCustomMusicFileName("");
+
+      // Any music change invalidates the previous render.
+      setVideoRenderResult(null);
+      setVideoRenderError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/music",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            jobId: voiceoverResult.jobId,
+            mode: "none",
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to disable background music."
+        );
+      }
+
+      setBgmResult(data);
+    } catch (error) {
+      setBgmError(
+        error instanceof Error
+          ? error.message
+          : "Failed to disable background music."
+      );
     }
   }
 
@@ -775,16 +2037,25 @@ export default function YouTubeAIStudioProjectPage() {
           <div className="pageIntro">
             <span className="cardEyebrow">
               YOUTUBE AI STUDIO ·{" "}
-              {project.source_type === "growth"
-                ? "GROWTH"
-                : "TRENDS"}
+              {project.source_type === "manual"
+                ? "MY SCRIPT"
+                : project.source_type === "growth"
+                  ? "GROWTH"
+                  : "TRENDS"}
             </span>
 
-            <h1>{project.source_video_title}</h1>
+            <h1>
+              {project.source_type === "manual"
+                ? script?.title ||
+                  "Create a video from your script"
+                : project.source_video_title}
+            </h1>
 
             <p>
-              {project.source_channel_title ||
-                "Brahma AI Studio Project"}
+              {project.source_type === "manual"
+                ? "Bring your script. Brahma will build the complete production around it."
+                : project.source_channel_title ||
+                  "Brahma AI Studio Project"}
             </p>
           </div>
 
@@ -797,7 +2068,11 @@ export default function YouTubeAIStudioProjectPage() {
               className="draftTags"
               style={{ marginTop: "14px" }}
             >
-              <span>Concept ✓</span>
+              <span>
+                {project.source_type === "manual"
+                  ? "Project ✓"
+                  : "Concept ✓"}
+              </span>
               <span>Script {script ? "✓" : "○"}</span>
               <span>
                 Scenes {scenePlan ? "✓" : "○"}
@@ -816,18 +2091,200 @@ export default function YouTubeAIStudioProjectPage() {
             style={{ marginTop: "18px" }}
           >
             <span className="cardEyebrow">
-              APPROVED CONCEPT
+              PRODUCTION CHOICES
             </span>
 
-            <h3 style={{ marginTop: "10px" }}>
-              {project.recommended_angle ||
-                "No recommended angle"}
-            </h3>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns:
+                  "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: "12px",
+                marginTop: "14px",
+              }}
+            >
+              <div
+                className="emptyState"
+                style={{
+                  textAlign: "left",
+                  padding: "14px",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "12px",
+                    opacity: 0.6,
+                    marginBottom: "6px",
+                  }}
+                >
+                  VOICE
+                </div>
 
-            {project.why_this_angle && (
-              <p>{project.why_this_angle}</p>
-            )}
+                <strong>
+                  {voiceMode === "upload"
+                    ? "My Voice"
+                    : voiceMode === "none"
+                      ? "No Voice"
+                      : "AI Voice"}
+                </strong>
+
+                <div
+                  style={{
+                    marginTop: "5px",
+                    fontSize: "12px",
+                    opacity: 0.65,
+                  }}
+                >
+                  {voiceMode === "upload"
+                    ? customVoiceFileName ||
+                      "Creator narration"
+                    : voiceMode === "none"
+                      ? "Spoken narration disabled"
+                      : voiceName.replace(
+                          /Neural$/,
+                          ""
+                        )}
+                </div>
+              </div>
+
+              <div
+                className="emptyState"
+                style={{
+                  textAlign: "left",
+                  padding: "14px",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "12px",
+                    opacity: 0.6,
+                    marginBottom: "6px",
+                  }}
+                >
+                  MUSIC
+                </div>
+
+                <strong>
+                  {musicMode === "upload"
+                    ? "My Music"
+                    : musicMode === "none"
+                      ? "No Music"
+                      : "AI Music"}
+                </strong>
+
+                <div
+                  style={{
+                    marginTop: "5px",
+                    fontSize: "12px",
+                    opacity: 0.65,
+                  }}
+                >
+                  {musicMode === "upload"
+                    ? customMusicFileName ||
+                      "Creator audio"
+                    : musicMode === "none"
+                      ? "Background music disabled"
+                      : "Brahma-generated soundtrack"}
+                </div>
+              </div>
+
+              <div
+                className="emptyState"
+                style={{
+                  textAlign: "left",
+                  padding: "14px",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "12px",
+                    opacity: 0.6,
+                    marginBottom: "6px",
+                  }}
+                >
+                  VISUALS
+                </div>
+
+                <strong>
+                  {visualsResolveResult
+                    ? visualsResolveResult.failedCount === 0
+                      ? "Ready ✓"
+                      : "Needs attention"
+                    : "Not resolved"}
+                </strong>
+
+                <div
+                  style={{
+                    marginTop: "5px",
+                    fontSize: "12px",
+                    opacity: 0.65,
+                  }}
+                >
+                  {visualsResolveResult
+                    ? `${visualsResolveResult.resolvedCount} / ${visualsResolveResult.sceneCount} scenes resolved`
+                    : "Resolve scene visuals before rendering"}
+                </div>
+              </div>
+
+              <div
+                className="emptyState"
+                style={{
+                  textAlign: "left",
+                  padding: "14px",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "12px",
+                    opacity: 0.6,
+                    marginBottom: "6px",
+                  }}
+                >
+                  FINAL VIDEO
+                </div>
+
+                <strong>
+                  {videoRenderResult
+                    ? "Rendered ✓"
+                    : "Not rendered"}
+                </strong>
+
+                <div
+                  style={{
+                    marginTop: "5px",
+                    fontSize: "12px",
+                    opacity: 0.65,
+                  }}
+                >
+                  {videoRenderResult
+                    ? `${videoRenderResult.sceneCount} scenes · ${Math.round(
+                        videoRenderResult.totalDurationSeconds
+                      )} sec`
+                    : "Final render pending"}
+                </div>
+              </div>
+            </div>
           </div>
+
+          {project.source_type !== "manual" && (
+            <div
+              className="commentBox"
+              style={{ marginTop: "18px" }}
+            >
+              <span className="cardEyebrow">
+                APPROVED CONCEPT
+              </span>
+
+              <h3 style={{ marginTop: "10px" }}>
+                {project.recommended_angle ||
+                  "No recommended angle"}
+              </h3>
+
+              {project.why_this_angle && (
+                <p>{project.why_this_angle}</p>
+              )}
+            </div>
+          )}
 
           <div
             className="commentBox"
@@ -907,35 +2364,173 @@ export default function YouTubeAIStudioProjectPage() {
               script and video plan around this duration.
             </p>
 
-            <div
-              className="draftActions"
-              style={{ marginTop: "14px" }}
-            >
-              <button
-                className="primaryButton"
-                disabled={scriptGenerating}
-                onClick={generateScript}
-              >
-                {scriptGenerating
-                  ? "Generating full script..."
-                  : script
-                    ? "Regenerate full script ✦"
-                    : "Generate full script ✦"}
-              </button>
 
-              {script && (
+
+            {project.source_type !== "manual" ? (
+              <div
+                className="draftActions"
+                style={{ marginTop: "14px" }}
+              >
                 <button
-                  className="secondaryButton"
-                  onClick={() => {
-                    setScript(null);
-                    setScriptError("");
-                    setScriptDiagnostics(null);
+                  className="primaryButton"
+                  disabled={scriptGenerating}
+                  onClick={generateScript}
+                >
+                  {scriptGenerating
+                    ? "Generating full script..."
+                    : script
+                      ? "Regenerate full script ✦"
+                      : "Generate full script ✦"}
+                </button>
+
+                {script && (
+                  <button
+                    className="secondaryButton"
+                    onClick={clearScriptAndProduction}
+                  >
+                    Clear script
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div
+                className="commentBox"
+                style={{ marginTop: "16px" }}
+              >
+                <span className="cardEyebrow">
+                  YOUR SCRIPT
+                </span>
+
+                <p
+                  style={{
+                    marginTop: "8px",
+                    opacity: 0.72,
                   }}
                 >
-                  Clear script
-                </button>
-              )}
-            </div>
+                  Write or paste your script here. Brahma
+                  will use it to build the scene plan,
+                  narration, visuals, music and final video.
+                </p>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gap: "12px",
+                    marginTop: "16px",
+                  }}
+                >
+                  <input
+                    value={manualScriptTitle}
+                    onChange={(event) =>
+                      setManualScriptTitle(
+                        event.target.value
+                      )
+                    }
+                    placeholder="Video title"
+                    style={{
+                      width: "100%",
+                      padding: "12px 14px",
+                    }}
+                  />
+
+                  <textarea
+                    value={manualScriptHook}
+                    onChange={(event) =>
+                      setManualScriptHook(
+                        event.target.value
+                      )
+                    }
+                    placeholder="Opening hook"
+                    rows={3}
+                    style={{
+                      width: "100%",
+                      padding: "12px 14px",
+                      resize: "vertical",
+                    }}
+                  />
+
+                  <textarea
+                    value={manualScriptIntro}
+                    onChange={(event) =>
+                      setManualScriptIntro(
+                        event.target.value
+                      )
+                    }
+                    placeholder="Intro"
+                    rows={4}
+                    style={{
+                      width: "100%",
+                      padding: "12px 14px",
+                      resize: "vertical",
+                    }}
+                  />
+
+                  <textarea
+                    value={manualScriptBody}
+                    onChange={(event) =>
+                      setManualScriptBody(
+                        event.target.value
+                      )
+                    }
+                    placeholder="Main script"
+                    rows={12}
+                    style={{
+                      width: "100%",
+                      padding: "12px 14px",
+                      resize: "vertical",
+                    }}
+                  />
+
+                  <textarea
+                    value={manualScriptOutro}
+                    onChange={(event) =>
+                      setManualScriptOutro(
+                        event.target.value
+                      )
+                    }
+                    placeholder="Outro"
+                    rows={3}
+                    style={{
+                      width: "100%",
+                      padding: "12px 14px",
+                      resize: "vertical",
+                    }}
+                  />
+
+                  <textarea
+                    value={manualScriptCta}
+                    onChange={(event) =>
+                      setManualScriptCta(
+                        event.target.value
+                      )
+                    }
+                    placeholder="Call to action"
+                    rows={3}
+                    style={{
+                      width: "100%",
+                      padding: "12px 14px",
+                      resize: "vertical",
+                    }}
+                  />
+                </div>
+
+                <div
+                  className="draftActions"
+                  style={{ marginTop: "14px" }}
+                >
+                  <button
+                    type="button"
+                    className="primaryButton"
+                    disabled={manualScriptSaving}
+                    onClick={saveManualScript}
+                  >
+                    {manualScriptSaving
+                      ? "Saving my script..."
+                      : "Use My Script"}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {scriptError && (
@@ -953,7 +2548,9 @@ export default function YouTubeAIStudioProjectPage() {
               style={{ marginTop: "18px" }}
             >
               <span className="cardEyebrow">
-                GENERATED SCRIPT
+                {project.source_type === "manual"
+                  ? "MY SCRIPT"
+                  : "GENERATED SCRIPT"}
               </span>
 
               {scriptDiagnostics && (
@@ -1079,10 +2676,7 @@ export default function YouTubeAIStudioProjectPage() {
                 {scenePlan && (
                   <button
                     className="secondaryButton"
-                    onClick={() => {
-                      setScenePlan(null);
-                      setScenePlanError("");
-                    }}
+                    onClick={clearVideoPlanAndProduction}
                   >
                     Clear video plan
                   </button>
@@ -1174,8 +2768,199 @@ export default function YouTubeAIStudioProjectPage() {
                     <strong>Transition:</strong>{" "}
                     {scene.transition}
                   </p>
+
+                  <div
+                    style={{
+                      marginTop: "14px",
+                      paddingTop: "14px",
+                      borderTop:
+                        "1px solid rgba(255,255,255,0.08)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div>
+                        <strong>
+                          Scene Visual
+                        </strong>
+
+                        <div
+                          style={{
+                            marginTop: "4px",
+                            fontSize: "12px",
+                            opacity: 0.65,
+                          }}
+                        >
+                          {visualOverrideScenes.includes(
+                            scene.sceneNumber
+                          )
+                            ? "Your uploaded visual is being used."
+                            : "Keep Brahma's visual or replace this scene only."}
+                        </div>
+                      </div>
+
+                      {visualOverrideScenes.includes(
+                        scene.sceneNumber
+                      ) && (
+                        <span className="cardEyebrow">
+                          YOUR VISUAL ✓
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "10px",
+                        flexWrap: "wrap",
+                        marginTop: "14px",
+                      }}
+                    >
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                        minHeight: "42px",
+                        padding: "0 16px",
+                        borderRadius: "12px",
+                        border:
+                          "1px solid rgba(139,92,246,0.42)",
+                        background:
+                          "linear-gradient(135deg, rgba(124,58,237,0.18), rgba(59,130,246,0.12))",
+                        boxShadow:
+                          "0 8px 24px rgba(124,58,237,0.10), inset 0 1px 0 rgba(255,255,255,0.08)",
+                        color: "inherit",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        letterSpacing: "0.01em",
+                        cursor:
+                          visualOverrideUploadingScene !== null
+                            ? "not-allowed"
+                            : "pointer",
+                        opacity:
+                          visualOverrideUploadingScene !== null
+                            ? 0.55
+                            : 1,
+                        transition:
+                          "transform 160ms ease, border-color 160ms ease, background 160ms ease, box-shadow 160ms ease",
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: "15px",
+                          lineHeight: 1,
+                        }}
+                      >
+                        ✦
+                      </span>
+
+                      {visualOverrideUploadingScene ===
+                      scene.sceneNumber
+                        ? "Uploading visual..."
+                        : visualOverrideScenes.includes(
+                            scene.sceneNumber
+                          )
+                          ? "Replace Visual Again"
+                          : "Replace Visual"}
+
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,video/x-m4v,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,.m4v"
+                        disabled={
+                          visualOverrideUploadingScene !==
+                          null
+                        }
+                        onChange={(event) => {
+                          const file =
+                            event.target.files?.[0];
+
+                          if (!file) {
+                            return;
+                          }
+
+                          replaceSceneVisual(
+                            scene.sceneNumber,
+                            file
+                          );
+
+                          event.currentTarget.value = "";
+                        }}
+                        style={{
+                          display: "none",
+                        }}
+                      />
+                    </label>
+
+                    {visualOverrideScenes.includes(
+                      scene.sceneNumber
+                    ) &&
+                      visualRestorableScenes.includes(
+                        scene.sceneNumber
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            restoreSceneVisual(
+                              scene.sceneNumber
+                            )
+                          }
+                          disabled={
+                            visualOverrideUploadingScene !==
+                            null
+                          }
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "7px",
+                            minHeight: "42px",
+                            padding: "0 16px",
+                            borderRadius: "12px",
+                            border:
+                              "1px solid rgba(255,255,255,0.14)",
+                            background:
+                              "rgba(255,255,255,0.055)",
+                            color: "inherit",
+                            fontSize: "13px",
+                            fontWeight: 700,
+                            cursor:
+                              visualOverrideUploadingScene !==
+                              null
+                                ? "not-allowed"
+                                : "pointer",
+                            opacity:
+                              visualOverrideUploadingScene !==
+                              null
+                                ? 0.55
+                                : 1,
+                          }}
+                        >
+                          ↶ Restore Original
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               ))}
+
+              {visualOverrideError && (
+                <div
+                  className="emptyState errorState"
+                  style={{ marginTop: "16px" }}
+                >
+                  {visualOverrideError}
+                </div>
+              )}
             </div>
           )}
 
@@ -1189,14 +2974,93 @@ export default function YouTubeAIStudioProjectPage() {
               </span>
 
               <h3 style={{ marginTop: "10px" }}>
-                Narrator voice
+                Narration
               </h3>
 
               <p>
-                Choose the voice Brahma will use for the
-                generated video.
+                Use a Brahma AI narrator or bring your own
+                recorded narration.
               </p>
 
+              <div
+                style={{
+                  display: "flex",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                  marginTop: "16px",
+                }}
+              >
+                <button
+                  type="button"
+                  className={
+                    voiceMode === "ai"
+                      ? "primaryButton"
+                      : "secondaryButton"
+                  }
+                  disabled={
+                    voiceoverGenerating ||
+                    customVoiceUploading
+                  }
+                  onClick={() => {
+                    setVoiceMode("ai");
+                    setCustomVoiceFile(null);
+                    setCustomVoiceFileName("");
+                    setVoiceoverResult(null);
+                    setVoiceoverError("");
+                    setVisualsResolveResult(null);
+                    setBgmResult(null);
+                    setVideoRenderResult(null);
+                  }}
+                >
+                  AI Voice ✦
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    voiceMode === "upload"
+                      ? "primaryButton"
+                      : "secondaryButton"
+                  }
+                  disabled={
+                    voiceoverGenerating ||
+                    customVoiceUploading
+                  }
+                  onClick={() => {
+                    setVoiceMode("upload");
+                    setVoiceoverResult(null);
+                    setVoiceoverError("");
+                    setVoicePreviewError("");
+                    setVisualsResolveResult(null);
+                    setBgmResult(null);
+                    setVideoRenderResult(null);
+                  }}
+                >
+                  Upload My Voice
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    voiceMode === "none"
+                      ? "primaryButton"
+                      : "secondaryButton"
+                  }
+                  disabled={
+                    voiceoverGenerating ||
+                    customVoiceUploading
+                  }
+                  onClick={prepareNoVoice}
+                >
+                  {voiceMode === "none" &&
+                  voiceoverGenerating
+                    ? "Preparing..."
+                    : "No Voice"}
+                </button>
+              </div>
+
+              {voiceMode === "ai" && (
+                <>
               <div style={{ marginTop: "16px" }}>
                 <label>
                   <span>Narrator voice</span>
@@ -1370,8 +3234,347 @@ export default function YouTubeAIStudioProjectPage() {
                     : "Generate Voiceover 🎙️"}
                 </button>
               </div>
+                </>
+              )}
 
-              {voicePreviewError && (
+              {voiceMode === "upload" && (
+                <div
+                  style={{
+                    marginTop: "18px",
+                    padding: "18px",
+                    borderRadius: "16px",
+                    border:
+                      "1px solid rgba(124,58,237,0.14)",
+                    background:
+                      "rgba(124,58,237,0.035)",
+                  }}
+                >
+                  <span className="cardEyebrow">
+                    YOUR NARRATION
+                  </span>
+
+                  <h4 style={{ marginTop: "8px" }}>
+                    Bring your own voice
+                  </h4>
+
+                  <p
+                    style={{
+                      marginTop: "6px",
+                      opacity: 0.72,
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    Upload a complete narration or record it
+                    directly in Brahma. Read the full script
+                    in scene order.
+                  </p>
+
+                  <div
+                    className="draftActions"
+                    style={{ marginTop: "16px" }}
+                  >
+                    <button
+                      type="button"
+                      className={
+                        voiceInputMode === "file"
+                          ? "primaryButton"
+                          : "secondaryButton"
+                      }
+                      disabled={
+                        customVoiceUploading ||
+                        voiceRecording
+                      }
+                      onClick={() =>
+                        setVoiceInputMode("file")
+                      }
+                    >
+                      Upload Audio File
+                    </button>
+
+                    <button
+                      type="button"
+                      className={
+                        voiceInputMode === "record"
+                          ? "primaryButton"
+                          : "secondaryButton"
+                      }
+                      disabled={
+                        customVoiceUploading ||
+                        voiceRecording
+                      }
+                      onClick={() =>
+                        setVoiceInputMode("record")
+                      }
+                    >
+                      🎙 Record Voice
+                    </button>
+                  </div>
+
+                  {voiceInputMode === "file" && (
+                    <>
+                      <input
+                        type="file"
+                        accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/flac,audio/ogg,audio/webm,.mp3,.wav,.m4a,.aac,.flac,.ogg,.webm"
+                        disabled={customVoiceUploading}
+                        onChange={(event) => {
+                          const file =
+                            event.target.files?.[0] ??
+                            null;
+
+                          setCustomVoiceFile(file);
+                          setCustomVoiceFileName(
+                            file?.name ?? ""
+                          );
+
+                          setVoiceoverResult(null);
+                          setVoiceoverError("");
+                          setVisualsResolveResult(null);
+                          setVisualOverrideScenes([]);
+                          setVisualRestorableScenes([]);
+                          setBgmResult(null);
+                          setVideoRenderResult(null);
+                        }}
+                        style={{
+                          marginTop: "16px",
+                          display: "block",
+                        }}
+                      />
+
+                      {customVoiceFile && (
+                        <div
+                          style={{
+                            marginTop: "10px",
+                            fontSize: "13px",
+                            opacity: 0.72,
+                          }}
+                        >
+                          Selected:{" "}
+                          <strong>
+                            {customVoiceFile.name}
+                          </strong>
+                        </div>
+                      )}
+
+                      <div
+                        className="draftActions"
+                        style={{ marginTop: "14px" }}
+                      >
+                        <button
+                          type="button"
+                          className="primaryButton"
+                          disabled={
+                            !customVoiceFile ||
+                            customVoiceUploading
+                          }
+                          onClick={() =>
+                            uploadCustomVoice()
+                          }
+                        >
+                          {customVoiceUploading
+                            ? "Preparing your voice..."
+                            : "Use My Voice →"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {voiceInputMode === "record" && (
+                    <div style={{ marginTop: "18px" }}>
+                      {!voiceRecording &&
+                        !recordedVoiceFile && (
+                          <div
+                            className="draftActions"
+                          >
+                            <button
+                              type="button"
+                              className="primaryButton"
+                              disabled={
+                                customVoiceUploading
+                              }
+                              onClick={
+                                startVoiceRecording
+                              }
+                            >
+                              ● Start Recording
+                            </button>
+                          </div>
+                        )}
+
+                      {voiceRecording && (
+                        <div
+                          style={{
+                            padding: "16px",
+                            borderRadius: "14px",
+                            border:
+                              "1px solid rgba(239,68,68,0.22)",
+                            background:
+                              "rgba(239,68,68,0.045)",
+                          }}
+                        >
+                          <strong>
+                            ● Recording{" "}
+                            {String(
+                              Math.floor(
+                                voiceRecordingSeconds /
+                                  60
+                              )
+                            ).padStart(2, "0")}
+                            :
+                            {String(
+                              voiceRecordingSeconds % 60
+                            ).padStart(2, "0")}
+                          </strong>
+
+                          <p
+                            style={{
+                              marginTop: "6px",
+                              opacity: 0.68,
+                            }}
+                          >
+                            Read the full narration in the
+                            same order as the video plan.
+                          </p>
+
+                          <div
+                            className="draftActions"
+                            style={{
+                              marginTop: "12px",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="primaryButton"
+                              onClick={
+                                stopVoiceRecording
+                              }
+                            >
+                              ■ Stop Recording
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {!voiceRecording &&
+                        recordedVoiceFile &&
+                        recordedVoiceUrl && (
+                          <div
+                            style={{
+                              padding: "16px",
+                              borderRadius: "14px",
+                              border:
+                                "1px solid rgba(124,58,237,0.14)",
+                            }}
+                          >
+                            <strong>
+                              Recording ready ✓
+                            </strong>
+
+                            <div
+                              style={{
+                                marginTop: "12px",
+                              }}
+                            >
+                              <audio
+                                controls
+                                src={recordedVoiceUrl}
+                                style={{
+                                  width: "100%",
+                                }}
+                              />
+                            </div>
+
+                            <div
+                              className="draftActions"
+                              style={{
+                                marginTop: "14px",
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className="primaryButton"
+                                disabled={
+                                  customVoiceUploading
+                                }
+                                onClick={() =>
+                                  uploadCustomVoice(
+                                    recordedVoiceFile
+                                  )
+                                }
+                              >
+                                {customVoiceUploading
+                                  ? "Preparing your voice..."
+                                  : "Use Recording →"}
+                              </button>
+
+                              <button
+                                type="button"
+                                className="secondaryButton"
+                                disabled={
+                                  customVoiceUploading
+                                }
+                                onClick={
+                                  discardVoiceRecording
+                                }
+                              >
+                                Discard
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                    </div>
+                  )}
+
+                  <p
+                    style={{
+                      marginTop: "12px",
+                      marginBottom: 0,
+                      fontSize: "12px",
+                      opacity: 0.58,
+                    }}
+                  >
+                    Best results: use a quiet room, keep a
+                    consistent distance from the microphone,
+                    and avoid long unrelated pauses.
+                  </p>
+                </div>
+              )}
+
+              {voiceMode === "none" && (
+                <div
+                  style={{
+                    marginTop: "18px",
+                    padding: "18px",
+                    borderRadius: "16px",
+                    border:
+                      "1px solid rgba(124,58,237,0.14)",
+                    background:
+                      "rgba(124,58,237,0.035)",
+                  }}
+                >
+                  <span className="cardEyebrow">
+                    NO NARRATION
+                  </span>
+
+                  <h4 style={{ marginTop: "8px" }}>
+                    Voice disabled
+                  </h4>
+
+                  <p
+                    style={{
+                      marginTop: "6px",
+                      opacity: 0.72,
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    Brahma will keep the scene timing,
+                    visuals, captions and music, but no
+                    spoken narration will be used.
+                  </p>
+                </div>
+              )}
+
+              {voiceMode === "ai" &&
+                voicePreviewError && (
                 <div
                   className="emptyState errorState"
                   style={{ marginTop: "14px" }}
@@ -1397,12 +3600,32 @@ export default function YouTubeAIStudioProjectPage() {
               style={{ marginTop: "18px" }}
             >
               <span className="cardEyebrow">
-                VOICEOVER READY
+                {voiceMode === "upload"
+                  ? "YOUR VOICE READY"
+                  : voiceMode === "none"
+                    ? "NO VOICE READY"
+                    : "AI VOICE READY"}
               </span>
 
               <h3 style={{ marginTop: "10px" }}>
-                Narration generated ✓
+                {voiceMode === "upload"
+                  ? "Creator narration prepared ✓"
+                  : voiceMode === "none"
+                    ? "Silent video timing prepared ✓"
+                    : "Narration generated ✓"}
               </h3>
+
+              {voiceMode === "upload" &&
+                customVoiceFileName && (
+                  <p
+                    style={{
+                      marginTop: "6px",
+                      opacity: 0.7,
+                    }}
+                  >
+                    {customVoiceFileName}
+                  </p>
+                )}
 
               <p>
                 {voiceoverResult.sceneCount} scenes ·{" "}
@@ -1609,24 +3832,197 @@ export default function YouTubeAIStudioProjectPage() {
                 )}
 
               {visualsResolveResult &&
-                visualsResolveResult.failedCount === 0 &&
-                !bgmResult && (
+                visualsResolveResult.failedCount === 0 && (
                   <div
-                    className="draftActions"
-                    style={{ marginTop: "22px" }}
+                    style={{
+                      marginTop: "22px",
+                      padding: "18px",
+                      borderRadius: "16px",
+                      border:
+                        "1px solid rgba(124,58,237,0.14)",
+                      background:
+                        "rgba(124,58,237,0.035)",
+                    }}
                   >
-                    <button
-                      className="primaryButton"
-                      disabled={
-                        bgmGenerating ||
-                        videoRendering
-                      }
-                      onClick={generateBgm}
+                    <span className="cardEyebrow">
+                      BACKGROUND MUSIC
+                    </span>
+
+                    <h4 style={{ marginTop: "8px" }}>
+                      Choose your soundtrack
+                    </h4>
+
+                    <p
+                      style={{
+                        marginTop: "6px",
+                        opacity: 0.72,
+                      }}
                     >
-                      {bgmGenerating
-                        ? "Generating AI Music..."
-                        : "Generate AI Music 🎵"}
-                    </button>
+                      Let Brahma generate music, upload your
+                      own track, or render the video without
+                      background music.
+                    </p>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                        marginTop: "14px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className={
+                          musicMode === "ai"
+                            ? "primaryButton"
+                            : "secondaryButton"
+                        }
+                        disabled={
+                          bgmGenerating ||
+                          customMusicUploading ||
+                          videoRendering
+                        }
+                        onClick={() => {
+                          setMusicMode("ai");
+                          setCustomMusicFile(null);
+                          setCustomMusicFileName("");
+                          setBgmResult(null);
+                          setBgmError("");
+                          setVideoRenderResult(null);
+                          setVideoRenderError("");
+                        }}
+                      >
+                        AI Music ✦
+                      </button>
+
+                      <button
+                        type="button"
+                        className={
+                          musicMode === "upload"
+                            ? "primaryButton"
+                            : "secondaryButton"
+                        }
+                        disabled={
+                          bgmGenerating ||
+                          customMusicUploading ||
+                          videoRendering
+                        }
+                        onClick={() => {
+                          setMusicMode("upload");
+                          setBgmResult(null);
+                          setBgmError("");
+                          setVideoRenderResult(null);
+                          setVideoRenderError("");
+                        }}
+                      >
+                        Upload My Music
+                      </button>
+
+                      <button
+                        type="button"
+                        className={
+                          musicMode === "none"
+                            ? "primaryButton"
+                            : "secondaryButton"
+                        }
+                        disabled={
+                          bgmGenerating ||
+                          customMusicUploading ||
+                          videoRendering
+                        }
+                        onClick={chooseNoMusic}
+                      >
+                        No Music
+                      </button>
+                    </div>
+
+                    {musicMode === "ai" &&
+                      !bgmResult && (
+                        <div
+                          className="draftActions"
+                          style={{ marginTop: "14px" }}
+                        >
+                          <button
+                            type="button"
+                            className="primaryButton"
+                            disabled={
+                              bgmGenerating ||
+                              customMusicUploading ||
+                              videoRendering
+                            }
+                            onClick={generateBgm}
+                          >
+                            {bgmGenerating
+                              ? "Generating AI Music..."
+                              : "Generate AI Music 🎵"}
+                          </button>
+                        </div>
+                      )}
+
+                    {musicMode === "upload" && (
+                      <div
+                        style={{
+                          marginTop: "14px",
+                          display: "grid",
+                          gap: "10px",
+                        }}
+                      >
+                        <input
+                          type="file"
+                          accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/flac,audio/ogg,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+                          disabled={
+                            customMusicUploading ||
+                            videoRendering
+                          }
+                          onChange={(event) => {
+                            const file =
+                              event.target.files?.[0] ??
+                              null;
+
+                            setCustomMusicFile(file);
+                            setCustomMusicFileName(
+                              file?.name ?? ""
+                            );
+                            setBgmResult(null);
+                            setBgmError("");
+                            setVideoRenderResult(null);
+                            setVideoRenderError("");
+                          }}
+                        />
+
+                        {customMusicFile && (
+                          <div
+                            style={{
+                              fontSize: "13px",
+                              opacity: 0.72,
+                            }}
+                          >
+                            Selected:{" "}
+                            <strong>
+                              {customMusicFile.name}
+                            </strong>
+                          </div>
+                        )}
+
+                        <div className="draftActions">
+                          <button
+                            type="button"
+                            className="primaryButton"
+                            disabled={
+                              !customMusicFile ||
+                              customMusicUploading ||
+                              videoRendering
+                            }
+                            onClick={uploadCustomMusic}
+                          >
+                            {customMusicUploading
+                              ? "Uploading & preparing..."
+                              : "Use This Music →"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1645,13 +4041,25 @@ export default function YouTubeAIStudioProjectPage() {
                   style={{
                     marginTop: "14px",
                     marginBottom: "14px",
+                    textAlign: "left",
                   }}
                 >
-                  <strong>AI MUSIC READY ✓</strong>
+                  <strong>
+                    {bgmResult.bgm.enabled === false
+                      ? "NO BACKGROUND MUSIC ✓"
+                      : bgmResult.bgm.provider ===
+                          "creator-upload"
+                        ? "YOUR MUSIC READY ✓"
+                        : "AI MUSIC READY ✓"}
+                  </strong>
 
                   <div style={{ marginTop: "6px" }}>
-                    {bgmResult.bgm.durationSeconds}s ·{" "}
-                    {bgmResult.bgm.model}
+                    {bgmResult.bgm.enabled === false
+                      ? "The final video will use narration without background music."
+                      : bgmResult.bgm.provider ===
+                          "creator-upload"
+                        ? `${customMusicFileName || "Creator audio"} · ${bgmResult.bgm.durationSeconds}s`
+                        : `${bgmResult.bgm.durationSeconds}s · ${bgmResult.bgm.model}`}
                   </div>
                 </div>
               )}

@@ -72,6 +72,8 @@ export async function GET(request: Request) {
         voice_settings,
         voiceover_job_id,
         voiceover_result,
+        music_settings,
+        bgm_result,
         render_result,
         updated_at
       `;
@@ -150,6 +152,8 @@ export async function GET(request: Request) {
         voice_settings,
         voiceover_job_id,
         voiceover_result,
+        music_settings,
+        bgm_result,
         render_result,
         updated_at
       `)
@@ -274,6 +278,65 @@ export async function POST(request: Request) {
 
     const body = await request.json();
 
+    const action =
+      typeof body?.action === "string"
+        ? body.action.trim()
+        : "";
+
+    if (action === "create-manual") {
+      const title =
+        typeof body?.title === "string" &&
+        body.title.trim()
+          ? body.title.trim()
+          : "My Script Project";
+
+      const { data, error } = await supabase
+        .from("youtube_ai_projects")
+        .insert({
+          user_id: user.id,
+
+          source_type: "manual",
+
+          source_video_id: "manual",
+          source_video_title: title,
+          source_channel_title: "",
+
+          trend_score: 0,
+          momentum: null,
+          freshness: null,
+          opportunity: null,
+          saturation: null,
+          cluster_keywords: [],
+
+          recommended_angle:
+            "Creator-provided script",
+          why_this_angle:
+            "Created directly from the creator's own script.",
+
+          titles: [],
+          hooks: [],
+          video_angles: [],
+          outline: [],
+
+          status: "approved",
+        })
+        .select("id")
+        .single();
+
+      if (error) {
+        throw error;
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          projectId: data.id,
+          sourceType: "manual",
+        },
+        { status: 201 }
+      );
+    }
+
     const sourceType =
       body?.sourceType === "growth" ? "growth" : "trends";
 
@@ -374,6 +437,219 @@ export async function PATCH(request: Request) {
       typeof body?.projectId === "string"
         ? body.projectId.trim()
         : "";
+
+    const action =
+      typeof body?.action === "string"
+        ? body.action.trim()
+        : "";
+
+    if (
+      action === "clear-script" ||
+      action === "clear-video-plan"
+    ) {
+      if (!projectId) {
+        return NextResponse.json(
+          { error: "Project ID is required." },
+          { status: 400 }
+        );
+      }
+
+      const { data: existingProject, error: findError } =
+        await supabase
+          .from("youtube_ai_projects")
+          .select("id")
+          .eq("id", projectId)
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+      if (findError) {
+        throw findError;
+      }
+
+      if (!existingProject) {
+        return NextResponse.json(
+          { error: "Project not found." },
+          { status: 404 }
+        );
+      }
+
+      const updatePayload: Record<string, unknown> = {
+        scene_plan: null,
+        voice_settings: null,
+        voiceover_job_id: null,
+        voiceover_result: null,
+        music_settings: null,
+        bgm_result: null,
+        render_result: null,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (action === "clear-script") {
+        updatePayload.generated_script = null;
+      }
+
+      const { error: updateError } = await supabase
+        .from("youtube_ai_projects")
+        .update(updatePayload)
+        .eq("id", projectId)
+        .eq("user_id", user.id);
+
+      if (updateError) {
+        throw updateError;
+      }
+
+      return NextResponse.json({
+        success: true,
+        action,
+      });
+    }
+
+    if (action === "save-script") {
+      if (!projectId) {
+        return NextResponse.json(
+          { error: "Project ID is required." },
+          { status: 400 }
+        );
+      }
+
+      const script = body?.script;
+
+      const validSections =
+        Array.isArray(script?.sections) &&
+        script.sections.length > 0 &&
+        script.sections.every(
+          (section: unknown) =>
+            typeof section === "object" &&
+            section !== null &&
+            typeof (section as { heading?: unknown }).heading ===
+              "string" &&
+            typeof (section as { narration?: unknown })
+              .narration === "string" &&
+            typeof (section as { visualNotes?: unknown })
+              .visualNotes === "string"
+        );
+
+      const validScript =
+        script &&
+        typeof script === "object" &&
+        typeof script.title === "string" &&
+        typeof script.hook === "string" &&
+        typeof script.intro === "string" &&
+        validSections &&
+        typeof script.outro === "string" &&
+        typeof script.callToAction === "string";
+
+      if (!validScript) {
+        return NextResponse.json(
+          {
+            error:
+              "Custom script is incomplete or has an invalid structure.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const normalizedScript = {
+        title: script.title.trim(),
+        hook: script.hook.trim(),
+        intro: script.intro.trim(),
+        sections: script.sections.map(
+          (section: {
+            heading: string;
+            narration: string;
+            visualNotes: string;
+          }) => ({
+            heading: section.heading.trim(),
+            narration: section.narration.trim(),
+            visualNotes: section.visualNotes.trim(),
+          })
+        ),
+        outro: script.outro.trim(),
+        callToAction: script.callToAction.trim(),
+      };
+
+      const hasSpokenContent =
+        normalizedScript.hook ||
+        normalizedScript.intro ||
+        normalizedScript.sections.some(
+          (section: { narration: string }) =>
+            Boolean(section.narration)
+        ) ||
+        normalizedScript.outro ||
+        normalizedScript.callToAction;
+
+      if (!normalizedScript.title || !hasSpokenContent) {
+        return NextResponse.json(
+          {
+            error:
+              "Add a title and some spoken script content before saving.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const targetVideoMinutes =
+        typeof body?.targetVideoMinutes === "number" &&
+        Number.isFinite(body.targetVideoMinutes)
+          ? Math.max(
+              0.5,
+              Math.min(30, body.targetVideoMinutes)
+            )
+          : null;
+
+      const { data: existingProject, error: findError } =
+        await supabase
+          .from("youtube_ai_projects")
+          .select("id")
+          .eq("id", projectId)
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+      if (findError) {
+        throw findError;
+      }
+
+      if (!existingProject) {
+        return NextResponse.json(
+          { error: "Project not found." },
+          { status: 404 }
+        );
+      }
+
+      const updatePayload: Record<string, unknown> = {
+        generated_script: normalizedScript,
+        scene_plan: null,
+        voice_settings: null,
+        voiceover_job_id: null,
+        voiceover_result: null,
+        music_settings: null,
+        bgm_result: null,
+        render_result: null,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (targetVideoMinutes !== null) {
+        updatePayload.target_video_minutes =
+          targetVideoMinutes;
+      }
+
+      const { error: updateError } = await supabase
+        .from("youtube_ai_projects")
+        .update(updatePayload)
+        .eq("id", projectId)
+        .eq("user_id", user.id);
+
+      if (updateError) {
+        throw updateError;
+      }
+
+      return NextResponse.json({
+        success: true,
+        action: "save-script",
+        script: normalizedScript,
+        targetVideoMinutes,
+      });
+    }
 
     const publishedVideoInput =
       typeof body?.publishedVideo === "string"
