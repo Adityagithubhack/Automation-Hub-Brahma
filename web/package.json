@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "cleanup:media": "node --env-file=.env.local scripts/cleanup-video-jobs.mjs --delete"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
