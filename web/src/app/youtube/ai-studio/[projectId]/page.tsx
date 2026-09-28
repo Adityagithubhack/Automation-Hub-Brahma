@@ -341,6 +341,9 @@ export default function YouTubeAIStudioProjectPage() {
   const [visualRestorableScenes, setVisualRestorableScenes] =
     useState<number[]>([]);
 
+  const [visualPreviewVersion, setVisualPreviewVersion] =
+    useState<Record<number, number>>({});
+
   const [bgmGenerating, setBgmGenerating] =
     useState(false);
   const [bgmError, setBgmError] = useState("");
@@ -1606,6 +1609,16 @@ export default function YouTubeAIStudioProjectPage() {
     }
   }
 
+  function refreshSceneVisualPreview(
+    sceneNumber: number
+  ) {
+    setVisualPreviewVersion((current) => ({
+      ...current,
+      [sceneNumber]:
+        (current[sceneNumber] ?? 0) + 1,
+    }));
+  }
+
   async function replaceSceneVisual(
     sceneNumber: number,
     file: File
@@ -1705,6 +1718,10 @@ export default function YouTubeAIStudioProjectPage() {
             }
           : current
       );
+      refreshSceneVisualPreview(
+        sceneNumber
+      );
+
     } catch (error) {
       setVisualOverrideError(
         error instanceof Error
@@ -1794,6 +1811,10 @@ export default function YouTubeAIStudioProjectPage() {
             }
           : current
       );
+      refreshSceneVisualPreview(
+        sceneNumber
+      );
+
     } catch (error) {
       setVisualOverrideError(
         error instanceof Error
@@ -2899,6 +2920,124 @@ export default function YouTubeAIStudioProjectPage() {
                         </span>
                       )}
                     </div>
+
+                    {voiceoverResult?.jobId && (
+                      <div
+                        style={{
+                          marginTop: "14px",
+                          width: "100%",
+                          maxWidth: "520px",
+                          borderRadius: "14px",
+                          overflow: "hidden",
+                          border:
+                            "1px solid rgba(255,255,255,0.10)",
+                          background:
+                            "rgba(8,8,12,0.96)",
+                          boxShadow:
+                            "0 10px 28px rgba(0,0,0,0.16)",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent:
+                              "space-between",
+                            gap: "10px",
+                            flexWrap: "wrap",
+                            padding: "10px 12px",
+                          }}
+                        >
+                          <div>
+                            <strong
+                              style={{
+                                display: "block",
+                                fontSize: "12px",
+                                letterSpacing:
+                                  "0.04em",
+                              }}
+                            >
+                              SCENE {scene.sceneNumber} PREVIEW
+                            </strong>
+
+                            <span
+                              style={{
+                                display: "block",
+                                marginTop: "3px",
+                                fontSize: "11px",
+                                opacity: 0.58,
+                              }}
+                            >
+                              Preview only · {scene.durationSeconds}s
+                            </span>
+                          </div>
+
+                          <span
+                            style={{
+                              display:
+                                "inline-flex",
+                              alignItems:
+                                "center",
+                              minHeight: "26px",
+                              padding:
+                                "0 10px",
+                              borderRadius:
+                                "999px",
+                              border:
+                                visualOverrideScenes.includes(
+                                  scene.sceneNumber
+                                )
+                                  ? "1px solid rgba(34,197,94,0.35)"
+                                  : "1px solid rgba(139,92,246,0.35)",
+                              background:
+                                visualOverrideScenes.includes(
+                                  scene.sceneNumber
+                                )
+                                  ? "rgba(34,197,94,0.10)"
+                                  : "rgba(139,92,246,0.12)",
+                              fontSize: "10px",
+                              fontWeight: 800,
+                              letterSpacing:
+                                "0.06em",
+                              whiteSpace:
+                                "nowrap",
+                            }}
+                          >
+                            {visualOverrideScenes.includes(
+                              scene.sceneNumber
+                            )
+                              ? "YOUR VISUAL ✓"
+                              : "BRAHMA VISUAL"}
+                          </span>
+                        </div>
+
+                        <video
+                          key={`${voiceoverResult.jobId}-${scene.sceneNumber}-${visualPreviewVersion[scene.sceneNumber] ?? 0}`}
+                          src={`/api/youtube/ai-studio/scene-visual?jobId=${encodeURIComponent(
+                            voiceoverResult.jobId
+                          )}&sceneNumber=${encodeURIComponent(
+                            String(scene.sceneNumber)
+                          )}&v=${
+                            visualPreviewVersion[
+                              scene.sceneNumber
+                            ] ?? 0
+                          }`}
+                          controls
+                          preload="metadata"
+                          playsInline
+                          style={{
+                            display: "block",
+                            width: "100%",
+                            aspectRatio:
+                              "16 / 9",
+                            objectFit:
+                              "contain",
+                            background:
+                              "#000",
+                          }}
+                        />
+                      </div>
+                    )}
 
                     <div
                       style={{
