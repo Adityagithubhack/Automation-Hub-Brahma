@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { getGroqRuntimeForUser } from "@/lib/ai-providers/groq-runtime";
 
 type ScriptSection = {
   heading: string;
@@ -173,13 +174,14 @@ function getGroqRetryDelayMs(
 }
 
 async function improveVisualQueries(
-  scenes: SemanticVisualScene[]
+  scenes: SemanticVisualScene[],
+  userId: string
 ): Promise<SemanticVisualScene[]> {
-  const apiKey = process.env.GROQ_API_KEY;
-
-  if (!apiKey || scenes.length === 0) {
+  if (scenes.length === 0) {
     return scenes;
   }
+
+  const groq = await getGroqRuntimeForUser(userId);
 
   const BATCH_SIZE = 5;
   const queryBySceneNumber = new Map<number, string>();
@@ -237,13 +239,11 @@ async function improveVisualQueries(
       let requestSucceeded = false;
 
       for (let attempt = 0; attempt < 3; attempt++) {
-        const response = await fetch(
+        const { response } = await groq.request(
         "https://api.groq.com/openai/v1/chat/completions",
         {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
+          headers: {            "Content-Type": "application/json",
           },
           body: JSON.stringify({
             model: "openai/gpt-oss-20b",
@@ -576,7 +576,8 @@ export async function POST(request: Request) {
     }
 
     const improvedScenes = await improveVisualQueries(
-      scenes
+      scenes,
+      user.id
     );
 
     const totalWords = improvedScenes.reduce(

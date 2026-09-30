@@ -1,0 +1,172 @@
+import { NextResponse } from "next/server";
+
+import { createClient } from "@/lib/supabase/server";
+
+export const runtime = "nodejs";
+
+const PROVIDERS = ["groq", "pollinations"] as const;
+
+type ProviderName = (typeof PROVIDERS)[number];
+
+type UsageEvent = {
+  provider: ProviderName;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  generated_images: number | null;
+  generated_seconds: number | null;
+  created_at: string;
+};
+
+export async function GET() {
+  try {
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const since = new Date();
+
+    since.setDate(since.getDate() - 30);
+
+    const [
+      credentialsResult,
+      usageResult,
+    ] = await Promise.all([
+      supabase
+        .from("ai_provider_credentials")
+        .select(`
+          provider,
+          credential_type,
+          secret_preview,
+          status,
+          account_label,
+          last_verified_at,
+          expires_at
+        `)
+        .eq("user_id", user.id),
+
+      supabase
+        .from("ai_provider_usage_events")
+        .select(`
+          provider,
+          input_tokens,
+          output_tokens,
+          generated_images,
+          generated_seconds,
+          created_at
+        `)
+        .eq("user_id", user.id)
+        .gte("created_at", since.toISOString()),
+    ]);
+
+    if (credentialsResult.error) {
+      throw credentialsResult.error;
+    }
+
+    if (usageResult.error) {
+      throw usageResult.error;
+    }
+
+    const credentials =
+      credentialsResult.data ?? [];
+
+    const usageEvents =
+      (usageResult.data ?? []) as UsageEvent[];
+
+    const providers = PROVIDERS.map((provider) => {
+      const credential = credentials.find(
+        (item) => item.provider === provider
+      );
+
+      const events = usageEvents.filter(
+        (item) => item.provider === provider
+      );
+
+      const expired =
+        credential?.status === "connected" &&
+        credential.expires_at &&
+        new Date(credential.expires_at) <=
+          new Date();
+
+      return {
+        provider,
+        connected:
+          credential?.status === "connected" &&
+          !expired,
+
+        status: expired
+          ? "expired"
+          : credential?.status ?? "not_connected",
+
+        accountLabel:
+          credential?.account_label ?? null,
+
+        secretPreview:
+          credential?.secret_preview ?? null,
+
+        lastVerifiedAt:
+          credential?.last_verified_at ?? null,
+
+        expiresAt:
+          credential?.expires_at ?? null,
+
+        usageLast30Days: {
+          requests: events.length,
+
+          inputTokens: events.reduce(
+            (total, event) =>
+              total + (event.input_tokens ?? 0),
+            0
+          ),
+
+          outputTokens: events.reduce(
+            (total, event) =>
+              total + (event.output_tokens ?? 0),
+            0
+          ),
+
+          generatedImages: events.reduce(
+            (total, event) =>
+              total +
+              (event.generated_images ?? 0),
+            0
+          ),
+
+          generatedSeconds: events.reduce(
+            (total, event) =>
+              total +
+              Number(event.generated_seconds ?? 0),
+            0
+          ),
+        },
+      };
+    });
+
+    return NextResponse.json({
+      periodDays: 30,
+      providers,
+    });
+  } catch (error) {
+    console.error(
+      "Failed to load provider summary:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          "Failed to load provider summary.",
+      },
+      { status: 500 }
+    );
+  }
+}

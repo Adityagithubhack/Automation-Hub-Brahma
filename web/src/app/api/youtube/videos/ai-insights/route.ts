@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+import {
+  getGroqRuntimeForUser,
+  GroqRuntimeError,
+} from "@/lib/ai-providers/groq-runtime";
 
 type InsightRequest = {
   video: {
@@ -167,21 +171,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiKey =
-      process.env.GROQ_API_KEY;
-
-    if (!apiKey) {
-      return NextResponse.json(
-        {
-          error:
-            "AI insights are not configured.",
-        },
-        {
-          status: 503,
-        }
-      );
-    }
-
     const body =
       (await request.json()) as InsightRequest;
 
@@ -212,14 +201,17 @@ export async function POST(request: Request) {
       audience: body.audience ?? null,
     };
 
-    const response = await fetch(
+    const groq = await getGroqRuntimeForUser(user.id);
+
+    const {
+      response,
+      source: groqSource,
+    } = await groq.request(
       "https://api.groq.com/openai/v1/chat/completions",
       {
         method: "POST",
 
         headers: {
-          Authorization:
-            `Bearer ${apiKey}`,
           "Content-Type":
             "application/json",
         },
@@ -355,9 +347,22 @@ Return:
       model:
         "openai/gpt-oss-20b",
 
+      providerSource:
+        groqSource,
+
       insights,
     });
   } catch (error) {
+    if (error instanceof GroqRuntimeError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+        },
+        { status: error.status }
+      );
+    }
+
     console.error(
       "YouTube AI insights error:",
       error

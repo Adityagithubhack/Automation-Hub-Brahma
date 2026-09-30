@@ -77,5 +77,93 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 
+
+  const protectsRequiredProviders =
+    pathname === "/api/youtube/growth" ||
+    pathname.startsWith("/api/youtube/videos") ||
+    (
+      pathname.startsWith("/api/youtube/ai-studio/") &&
+      pathname !==
+        "/api/youtube/ai-studio/learning-cron"
+    );
+
+  if (protectsRequiredProviders) {
+    const {
+      data: providerCredentials,
+      error: providerError,
+    } = await supabase
+      .from("ai_provider_credentials")
+      .select(`
+        provider,
+        credential_type,
+        status,
+        expires_at
+      `)
+      .eq("user_id", user.id)
+      .in("provider", ["groq", "pollinations"]);
+
+    if (providerError) {
+      console.error(
+        "Provider access check failed:",
+        providerError
+      );
+
+      return NextResponse.json(
+        {
+          error:
+            "Unable to verify AI provider access.",
+          code: "PROVIDER_CHECK_FAILED",
+        },
+        { status: 503 }
+      );
+    }
+
+    const groq = providerCredentials?.find(
+      (item) => item.provider === "groq"
+    );
+
+    const pollinations =
+      providerCredentials?.find(
+        (item) => item.provider === "pollinations"
+      );
+
+    const groqConnected =
+      groq?.credential_type === "api_key" &&
+      groq.status === "connected";
+
+    const pollinationsExpired =
+      Boolean(pollinations?.expires_at) &&
+      new Date(
+        pollinations?.expires_at as string
+      ).getTime() <= Date.now();
+
+    const pollinationsConnected =
+      pollinations?.credential_type ===
+        "oauth_token" &&
+      pollinations.status === "connected" &&
+      !pollinationsExpired;
+
+    if (!groqConnected || !pollinationsConnected) {
+      const missing: string[] = [];
+
+      if (!groqConnected) {
+        missing.push("groq");
+      }
+
+      if (!pollinationsConnected) {
+        missing.push("pollinations");
+      }
+
+      return NextResponse.json(
+        {
+          error:
+            "Connect your personal Groq key and Pollinations account to use this feature.",
+          code: "CORE_PROVIDERS_REQUIRED",
+          missing,
+        },
+        { status: 423 }
+      );
+    }
+  }
   return response;
 }

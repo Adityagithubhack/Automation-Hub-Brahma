@@ -1001,6 +1001,30 @@ export default function Home() {
   const [groqApiKeyInput, setGroqApiKeyInput] = useState("");
   const [showGroqKeyForm, setShowGroqKeyForm] = useState(false);
   const [groqProviderError, setGroqProviderError] = useState("");
+  const [providerGateChecked, setProviderGateChecked] = useState(false);
+  const [providerGateNotice, setProviderGateNotice] = useState("");
+    const [pollinationsProvider, setPollinationsProvider] =
+    useState<any>(null);
+
+  const [
+    pollinationsProviderLoading,
+    setPollinationsProviderLoading,
+  ] = useState(false);
+
+  const [
+    pollinationsProviderRemoving,
+    setPollinationsProviderRemoving,
+  ] = useState(false);
+
+  const [
+    pollinationsProviderError,
+    setPollinationsProviderError,
+  ] = useState("");
+  const requiredProvidersConnected = Boolean(
+    providerGateChecked &&
+    groqProvider?.connected &&
+    pollinationsProvider?.connected
+  );
 
   const [trendScope, setTrendScope] = useState<"global" | "region">("global");
   const [trendDiscoveryMode, setTrendDiscoveryMode] = useState<
@@ -2222,6 +2246,21 @@ export default function Home() {
     loadDashboard();
   }, [router, supabase]);
 
+  function openRequiredProviderTab(
+    tab: "videos" | "ai-studio" | "growth"
+  ) {
+    if (!requiredProvidersConnected) {
+      setProviderGateNotice(
+        "Connect your personal Groq key and Pollinations account to unlock Videos, AI Studio and Growth."
+      );
+      setActiveTab("providers");
+      return;
+    }
+
+    setProviderGateNotice("");
+    setActiveTab(tab);
+  }
+
   async function loadGroqProvider() {
     setGroqProviderLoading(true);
     setGroqProviderError("");
@@ -2294,6 +2333,7 @@ export default function Home() {
       setShowGroqKeyForm(false);
 
       await loadGroqProvider();
+      loadPollinationsProvider();
     } catch (error) {
       setGroqProviderError(
         error instanceof Error
@@ -2342,11 +2382,114 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (activeTab === "providers") {
-      loadGroqProvider();
-    }
-  }, [activeTab]);
+    let cancelled = false;
 
+    async function loadProviderGate() {
+      await Promise.all([
+        loadGroqProvider(),
+        loadPollinationsProvider(),
+      ]);
+
+      if (!cancelled) {
+        setProviderGateChecked(true);
+      }
+    }
+
+    loadProviderGate();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!providerGateChecked || requiredProvidersConnected) {
+      return;
+    }
+
+    if (
+      activeTab === "videos" ||
+      activeTab === "ai-studio" ||
+      activeTab === "growth"
+    ) {
+      setProviderGateNotice(
+        "Connect your personal Groq key and Pollinations account to unlock Videos, AI Studio and Growth."
+      );
+      setActiveTab("providers");
+    }
+  }, [
+    activeTab,
+    providerGateChecked,
+    requiredProvidersConnected,
+  ]);
+  async function loadPollinationsProvider() {
+    setPollinationsProviderLoading(true);
+    setPollinationsProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/pollinations",
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to load Pollinations connection."
+        );
+      }
+
+      setPollinationsProvider(data);
+    } catch (error) {
+      setPollinationsProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load Pollinations connection."
+      );
+    } finally {
+      setPollinationsProviderLoading(false);
+    }
+  }
+
+  async function removePollinationsProvider() {
+    setPollinationsProviderRemoving(true);
+    setPollinationsProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/pollinations",
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to remove Pollinations connection."
+        );
+      }
+
+      setPollinationsProvider(null);
+
+      await loadPollinationsProvider();
+    } catch (error) {
+      setPollinationsProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to remove Pollinations connection."
+      );
+    } finally {
+      setPollinationsProviderRemoving(false);
+    }
+  }
   async function loadSavedYoutubeProjects() {
     setSavedProjectsLoading(true);
     setSavedProjectsError("");
@@ -3989,7 +4132,9 @@ export default function Home() {
 
           <button
             className={`navItem ${activeTab === "videos" ? "active" : ""}`}
-            onClick={() => setActiveTab("videos")}
+            onClick={() => openRequiredProviderTab("videos")}
+            aria-disabled={!requiredProvidersConnected}
+            title={!requiredProvidersConnected ? "Connect Groq and Pollinations to unlock Videos" : undefined}
           >
             <span>▶</span>
             Videos
@@ -4005,7 +4150,9 @@ export default function Home() {
 
           <button
             className={`navItem ${activeTab === "ai-studio" ? "active" : ""}`}
-            onClick={() => setActiveTab("ai-studio")}
+            onClick={() => openRequiredProviderTab("ai-studio")}
+            aria-disabled={!requiredProvidersConnected}
+            title={!requiredProvidersConnected ? "Connect Groq and Pollinations to unlock AI Studio" : undefined}
           >
             <span>✦</span>
             AI Studio
@@ -4013,7 +4160,9 @@ export default function Home() {
 
           <button
             className={`navItem ${activeTab === "growth" ? "active" : ""}`}
-            onClick={() => setActiveTab("growth")}
+            onClick={() => openRequiredProviderTab("growth")}
+            aria-disabled={!requiredProvidersConnected}
+            title={!requiredProvidersConnected ? "Connect Groq and Pollinations to unlock Growth" : undefined}
           >
             <span>↑</span>
             Growth
@@ -7583,7 +7732,13 @@ export default function Home() {
         )}
 
         {activeTab === "providers" && (
-            <section className="platformWorkspace">
+            <section className="platformWorkspace providerWorkspace">
+              {providerGateNotice && (
+                <div className="providerGateNotice">
+                  <span>SETUP REQUIRED</span>
+                  <strong>{providerGateNotice}</strong>
+                </div>
+              )}
               <div className="platformHero">
                 <div>
                   <span className="cardEyebrow">
@@ -7615,7 +7770,7 @@ export default function Home() {
                   marginTop: "18px",
                 }}
               >
-                <div className="youtubeComingSoon">
+                <div className="youtubeComingSoon providerCard providerCardYoutube">
                   <span className="cardEyebrow">
                     YOUTUBE
                   </span>
@@ -7646,7 +7801,7 @@ export default function Home() {
                   </a>
                 </div>
 
-                <div className="youtubeComingSoon">
+                <div className="youtubeComingSoon providerCard providerCardGroq">
                   <span className="cardEyebrow">
                     GROQ
                   </span>
@@ -7796,7 +7951,7 @@ export default function Home() {
                       {groqProvider?.connected && (
                         <button
                           type="button"
-                          className="secondaryButton"
+                          className="secondaryButton dangerButton"
                           onClick={removeGroqProvider}
                           disabled={groqProviderRemoving}
                         >
@@ -7833,25 +7988,53 @@ export default function Home() {
                   </small>
                 </div>
 
-                <div className="youtubeComingSoon">
+                <div className="youtubeComingSoon providerCard providerCardPollinations">
                   <span className="cardEyebrow">
                     POLLINATIONS
                   </span>
 
-                  <h3>Personal Image Account</h3>
+                  <h3>
+                    {pollinationsProviderLoading ? "Checking connection..." : pollinationsProvider?.connected ? "Connected ✓" : pollinationsProvider?.credential?.status === "expired" ? "Reconnect required" : "Personal Image Account"}
+                  </h3>
 
                   <p>
                     Connect your Pollinations account for
                     thumbnails and image generation.
                   </p>
 
-                  <button
-                    type="button"
-                    className="secondaryButton"
-                    disabled
-                  >
-                    Connect Pollinations
-                  </button>
+                  <a href="/api/connect/pollinations" className={pollinationsProvider?.connected ? "secondaryButton" : "primaryButton"}>
+                    {pollinationsProvider?.connected ? "Reconnect Pollinations" : "Connect Pollinations"}
+                  </a>
+
+                  {pollinationsProvider?.connected && (
+                    <button
+                      type="button"
+                      className="secondaryButton dangerButton"
+                      onClick={removePollinationsProvider}
+                      disabled={pollinationsProviderRemoving}
+                      style={{ marginLeft: "8px" }}
+                    >
+                      {pollinationsProviderRemoving
+                        ? "Removing..."
+                        : "Remove"}
+                    </button>
+                  )}
+
+                  {pollinationsProvider?.connected && (
+                    <small
+                      style={{
+                        display: "block",
+                        marginTop: "14px",
+                        opacity: 0.65,
+                      }}
+                    >
+                      {pollinationsProvider?.credential?.account_label ??
+                        "Connected Pollinations account"}
+                      {pollinationsProvider?.credential?.expires_at
+                        ? ` · Reconnect by ${new Date(pollinationsProvider.credential.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`
+                        : ""}
+                    </small>
+                  )}
                 </div>
               </div>
             </section>

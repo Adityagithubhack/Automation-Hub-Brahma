@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+import {
+  getGroqRuntimeForUser,
+  GroqRuntimeError,
+  type GroqCredentialSource,
+} from "@/lib/ai-providers/groq-runtime";
 
 type GenerateScriptRequest = {
   projectId: string;
@@ -71,15 +76,6 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Unauthorized" },
         { status: 401 }
-      );
-    }
-
-    const apiKey = process.env.GROQ_API_KEY;
-
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "AI generation is not configured." },
-        { status: 503 }
       );
     }
 
@@ -187,6 +183,9 @@ export async function POST(request: Request) {
     let response: Response | null = null;
     let data: any = null;
 
+    const groq = await getGroqRuntimeForUser(user.id);
+    let groqSource: GroqCredentialSource = "personal";
+
     const maxInitialGenerationAttempts = 3;
 
     for (
@@ -194,16 +193,15 @@ export async function POST(request: Request) {
       initialGenerationAttempt <= maxInitialGenerationAttempts;
       initialGenerationAttempt += 1
     ) {
-      response = await fetch(
+      const groqResult = await groq.request(
       "https://api.groq.com/openai/v1/chat/completions",
       {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
+        headers: {          "Content-Type": "application/json",
         },
         body: JSON.stringify({
           model: "openai/gpt-oss-20b",
+      providerSource: groqSource,
           reasoning_effort: "low",
 
           messages: [
@@ -279,7 +277,10 @@ VIDEO DURATION REQUIREMENT:
           },
         }),
       }
-    );;
+      );
+
+      response = groqResult.response;
+      groqSource = groqResult.source;
 
       data = await response.json();
 
@@ -444,6 +445,16 @@ VIDEO DURATION REQUIREMENT:
       script,
     });
   } catch (error) {
+    if (error instanceof GroqRuntimeError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+        },
+        { status: error.status }
+      );
+    }
+
     console.error(
       "YouTube script generation error:",
       error

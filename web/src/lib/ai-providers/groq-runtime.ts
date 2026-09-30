@@ -44,9 +44,6 @@ function withGroqAuthorization(
   };
 }
 
-function isTemporaryGroqFailure(status: number) {
-  return status === 429 || status >= 500;
-}
 
 export async function getGroqRuntimeForUser(
   userId: string
@@ -177,32 +174,13 @@ export async function getGroqRuntimeForUser(
         )
       );
     } catch (error) {
-      /*
-       * Network/provider transport failure:
-       * emergency fallback is allowed.
-       */
-      if (!fallbackApiKey) {
-        throw new GroqRuntimeError(
-          "GROQ_TEMPORARY_FAILURE",
-          error instanceof Error
-            ? error.message
-            : "Groq request temporarily failed.",
-          503
-        );
-      }
-
-      const fallbackResponse = await fetch(
-        input,
-        withGroqAuthorization(
-          init,
-          fallbackApiKey
-        )
+      throw new GroqRuntimeError(
+        "GROQ_TRANSPORT_FAILURE",
+        error instanceof Error
+          ? error.message
+          : "Groq request failed.",
+        503
       );
-
-      return {
-        response: fallbackResponse,
-        source: "universal-fallback",
-      };
     }
 
     /*
@@ -223,13 +201,11 @@ export async function getGroqRuntimeForUser(
     }
 
     /*
-     * Temporary provider pressure/outage:
-     * universal emergency fallback is allowed.
+     * Personal quota / rate-limit exhausted:
+     * universal fallback is allowed only here.
      */
     if (
-      isTemporaryGroqFailure(
-        personalResponse.status
-      ) &&
+      personalResponse.status === 429 &&
       fallbackApiKey
     ) {
       try {

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+import {
+  getGroqRuntimeForUser,
+  GroqRuntimeError,
+} from "@/lib/ai-providers/groq-runtime";
 
 type GenerateMetadataRequest = {
   projectId?: string;
@@ -45,18 +49,6 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Unauthorized" },
         { status: 401 }
-      );
-    }
-
-    const apiKey = process.env.GROQ_API_KEY;
-
-    if (!apiKey) {
-      return NextResponse.json(
-        {
-          error:
-            "AI generation is not configured.",
-        },
-        { status: 503 }
       );
     }
 
@@ -159,15 +151,17 @@ export async function POST(request: Request) {
         project.generated_script,
     };
 
-    const response = await fetch(
+    const groq = await getGroqRuntimeForUser(user.id);
+
+    const {
+      response,
+      source: groqSource,
+    } = await groq.request(
       "https://api.groq.com/openai/v1/chat/completions",
       {
         method: "POST",
 
-        headers: {
-          Authorization:
-            `Bearer ${apiKey}`,
-          "Content-Type":
+        headers: {          "Content-Type":
             "application/json",
         },
 
@@ -336,11 +330,22 @@ The output must describe the actual finished video represented by the supplied s
       success: true,
       model:
         "openai/gpt-oss-20b",
+      providerSource: groqSource,
       generatedAt:
         new Date().toISOString(),
       metadata,
     });
   } catch (error) {
+    if (error instanceof GroqRuntimeError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+        },
+        { status: error.status }
+      );
+    }
+
     console.error(
       "YouTube metadata generation error:",
       error

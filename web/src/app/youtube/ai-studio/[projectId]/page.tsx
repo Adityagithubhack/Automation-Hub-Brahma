@@ -401,6 +401,8 @@ export default function YouTubeAIStudioProjectPage() {
 
   const [thumbnailUploading, setThumbnailUploading] =
     useState(false);
+  const [thumbnailGenerating, setThumbnailGenerating] =
+    useState(false);
   const [thumbnailError, setThumbnailError] =
     useState("");
   const [thumbnailReady, setThumbnailReady] =
@@ -2046,6 +2048,54 @@ export default function YouTubeAIStudioProjectPage() {
           ? error.message
           : "Failed to disable background music."
       );
+    }
+  }
+
+  async function generateThumbnail() {
+    if (
+      !videoRenderResult?.jobId ||
+      thumbnailUploading ||
+      thumbnailGenerating
+    ) {
+      return;
+    }
+
+    setThumbnailGenerating(true);
+    setThumbnailError("");
+
+    try {
+      const response = await fetch(
+        "/api/youtube/ai-studio/generate-thumbnail",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            jobId: videoRenderResult.jobId,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to generate AI thumbnail."
+        );
+      }
+
+      setThumbnailReady(true);
+      setThumbnailVersion(Date.now());
+    } catch (error) {
+      setThumbnailError(
+        error instanceof Error
+          ? error.message
+          : "Failed to generate AI thumbnail."
+      );
+    } finally {
+      setThumbnailGenerating(false);
     }
   }
 
@@ -4851,19 +4901,29 @@ export default function YouTubeAIStudioProjectPage() {
                   <button
                     type="button"
                     className="secondaryButton"
-                    disabled
-                    title="AI thumbnail generation will be connected next"
+                    onClick={generateThumbnail}
+                    disabled={
+                      thumbnailGenerating ||
+                      thumbnailUploading ||
+                      !videoRenderResult?.jobId
+                    }
+                    title="Generate a YouTube thumbnail with your connected Pollinations account"
                     style={{
                       background:
-                        "linear-gradient(135deg, rgba(124,58,237,0.18), rgba(59,130,246,0.12))",
+                        "linear-gradient(135deg, #7c3aed, #2563eb)",
+                      color: "#ffffff",
                       border:
-                        "1px solid rgba(139,92,246,0.35)",
+                        "1px solid rgba(139,92,246,0.45)",
                       borderRadius: "12px",
                       padding: "11px 16px",
                       fontWeight: 700,
                     }}
                   >
-                    AI Thumbnail ✦
+                    {thumbnailGenerating
+                      ? "Generating Thumbnail..."
+                      : thumbnailReady
+                        ? "Regenerate AI Thumbnail ✦"
+                        : "AI Thumbnail ✦"}
                   </button>
 
                   <label
@@ -4886,7 +4946,10 @@ export default function YouTubeAIStudioProjectPage() {
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      disabled={thumbnailUploading}
+                      disabled={
+                        thumbnailUploading ||
+                        thumbnailGenerating
+                      }
                       style={{ display: "none" }}
                       onChange={(event) => {
                         const file =
@@ -4906,7 +4969,10 @@ export default function YouTubeAIStudioProjectPage() {
                     <button
                       type="button"
                       className="secondaryButton"
-                      disabled={thumbnailUploading}
+                      disabled={
+                        thumbnailUploading ||
+                        thumbnailGenerating
+                      }
                       onClick={removeThumbnail}
                     >
                       Remove
