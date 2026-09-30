@@ -13,6 +13,9 @@ import {
 } from "@/lib/ai-providers/credentials";
 import { createClient } from "@/lib/supabase/server";
 import {
+  tryOptionalImageProviders,
+} from "@/lib/ai-providers/image-fallback-runtime";
+import {
   getVideoJobDirectory,
 } from "@/lib/youtube/media-storage";
 
@@ -426,39 +429,96 @@ export async function POST(
       "true"
     );
 
-    const providerResponse =
-      await fetch(
-        generationUrl,
-        {
-          method: "GET",
-          headers: {
-            Authorization:
-              `Bearer ${pollinationsToken}`,
-            Accept: "image/*",
-          },
-          cache: "no-store",
-          signal:
-            AbortSignal.timeout(
-              50_000
-            ),
-        }
-      );
+    let providerResponse:
+      Response | null = null;
 
-    if (!providerResponse.ok) {
-      const providerMessage =
-        (
-          await providerResponse
-            .text()
-            .catch(() => "")
-        )
-          .trim()
-          .slice(0, 500);
+    let pollinationsError:
+      unknown = null;
+
+    try {
+      providerResponse =
+        await fetch(
+          generationUrl,
+          {
+            method: "GET",
+            headers: {
+              Authorization:
+                `Bearer ${pollinationsToken}`,
+              Accept: "image/*",
+            },
+            cache: "no-store",
+            signal:
+              AbortSignal.timeout(
+                50_000
+              ),
+          }
+        );
+    } catch (error) {
+      pollinationsError =
+        error;
+    }
+
+    let providerBuffer:
+      Buffer | null = null;
+
+    let thumbnailProvider:
+      | "pollinations"
+      | "stability"
+      | "replicate" =
+      "pollinations";
+
+    let thumbnailModel =
+      POLLINATIONS_MODEL;
+
+    let thumbnailCredentialSource:
+      | "personal-oauth"
+      | "personal" =
+      "personal-oauth";
+
+    if (
+      providerResponse?.ok
+    ) {
+      const contentType =
+        providerResponse.headers
+          .get("content-type") ??
+        "";
+
+      const contentLength =
+        Number(
+          providerResponse.headers
+            .get(
+              "content-length"
+            ) ?? 0
+        );
 
       if (
-        providerResponse.status ===
-          401 ||
-        providerResponse.status ===
-          403
+        !contentType.startsWith(
+          "image/"
+        ) ||
+        contentLength >
+          MAX_PROVIDER_IMAGE_BYTES
+      ) {
+        throw new ThumbnailGenerationError(
+          "INVALID_PROVIDER_OUTPUT",
+          "Pollinations returned an invalid image.",
+          502
+        );
+      }
+
+      providerBuffer =
+        Buffer.from(
+          await providerResponse
+            .arrayBuffer()
+        );
+    } else {
+      if (
+        providerResponse &&
+        (
+          providerResponse.status ===
+            401 ||
+          providerResponse.status ===
+            403
+        )
       ) {
         await supabase
           .from(
@@ -485,72 +545,69 @@ export async function POST(
         );
       }
 
-      if (
-        providerResponse.status ===
-        402
-      ) {
+      const fallback =
+        await tryOptionalImageProviders(
+          user.id,
+          prompt,
+          "youtube-ai-thumbnail"
+        );
+
+      if (fallback) {
+        providerBuffer =
+          fallback.buffer;
+        thumbnailProvider =
+          fallback.provider;
+        thumbnailModel =
+          fallback.model;
+        thumbnailCredentialSource =
+          fallback
+            .credentialSource;
+      } else {
+        const providerMessage =
+          providerResponse
+            ? (
+                await providerResponse
+                  .text()
+                  .catch(() => "")
+              )
+                .trim()
+                .slice(0, 500)
+            : "";
+
+        if (
+          providerResponse?.status ===
+            402
+        ) {
+          throw new ThumbnailGenerationError(
+            "POLLINATIONS_BUDGET_EXHAUSTED",
+            "Pollinations and connected optional image providers could not generate this thumbnail.",
+            402
+          );
+        }
+
         throw new ThumbnailGenerationError(
-          "POLLINATIONS_BUDGET_EXHAUSTED",
-          "Your Pollinations account does not have enough balance or budget for this thumbnail.",
-          402
+          "IMAGE_GENERATION_FAILED",
+          providerMessage ||
+            (
+              pollinationsError instanceof
+              Error
+                ? pollinationsError.message
+                : "All connected image providers failed."
+            ),
+          502
         );
       }
-
-      throw new ThumbnailGenerationError(
-        "POLLINATIONS_GENERATION_FAILED",
-        providerMessage ||
-          `Pollinations thumbnail generation failed (${providerResponse.status}).`,
-        502
-      );
     }
 
-    const contentType =
-      providerResponse.headers
-        .get("content-type") ?? "";
-
     if (
-      !contentType.startsWith(
-        "image/"
-      )
-    ) {
-      throw new ThumbnailGenerationError(
-        "INVALID_PROVIDER_OUTPUT",
-        "Pollinations did not return a valid image.",
-        502
-      );
-    }
-
-    const contentLength =
-      Number(
-        providerResponse.headers.get(
-          "content-length"
-        ) ?? 0
-      );
-
-    if (
-      contentLength >
-      MAX_PROVIDER_IMAGE_BYTES
-    ) {
-      throw new ThumbnailGenerationError(
-        "PROVIDER_IMAGE_TOO_LARGE",
-        "Pollinations returned an image that is too large.",
-        502
-      );
-    }
-
-    const providerBuffer =
-      Buffer.from(
-        await providerResponse.arrayBuffer()
-      );
-
-    if (
+      !providerBuffer ||
       providerBuffer.length === 0 ||
       providerBuffer.length >
         MAX_PROVIDER_IMAGE_BYTES
     ) {
       throw new ThumbnailGenerationError(
         "INVALID_PROVIDER_IMAGE_SIZE",
-        "Pollinations returned an invalid image.",
+        "The image provider returned an invalid image.",
         502
       );
     }
@@ -601,7 +658,7 @@ export async function POST(
         ),
       width: 1280,
       height: 720,
-      model: POLLINATIONS_MODEL,
+      model: thumbnailModel,
       createdAt: generatedAt,
     };
 
@@ -626,7 +683,7 @@ export async function POST(
       )
       .insert({
         user_id: user.id,
-        provider: "pollinations",
+        provider: thumbnailProvider,
         feature:
           "youtube-ai-thumbnail",
         model:
@@ -637,7 +694,7 @@ export async function POST(
           projectId:
             project.id,
           credentialSource:
-            "personal-oauth",
+            thumbnailCredentialSource,
           width: 1280,
           height: 720,
           bytes:
@@ -654,9 +711,9 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      provider: "pollinations",
+      provider: thumbnailProvider,
       credentialSource:
-        "personal-oauth",
+        thumbnailCredentialSource,
       generatedAt,
       thumbnail: {
         ...thumbnail,

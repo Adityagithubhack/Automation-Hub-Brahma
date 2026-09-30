@@ -977,6 +977,100 @@ type SavedYoutubeProject = {
   updated_at: string;
 };
 
+const EXTENDED_AI_PROVIDERS = [
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    description:
+      "Access multiple AI model families through one personal key with provider-level routing.",
+    keyUrl:
+      "https://openrouter.ai/settings/keys",
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic",
+    description:
+      "Use Claude models as an optional fallback for scripts, metadata and channel insights.",
+    keyUrl:
+      "https://console.anthropic.com/settings/keys",
+  },
+  {
+    id: "mistral",
+    label: "Mistral",
+    description:
+      "Use Mistral models for fast structured writing, scripts and metadata fallback.",
+    keyUrl:
+      "https://console.mistral.ai/api-keys",
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    description:
+      "Use DeepSeek models as a cost-conscious reasoning and text-generation fallback.",
+    keyUrl:
+      "https://platform.deepseek.com/api_keys",
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    description:
+      "Connect open-source text models now, with image and video capabilities available for future workflows.",
+    keyUrl:
+      "https://api.together.ai/settings/api-keys",
+  },
+  {
+    id: "xai",
+    label: "xAI",
+    description:
+      "Connect Grok for optional text generation and future image, video and voice workflows.",
+    keyUrl:
+      "https://console.x.ai",
+  },
+  {
+    id: "fireworks",
+    label: "Fireworks AI",
+    description:
+      "Use fast open-model inference with structured output support for Brahma text automation.",
+    keyUrl:
+      "https://app.fireworks.ai/settings/users/api-keys",
+  },
+  {
+    id: "stability",
+    label: "Stability AI",
+    description:
+      "Connect Stability AI for optional thumbnail and image-generation workflows.",
+    keyUrl:
+      "https://platform.stability.ai/account/keys",
+  },
+  {
+    id: "replicate",
+    label: "Replicate",
+    description:
+      "Use hosted image and video generation models through your personal Replicate account.",
+    keyUrl:
+      "https://replicate.com/account/api-tokens",
+  },
+  {
+    id: "pixabay",
+    label: "Pixabay",
+    description:
+      "Use Pixabay as an optional stock-image and stock-video visual fallback.",
+    keyUrl:
+      "https://pixabay.com/api/docs/",
+  },
+] as const;
+
+type ExtendedAiProviderId =
+  (typeof EXTENDED_AI_PROVIDERS)[number]["id"];
+
+type ExtendedAiProviderState = {
+  data: any;
+  loading: boolean;
+  saving: boolean;
+  removing: boolean;
+  error: string;
+};
+
 function OptionalTextAiProviderCard({
   label,
   description,
@@ -1354,6 +1448,78 @@ export default function Home() {
     openAiProviderError,
     setOpenAiProviderError,
   ] = useState("");
+
+  const [
+    extendedAiProviderStates,
+    setExtendedAiProviderStates,
+  ] = useState<
+    Record<
+      ExtendedAiProviderId,
+      ExtendedAiProviderState
+    >
+  >(() =>
+    Object.fromEntries(
+      EXTENDED_AI_PROVIDERS.map(
+        (provider) => [
+          provider.id,
+          {
+            data: null,
+            loading: false,
+            saving: false,
+            removing: false,
+            error: "",
+          },
+        ]
+      )
+    ) as Record<
+      ExtendedAiProviderId,
+      ExtendedAiProviderState
+    >
+  );
+
+  const [
+    extendedAiProviderInputs,
+    setExtendedAiProviderInputs,
+  ] = useState<
+    Record<
+      ExtendedAiProviderId,
+      string
+    >
+  >(() =>
+    Object.fromEntries(
+      EXTENDED_AI_PROVIDERS.map(
+        (provider) => [
+          provider.id,
+          "",
+        ]
+      )
+    ) as Record<
+      ExtendedAiProviderId,
+      string
+    >
+  );
+
+  const [
+    extendedAiProviderForms,
+    setExtendedAiProviderForms,
+  ] = useState<
+    Record<
+      ExtendedAiProviderId,
+      boolean
+    >
+  >(() =>
+    Object.fromEntries(
+      EXTENDED_AI_PROVIDERS.map(
+        (provider) => [
+          provider.id,
+          false,
+        ]
+      )
+    ) as Record<
+      ExtendedAiProviderId,
+      boolean
+    >
+  );
 
   const requiredProvidersConnected = Boolean(
     providerGateChecked &&
@@ -3216,6 +3382,237 @@ export default function Home() {
     }
   }
 
+  function updateExtendedAiProvider(
+    provider:
+      ExtendedAiProviderId,
+    patch:
+      Partial<
+        ExtendedAiProviderState
+      >
+  ) {
+    setExtendedAiProviderStates(
+      (current) => ({
+        ...current,
+        [provider]: {
+          ...current[provider],
+          ...patch,
+        },
+      })
+    );
+  }
+
+  async function loadExtendedAiProvider(
+    provider:
+      ExtendedAiProviderId
+  ) {
+    updateExtendedAiProvider(
+      provider,
+      {
+        loading: true,
+        error: "",
+      }
+    );
+
+    try {
+      const response = await fetch(
+        `/api/ai-providers/${provider}`,
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to load provider."
+        );
+      }
+
+      updateExtendedAiProvider(
+        provider,
+        {
+          data,
+          loading: false,
+        }
+      );
+    } catch (error) {
+      updateExtendedAiProvider(
+        provider,
+        {
+          loading: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Failed to load provider.",
+        }
+      );
+    }
+  }
+
+  async function saveExtendedAiProvider(
+    provider:
+      ExtendedAiProviderId
+  ) {
+    const apiKey =
+      extendedAiProviderInputs[
+        provider
+      ]?.trim() ?? "";
+
+    if (!apiKey) {
+      updateExtendedAiProvider(
+        provider,
+        {
+          error:
+            "Enter your API key.",
+        }
+      );
+      return;
+    }
+
+    updateExtendedAiProvider(
+      provider,
+      {
+        saving: true,
+        error: "",
+      }
+    );
+
+    try {
+      const response = await fetch(
+        `/api/ai-providers/${provider}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            apiKey,
+          }),
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to connect provider."
+        );
+      }
+
+      setExtendedAiProviderInputs(
+        (current) => ({
+          ...current,
+          [provider]: "",
+        })
+      );
+
+      setExtendedAiProviderForms(
+        (current) => ({
+          ...current,
+          [provider]: false,
+        })
+      );
+
+      updateExtendedAiProvider(
+        provider,
+        {
+          saving: false,
+        }
+      );
+
+      await loadExtendedAiProvider(
+        provider
+      );
+    } catch (error) {
+      updateExtendedAiProvider(
+        provider,
+        {
+          saving: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Failed to connect provider.",
+        }
+      );
+    }
+  }
+
+  async function removeExtendedAiProvider(
+    provider:
+      ExtendedAiProviderId
+  ) {
+    updateExtendedAiProvider(
+      provider,
+      {
+        removing: true,
+        error: "",
+      }
+    );
+
+    try {
+      const response = await fetch(
+        `/api/ai-providers/${provider}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to remove provider."
+        );
+      }
+
+      setExtendedAiProviderInputs(
+        (current) => ({
+          ...current,
+          [provider]: "",
+        })
+      );
+
+      setExtendedAiProviderForms(
+        (current) => ({
+          ...current,
+          [provider]: false,
+        })
+      );
+
+      updateExtendedAiProvider(
+        provider,
+        {
+          data: null,
+          removing: false,
+        }
+      );
+
+      await loadExtendedAiProvider(
+        provider
+      );
+    } catch (error) {
+      updateExtendedAiProvider(
+        provider,
+        {
+          removing: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Failed to remove provider.",
+        }
+      );
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
 
@@ -3240,6 +3637,23 @@ export default function Home() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      activeTab !== "providers"
+    ) {
+      return;
+    }
+
+    void Promise.all(
+      EXTENDED_AI_PROVIDERS.map(
+        (provider) =>
+          loadExtendedAiProvider(
+            provider.id
+          )
+      )
+    );
+  }, [activeTab]);
 
   useEffect(() => {
     if (!providerGateChecked || requiredProvidersConnected) {
@@ -9358,6 +9772,112 @@ export default function Home() {
                   onSave={saveOpenAiProvider}
                   onRemove={removeOpenAiProvider}
                 />
+
+                {EXTENDED_AI_PROVIDERS.map((provider) => {
+                  const state =
+                    extendedAiProviderStates[
+                      provider.id
+                    ];
+
+                  return (
+                    <OptionalTextAiProviderCard
+                      key={provider.id}
+                      label={provider.label}
+                      description={
+                        provider.description
+                      }
+                      providerData={
+                        state.data
+                      }
+                      loading={
+                        state.loading
+                      }
+                      saving={
+                        state.saving
+                      }
+                      removing={
+                        state.removing
+                      }
+                      apiKeyInput={
+                        extendedAiProviderInputs[
+                          provider.id
+                        ]
+                      }
+                      showKeyForm={
+                        extendedAiProviderForms[
+                          provider.id
+                        ]
+                      }
+                      error={
+                        state.error
+                      }
+                      keyUrl={
+                        provider.keyUrl
+                      }
+                      onApiKeyChange={(
+                        value
+                      ) => {
+                        setExtendedAiProviderInputs(
+                          (current) => ({
+                            ...current,
+                            [provider.id]:
+                              value,
+                          })
+                        );
+                      }}
+                      onShowForm={() => {
+                        updateExtendedAiProvider(
+                          provider.id,
+                          {
+                            error: "",
+                          }
+                        );
+
+                        setExtendedAiProviderForms(
+                          (current) => ({
+                            ...current,
+                            [provider.id]:
+                              true,
+                          })
+                        );
+                      }}
+                      onCancel={() => {
+                        setExtendedAiProviderForms(
+                          (current) => ({
+                            ...current,
+                            [provider.id]:
+                              false,
+                          })
+                        );
+
+                        setExtendedAiProviderInputs(
+                          (current) => ({
+                            ...current,
+                            [provider.id]:
+                              "",
+                          })
+                        );
+
+                        updateExtendedAiProvider(
+                          provider.id,
+                          {
+                            error: "",
+                          }
+                        );
+                      }}
+                      onSave={() =>
+                        saveExtendedAiProvider(
+                          provider.id
+                        )
+                      }
+                      onRemove={() =>
+                        removeExtendedAiProvider(
+                          provider.id
+                        )
+                      }
+                    />
+                  );
+                })}
 
               </div>
             </section>

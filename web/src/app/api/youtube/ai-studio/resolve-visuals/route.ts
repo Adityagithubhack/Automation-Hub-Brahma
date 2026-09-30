@@ -11,6 +11,9 @@ import {
   getPexelsRuntimeForUser,
   PexelsRuntimeError,
 } from "@/lib/ai-providers/pexels-runtime";
+import {
+  searchPixabayVideoForUser,
+} from "@/lib/ai-providers/pixabay-runtime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -25,8 +28,11 @@ type ManifestScene = {
   caption?: string;
   transition?: string;
   visualAsset?: {
-    provider: "pexels";
-    pexelsVideoId: number;
+    provider:
+      | "pexels"
+      | "pixabay";
+    pexelsVideoId?: number;
+    pixabayVideoId?: number;
     fileName: string;
     relativePath: string;
     sourceUrl: string;
@@ -98,12 +104,14 @@ async function searchPexelsVideo(
       typeof getPexelsRuntimeForUser
     >
   >,
-  query: string
+  query: string,
+  userId: string
 ) {
   const params =
     new URLSearchParams({
       query,
-      orientation: "landscape",
+      orientation:
+        "landscape",
       per_page: "5",
     });
 
@@ -115,55 +123,63 @@ async function searchPexelsVideo(
     {
       method: "GET",
       headers: {
-        Accept: "application/json",
+        Accept:
+          "application/json",
       },
     }
   );
 
-  if (!response.ok) {
-    if (
-      response.status === 401 ||
-      response.status === 403
-    ) {
-      throw new PexelsRuntimeError(
-        "PEXELS_INVALID",
-        "Pexels rejected your personal API key. Reconnect Pexels in AI Providers.",
-        428
-      );
-    }
-
-    if (response.status === 429) {
-      throw new PexelsRuntimeError(
-        "PEXELS_RATE_LIMITED",
-        "Your Pexels request limit has been reached and the universal fallback is unavailable.",
-        429
-      );
-    }
-
+  if (
+    response.status === 401 ||
+    response.status === 403
+  ) {
     throw new Error(
-      `Pexels search failed with HTTP ${response.status}.`
+      "Pexels rejected the connected API key. Reconnect Pexels in AI Providers."
     );
   }
 
-  const data =
-    (await response.json()) as {
-      videos?: PexelsVideo[];
-    };
-
-  for (
-    const video of
-    data.videos ?? []
-  ) {
-    const file =
-      chooseVideoFile(video);
-
-    if (file) {
-      return {
-        video,
-        file,
-        source,
+  if (response.ok) {
+    const data =
+      await response.json() as {
+        videos?:
+          PexelsVideo[];
       };
+
+    for (
+      const video of
+        data.videos ?? []
+    ) {
+      const file =
+        chooseVideoFile(
+          video
+        );
+
+      if (file) {
+        return {
+          provider:
+            "pexels" as const,
+          video,
+          file,
+          source,
+        };
+      }
     }
+  }
+
+  const pixabay =
+    await searchPixabayVideoForUser(
+      userId,
+      query
+    );
+
+  if (pixabay) {
+    return pixabay;
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      `Pexels search failed with HTTP ${response.status}, and Pixabay fallback was unavailable.`
+    );
   }
 
   return null;
@@ -294,7 +310,8 @@ export async function POST(request: NextRequest) {
         const result =
           await searchPexelsVideo(
             pexels,
-            query
+            query,
+            user.id
           );
 
         if (!result) {
@@ -311,6 +328,8 @@ export async function POST(request: NextRequest) {
           file,
           source:
             credentialSource,
+          provider:
+            visualProvider,
         } = result;
 
         credentialSources.add(
@@ -343,8 +362,18 @@ export async function POST(request: NextRequest) {
         await writeFile(visualPath, bytes);
 
         scene.visualAsset = {
-          provider: "pexels",
-          pexelsVideoId: video.id,
+          provider:
+            visualProvider,
+          pexelsVideoId:
+            visualProvider ===
+              "pexels"
+              ? video.id
+              : undefined,
+          pixabayVideoId:
+            visualProvider ===
+              "pixabay"
+              ? video.id
+              : undefined,
           fileName: visualFileName,
           relativePath: path.posix.join(
             "visuals",
@@ -387,7 +416,8 @@ export async function POST(request: NextRequest) {
           ? "visuals-ready"
           : manifest.status,
       visualResolution: {
-        provider: "pexels",
+        provider:
+          "pexels-with-pixabay-fallback",
         credentialSources:
           Array.from(
             credentialSources

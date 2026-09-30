@@ -5,10 +5,31 @@ import { createClient } from "@/lib/supabase/server";
 
 export type OptionalTextProviderSource =
   | "gemini"
-  | "openai";
+  | "openai"
+  | "anthropic"
+  | "openrouter"
+  | "mistral"
+  | "deepseek"
+  | "together"
+  | "xai"
+  | "fireworks";
 
-type ProviderCredential = {
-  provider: OptionalTextProviderSource;
+const PROVIDER_ORDER:
+  OptionalTextProviderSource[] = [
+  "gemini",
+  "openai",
+  "anthropic",
+  "openrouter",
+  "mistral",
+  "deepseek",
+  "together",
+  "xai",
+  "fireworks",
+];
+
+type Credential = {
+  provider:
+    OptionalTextProviderSource;
   encrypted_secret: string;
   encryption_iv: string;
   encryption_tag: string;
@@ -20,9 +41,8 @@ type ProviderCredential = {
   status: string;
 };
 
-type OpenAiCompatibleRequest = {
-  model?: string;
-  messages?: Array<{
+type AiRequest = {
+  messages: Array<{
     role?: string;
     content?: string;
   }>;
@@ -37,7 +57,7 @@ type OpenAiCompatibleRequest = {
 
 function parseRequest(
   init?: RequestInit
-): OpenAiCompatibleRequest | null {
+): AiRequest | null {
   if (
     typeof init?.body !== "string"
   ) {
@@ -45,16 +65,21 @@ function parseRequest(
   }
 
   try {
-    return JSON.parse(
-      init.body
-    ) as OpenAiCompatibleRequest;
+    const parsed =
+      JSON.parse(init.body);
+
+    return Array.isArray(
+      parsed?.messages
+    )
+      ? parsed as AiRequest
+      : null;
   } catch {
     return null;
   }
 }
 
-function availableModels(
-  credential: ProviderCredential
+function modelsFor(
+  credential: Credential
 ) {
   const models =
     credential.provider_metadata
@@ -68,7 +93,43 @@ function availableModels(
     : [];
 }
 
-function compatibleResponse(
+function chooseModel(
+  credential: Credential,
+  preferred: string[],
+  fallback: string
+) {
+  const models =
+    modelsFor(credential);
+
+  return (
+    preferred.find((model) =>
+      models.includes(model)
+    ) ??
+    models.find(
+      (model) =>
+        !/image|embed|audio|tts|realtime|moderation/i
+          .test(model) &&
+        /chat|instruct|sonnet|flash|gpt|grok|mistral|deepseek|llama|qwen/i
+          .test(model)
+    ) ??
+    fallback
+  );
+}
+
+function numberOrNull(
+  value: unknown
+) {
+  return typeof value ===
+      "number" &&
+    Number.isFinite(value)
+    ? Math.max(
+        0,
+        Math.trunc(value)
+      )
+    : null;
+}
+
+function normalizedResponse(
   content: string,
   model: string,
   id: string | null,
@@ -118,15 +179,13 @@ export async function tryOptionalTextProviders(
   init?: RequestInit
 ): Promise<{
   response: Response;
-  source: OptionalTextProviderSource;
+  source:
+    OptionalTextProviderSource;
 } | null> {
   const request =
     parseRequest(init);
 
-  if (
-    !request ||
-    !Array.isArray(request.messages)
-  ) {
+  if (!request) {
     return null;
   }
 
@@ -153,37 +212,37 @@ export async function tryOptionalTextProviders(
     .eq("user_id", userId)
     .in(
       "provider",
-      ["gemini", "openai"]
+      PROVIDER_ORDER
     );
 
   if (error) {
     console.error(
-      "Optional text provider lookup failed:",
+      "Optional provider lookup failed:",
       error
     );
     return null;
   }
 
   const credentials =
-    (data ?? []) as
-      ProviderCredential[];
+    (data ?? []) as Credential[];
 
   async function markInvalid(
     provider:
       OptionalTextProviderSource
   ) {
-    const { error: updateError } =
-      await supabase
-        .from(
-          "ai_provider_credentials"
-        )
-        .update({
-          status: "invalid",
-          updated_at:
-            new Date().toISOString(),
-        })
-        .eq("user_id", userId)
-        .eq("provider", provider);
+    const {
+      error: updateError,
+    } = await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        status: "invalid",
+        updated_at:
+          new Date().toISOString(),
+      })
+      .eq("user_id", userId)
+      .eq("provider", provider);
 
     if (updateError) {
       console.error(
@@ -199,30 +258,31 @@ export async function tryOptionalTextProviders(
     model: string,
     inputTokens: number | null,
     outputTokens: number | null,
-    providerRequestId:
-      string | null
+    requestId: string | null
   ) {
-    const { error: usageError } =
-      await supabase
-        .from(
-          "ai_provider_usage_events"
-        )
-        .insert({
-          user_id: userId,
-          provider,
-          feature,
-          model,
-          input_tokens:
-            inputTokens,
-          output_tokens:
-            outputTokens,
-          generated_images: 0,
-          metadata: {
-            credentialSource:
-              "personal",
-            providerRequestId,
-          },
-        });
+    const {
+      error: usageError,
+    } = await supabase
+      .from(
+        "ai_provider_usage_events"
+      )
+      .insert({
+        user_id: userId,
+        provider,
+        feature,
+        model,
+        input_tokens:
+          inputTokens,
+        output_tokens:
+          outputTokens,
+        generated_images: 0,
+        metadata: {
+          credentialSource:
+            "personal",
+          providerRequestId:
+            requestId,
+        },
+      });
 
     if (usageError) {
       console.error(
@@ -232,50 +292,98 @@ export async function tryOptionalTextProviders(
     }
   }
 
-  async function tryGemini(
-    credential:
-      ProviderCredential,
+  async function providerFetch(
+    provider:
+      OptionalTextProviderSource,
+    url: string,
+    apiKey: string,
+    body: unknown,
+    extraHeaders:
+      Record<string, string> = {}
+  ) {
+    const response = await fetch(
+      url,
+      {
+        method: "POST",
+        headers: {
+          Authorization:
+            `Bearer ${apiKey}`,
+          "Content-Type":
+            "application/json",
+          Accept:
+            "application/json",
+          ...extraHeaders,
+        },
+        body:
+          JSON.stringify(body),
+        cache: "no-store",
+      }
+    );
+
+    const payload =
+      await response
+        .json()
+        .catch(() => null);
+
+    if (
+      response.status === 401 ||
+      response.status === 403
+    ) {
+      await markInvalid(
+        provider
+      );
+    }
+
+    if (!response.ok) {
+      console.warn(
+        `${provider} fallback failed:`,
+        response.status,
+        payload
+      );
+      return null;
+    }
+
+    return {
+      response,
+      payload,
+    };
+  }
+
+  async function runGemini(
+    credential: Credential,
     apiKey: string
   ) {
-    const models =
-      availableModels(
-        credential
+    const model =
+      chooseModel(
+        credential,
+        [
+          "gemini-3.5-flash-lite",
+          "gemini-3.8-flash",
+          "gemini-2.5-flash",
+        ],
+        "gemini-3.5-flash-lite"
       );
 
-    const model =
-      [
-        "gemini-3.5-flash-lite",
-        "gemini-3.8-flash",
-        "gemini-2.5-flash",
-      ].find((candidate) =>
-        models.includes(candidate)
-      ) ??
-      models.find(
-        (candidate) =>
-          candidate.includes("flash") &&
-          !candidate.includes("image") &&
-          !candidate.includes("live")
-      ) ??
-      "gemini-3.5-flash-lite";
-
-    const systemText =
+    const system =
       aiRequest.messages
-        ?.filter(
+        .filter(
           (message) =>
-            message.role === "system"
+            message.role ===
+            "system"
         )
         .map(
           (message) =>
             message.content ?? ""
         )
         .filter(Boolean)
-        .join("\n\n") ?? "";
+        .join("\n\n");
 
     const contents =
       aiRequest.messages
-        ?.filter(
+        .filter(
           (message) =>
-            message.role !== "system"
+            message.role !==
+            "system"
         )
         .map((message) => ({
           role:
@@ -289,21 +397,11 @@ export async function tryOptionalTextProviders(
                 message.content ?? "",
             },
           ],
-        })) ?? [];
+        }));
 
     const schema =
       aiRequest.response_format
         ?.json_schema?.schema;
-
-    const generationConfig =
-      schema
-        ? {
-            responseMimeType:
-              "application/json",
-            responseJsonSchema:
-              schema,
-          }
-        : undefined;
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
@@ -316,26 +414,28 @@ export async function tryOptionalTextProviders(
             apiKey,
           "Content-Type":
             "application/json",
-          Accept:
-            "application/json",
         },
         body: JSON.stringify({
-          ...(systemText
+          ...(system
             ? {
                 systemInstruction: {
                   parts: [
                     {
-                      text:
-                        systemText,
+                      text: system,
                     },
                   ],
                 },
               }
             : {}),
           contents,
-          ...(generationConfig
+          ...(schema
             ? {
-                generationConfig,
+                generationConfig: {
+                  responseMimeType:
+                    "application/json",
+                  responseJsonSchema:
+                    schema,
+                },
               }
             : {}),
         }),
@@ -355,15 +455,9 @@ export async function tryOptionalTextProviders(
       await markInvalid(
         "gemini"
       );
-      return null;
     }
 
     if (!response.ok) {
-      console.warn(
-        "Gemini fallback failed:",
-        response.status,
-        payload
-      );
       return null;
     }
 
@@ -371,10 +465,8 @@ export async function tryOptionalTextProviders(
       payload?.candidates?.[0]
         ?.content?.parts
         ?.map(
-          (part: {
-            text?: unknown;
-          }) =>
-            typeof part.text ===
+          (part: any) =>
+            typeof part?.text ===
             "string"
               ? part.text
               : ""
@@ -387,24 +479,16 @@ export async function tryOptionalTextProviders(
     }
 
     const inputTokens =
-      typeof payload
-        ?.usageMetadata
-        ?.promptTokenCount ===
-      "number"
-        ? payload
-            .usageMetadata
-            .promptTokenCount
-        : null;
+      numberOrNull(
+        payload?.usageMetadata
+          ?.promptTokenCount
+      );
 
     const outputTokens =
-      typeof payload
-        ?.usageMetadata
-        ?.candidatesTokenCount ===
-      "number"
-        ? payload
-            .usageMetadata
-            .candidatesTokenCount
-        : null;
+      numberOrNull(
+        payload?.usageMetadata
+          ?.candidatesTokenCount
+      );
 
     const requestId =
       response.headers.get(
@@ -419,7 +503,7 @@ export async function tryOptionalTextProviders(
       requestId
     );
 
-    return compatibleResponse(
+    return normalizedResponse(
       content,
       model,
       requestId,
@@ -428,58 +512,31 @@ export async function tryOptionalTextProviders(
     );
   }
 
-  async function tryOpenAi(
-    credential:
-      ProviderCredential,
+  async function runOpenAi(
+    credential: Credential,
     apiKey: string
   ) {
-    const models =
-      availableModels(
-        credential
-      );
-
     const model =
-      [
-        "gpt-6-luna",
-        "gpt-5-mini",
-        "gpt-4.1-mini",
-      ].find((candidate) =>
-        models.includes(candidate)
-      ) ??
-      models.find(
-        (candidate) =>
-          /^gpt-/.test(
-            candidate
-          ) &&
-          !candidate.includes(
-            "audio"
-          ) &&
-          !candidate.includes(
-            "image"
-          ) &&
-          !candidate.includes(
-            "realtime"
-          )
-      ) ??
-      "gpt-6-luna";
+      chooseModel(
+        credential,
+        [
+          "gpt-6-luna",
+          "gpt-5-mini",
+          "gpt-4.1-mini",
+        ],
+        "gpt-6-luna"
+      );
 
     const jsonSchema =
       aiRequest.response_format
         ?.json_schema;
 
-    const response = await fetch(
-      "https://api.openai.com/v1/responses",
-      {
-        method: "POST",
-        headers: {
-          Authorization:
-            `Bearer ${apiKey}`,
-          "Content-Type":
-            "application/json",
-          Accept:
-            "application/json",
-        },
-        body: JSON.stringify({
+    const result =
+      await providerFetch(
+        "openai",
+        "https://api.openai.com/v1/responses",
+        apiKey,
+        {
           model,
           input:
             aiRequest.messages,
@@ -501,6 +558,149 @@ export async function tryOptionalTextProviders(
                 },
               }
             : {}),
+        }
+      );
+
+    if (!result) {
+      return null;
+    }
+
+    const content =
+      result.payload?.output
+        ?.flatMap(
+          (item: any) =>
+            Array.isArray(
+              item?.content
+            )
+              ? item.content
+              : []
+        )
+        .find(
+          (item: any) =>
+            item?.type ===
+              "output_text" &&
+            typeof item?.text ===
+              "string"
+        )?.text?.trim();
+
+    if (!content) {
+      return null;
+    }
+
+    const inputTokens =
+      numberOrNull(
+        result.payload?.usage
+          ?.input_tokens
+      );
+
+    const outputTokens =
+      numberOrNull(
+        result.payload?.usage
+          ?.output_tokens
+      );
+
+    const requestId =
+      typeof result.payload?.id ===
+      "string"
+        ? result.payload.id
+        : null;
+
+    await recordUsage(
+      "openai",
+      model,
+      inputTokens,
+      outputTokens,
+      requestId
+    );
+
+    return normalizedResponse(
+      content,
+      model,
+      requestId,
+      inputTokens,
+      outputTokens
+    );
+  }
+
+  async function runAnthropic(
+    credential: Credential,
+    apiKey: string
+  ) {
+    const model =
+      chooseModel(
+        credential,
+        [
+          "claude-sonnet-4-6",
+          "claude-sonnet-4-5",
+          "claude-haiku-4-5",
+        ],
+        "claude-sonnet-4-6"
+      );
+
+    const system =
+      aiRequest.messages
+        .filter(
+          (message) =>
+            message.role ===
+            "system"
+        )
+        .map(
+          (message) =>
+            message.content ?? ""
+        )
+        .filter(Boolean)
+        .join("\n\n");
+
+    const messages =
+      aiRequest.messages
+        .filter(
+          (message) =>
+            message.role !==
+            "system"
+        )
+        .map((message) => ({
+          role:
+            message.role ===
+            "assistant"
+              ? "assistant"
+              : "user",
+          content:
+            message.content ?? "",
+        }));
+
+    const schema =
+      aiRequest.response_format
+        ?.json_schema?.schema;
+
+    const response = await fetch(
+      "https://api.anthropic.com/v1/messages",
+      {
+        method: "POST",
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version":
+            "2023-06-01",
+          "Content-Type":
+            "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 8192,
+          ...(system
+            ? { system }
+            : {}),
+          messages,
+          ...(schema
+            ? {
+                output_config: {
+                  format: {
+                    type:
+                      "json_schema",
+                    schema,
+                  },
+                },
+              }
+            : {}),
         }),
         cache: "no-store",
       }
@@ -516,80 +716,61 @@ export async function tryOptionalTextProviders(
       response.status === 403
     ) {
       await markInvalid(
-        "openai"
+        "anthropic"
       );
-      return null;
     }
 
     if (!response.ok) {
-      console.warn(
-        "OpenAI fallback failed:",
-        response.status,
-        payload
-      );
       return null;
     }
 
     const content =
-      payload?.output
-        ?.flatMap(
-          (item: {
-            content?: unknown;
-          }) =>
-            Array.isArray(
-              item.content
-            )
-              ? item.content
-              : []
-        )
-        .find(
-          (item: {
-            type?: unknown;
-            text?: unknown;
-          }) =>
-            item.type ===
-              "output_text" &&
-            typeof item.text ===
+      payload?.content
+        ?.filter(
+          (item: any) =>
+            item?.type ===
+              "text" &&
+            typeof item?.text ===
               "string"
-        )?.text?.trim();
+        )
+        .map(
+          (item: any) =>
+            item.text
+        )
+        .join("")
+        .trim();
 
     if (!content) {
       return null;
     }
 
     const inputTokens =
-      typeof payload?.usage
-        ?.input_tokens ===
-      "number"
-        ? payload.usage
-            .input_tokens
-        : null;
+      numberOrNull(
+        payload?.usage
+          ?.input_tokens
+      );
 
     const outputTokens =
-      typeof payload?.usage
-        ?.output_tokens ===
-      "number"
-        ? payload.usage
-            .output_tokens
-        : null;
+      numberOrNull(
+        payload?.usage
+          ?.output_tokens
+      );
 
     const requestId =
       typeof payload?.id ===
       "string"
         ? payload.id
-        : response.headers.get(
-            "x-request-id"
-          );
+        : null;
 
     await recordUsage(
-      "openai",
+      "anthropic",
       model,
       inputTokens,
       outputTokens,
       requestId
     );
 
-    return compatibleResponse(
+    return normalizedResponse(
       content,
       model,
       requestId,
@@ -598,9 +779,187 @@ export async function tryOptionalTextProviders(
     );
   }
 
+  async function runCompatible(
+    provider:
+      Exclude<
+        OptionalTextProviderSource,
+        | "gemini"
+        | "openai"
+        | "anthropic"
+      >,
+    credential: Credential,
+    apiKey: string
+  ) {
+    const configs = {
+      openrouter: {
+        url:
+          "https://openrouter.ai/api/v1/chat/completions",
+        preferred: [
+          "openai/gpt-5.2",
+          "google/gemini-3.5-flash-lite",
+        ],
+        fallback:
+          "openai/gpt-5.2",
+      },
+      mistral: {
+        url:
+          "https://api.mistral.ai/v1/chat/completions",
+        preferred: [
+          "mistral-small-latest",
+          "mistral-medium-latest",
+        ],
+        fallback:
+          "mistral-small-latest",
+      },
+      deepseek: {
+        url:
+          "https://api.deepseek.com/chat/completions",
+        preferred: [
+          "deepseek-chat",
+        ],
+        fallback:
+          "deepseek-chat",
+      },
+      together: {
+        url:
+          "https://api.together.xyz/v1/chat/completions",
+        preferred: [
+          "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+        ],
+        fallback:
+          "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+      },
+      xai: {
+        url:
+          "https://api.x.ai/v1/chat/completions",
+        preferred: [
+          "grok-4.7",
+        ],
+        fallback:
+          "grok-4.7",
+      },
+      fireworks: {
+        url:
+          "https://api.fireworks.ai/inference/v1/chat/completions",
+        preferred: [
+          "accounts/fireworks/models/llama-v3p3-70b-instruct",
+        ],
+        fallback:
+          "accounts/fireworks/models/llama-v3p3-70b-instruct",
+      },
+    } as const;
+
+    const config =
+      configs[provider];
+
+    const model =
+      chooseModel(
+        credential,
+        [...config.preferred],
+        config.fallback
+      );
+
+    const responseFormat =
+      provider ===
+      "deepseek"
+        ? {
+            type:
+              "json_object",
+          }
+        : aiRequest
+            .response_format;
+
+    const result =
+      await providerFetch(
+        provider,
+        config.url,
+        apiKey,
+        {
+          model,
+          messages:
+            aiRequest.messages,
+          ...(responseFormat
+            ? {
+                response_format:
+                  responseFormat,
+              }
+            : {}),
+          stream: false,
+        },
+        provider ===
+          "openrouter"
+          ? {
+              "HTTP-Referer":
+                process.env
+                  .NEXT_PUBLIC_APP_URL ??
+                "https://brahma.app",
+              "X-OpenRouter-Title":
+                "Automation Hub Brahma",
+            }
+          : {}
+      );
+
+    if (!result) {
+      return null;
+    }
+
+    const content =
+      result.payload
+        ?.choices?.[0]
+        ?.message?.content;
+
+    if (
+      typeof content !==
+        "string" ||
+      !content.trim()
+    ) {
+      return null;
+    }
+
+    const inputTokens =
+      numberOrNull(
+        result.payload?.usage
+          ?.prompt_tokens
+      );
+
+    const outputTokens =
+      numberOrNull(
+        result.payload?.usage
+          ?.completion_tokens
+      );
+
+    const requestId =
+      typeof result.payload?.id ===
+      "string"
+        ? result.payload.id
+        : null;
+
+    await recordUsage(
+      provider,
+      typeof result.payload
+        ?.model === "string"
+        ? result.payload.model
+        : model,
+      inputTokens,
+      outputTokens,
+      requestId
+    );
+
+    return normalizedResponse(
+      content.trim(),
+      typeof result.payload
+        ?.model === "string"
+        ? result.payload.model
+        : model,
+      requestId,
+      inputTokens,
+      outputTokens
+    );
+  }
+
   for (
     const provider of
-      ["gemini", "openai"] as const
+      PROVIDER_ORDER
   ) {
     const credential =
       credentials.find(
@@ -630,11 +989,7 @@ export async function tryOptionalTextProviders(
             credential
               .encryption_tag,
         }).trim();
-    } catch (error) {
-      console.error(
-        `${provider} credential decrypt failed:`,
-        error
-      );
+    } catch {
       continue;
     }
 
@@ -645,24 +1000,37 @@ export async function tryOptionalTextProviders(
     try {
       const response =
         provider === "gemini"
-          ? await tryGemini(
+          ? await runGemini(
               credential,
               apiKey
             )
-          : await tryOpenAi(
-              credential,
-              apiKey
-            );
+          : provider === "openai"
+            ? await runOpenAi(
+                credential,
+                apiKey
+              )
+            : provider ===
+                "anthropic"
+              ? await runAnthropic(
+                  credential,
+                  apiKey
+                )
+              : await runCompatible(
+                  provider,
+                  credential,
+                  apiKey
+                );
 
       if (response) {
         return {
           response,
-          source: provider,
+          source:
+            provider,
         };
       }
     } catch (error) {
       console.warn(
-        `${provider} fallback request failed:`,
+        `${provider} fallback error:`,
         error
       );
     }

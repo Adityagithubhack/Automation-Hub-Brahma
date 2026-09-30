@@ -11,6 +11,16 @@ const PROVIDERS = [
   "elevenlabs",
   "gemini",
   "openai",
+  "openrouter",
+  "anthropic",
+  "mistral",
+  "deepseek",
+  "together",
+  "xai",
+  "fireworks",
+  "stability",
+  "replicate",
+  "pixabay",
 ] as const;
 
 type ProviderName = (typeof PROVIDERS)[number];

@@ -1,0 +1,276 @@
+import {
+  decryptProviderSecret,
+} from "@/lib/ai-providers/credentials";
+import { createClient } from "@/lib/supabase/server";
+
+type PixabayCredential = {
+  encrypted_secret: string;
+  encryption_iv: string;
+  encryption_tag: string;
+  status: string;
+};
+
+type PixabayVideoFile = {
+  url?: string;
+  width?: number;
+  height?: number;
+  size?: number;
+};
+
+type PixabayHit = {
+  id?: number;
+  pageURL?: string;
+  duration?: number;
+  user?: string;
+  userImageURL?: string;
+  videos?: {
+    large?: PixabayVideoFile;
+    medium?: PixabayVideoFile;
+    small?: PixabayVideoFile;
+    tiny?: PixabayVideoFile;
+  };
+};
+
+export async function searchPixabayVideoForUser(
+  userId: string,
+  query: string
+) {
+  const supabase =
+    await createClient();
+
+  const {
+    data,
+    error,
+  } = await supabase
+    .from(
+      "ai_provider_credentials"
+    )
+    .select(`
+      encrypted_secret,
+      encryption_iv,
+      encryption_tag,
+      status
+    `)
+    .eq("user_id", userId)
+    .eq("provider", "pixabay")
+    .maybeSingle();
+
+  if (error || !data) {
+    return null;
+  }
+
+  const credential =
+    data as PixabayCredential;
+
+  if (
+    credential.status !==
+      "connected"
+  ) {
+    return null;
+  }
+
+  let apiKey: string;
+
+  try {
+    apiKey =
+      decryptProviderSecret({
+        encryptedSecret:
+          credential
+            .encrypted_secret,
+        encryptionIv:
+          credential
+            .encryption_iv,
+        encryptionTag:
+          credential
+            .encryption_tag,
+      }).trim();
+  } catch {
+    return null;
+  }
+
+  if (!apiKey) {
+    return null;
+  }
+
+  const url = new URL(
+    "https://pixabay.com/api/videos/"
+  );
+
+  url.searchParams.set(
+    "key",
+    apiKey
+  );
+  url.searchParams.set(
+    "q",
+    query
+  );
+  url.searchParams.set(
+    "per_page",
+    "5"
+  );
+  url.searchParams.set(
+    "safesearch",
+    "true"
+  );
+  url.searchParams.set(
+    "video_type",
+    "film"
+  );
+
+  const response = await fetch(
+    url,
+    {
+      headers: {
+        Accept:
+          "application/json",
+      },
+      cache: "no-store",
+      signal:
+        AbortSignal.timeout(
+          25_000
+        ),
+    }
+  );
+
+  if (
+    response.status === 400 ||
+    response.status === 401 ||
+    response.status === 403
+  ) {
+    await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        status: "invalid",
+        updated_at:
+          new Date().toISOString(),
+      })
+      .eq("user_id", userId)
+      .eq(
+        "provider",
+        "pixabay"
+      );
+
+    return null;
+  }
+
+  if (!response.ok) {
+    return null;
+  }
+
+  const payload =
+    await response.json() as {
+      hits?: PixabayHit[];
+    };
+
+  for (
+    const hit of
+      payload.hits ?? []
+  ) {
+    const candidates = [
+      hit.videos?.large,
+      hit.videos?.medium,
+      hit.videos?.small,
+      hit.videos?.tiny,
+    ].filter(
+      (
+        file
+      ): file is PixabayVideoFile =>
+        Boolean(
+          file?.url &&
+          file?.width &&
+          file?.height &&
+          (
+            file.width ??
+            0
+          ) >=
+            (
+              file.height ??
+              0
+            )
+        )
+    );
+
+    const selected =
+      candidates[0];
+
+    if (
+      !selected?.url ||
+      !hit.id
+    ) {
+      continue;
+    }
+
+    const {
+      error: usageError,
+    } = await supabase
+      .from(
+        "ai_provider_usage_events"
+      )
+      .insert({
+        user_id: userId,
+        provider: "pixabay",
+        feature:
+          "youtube-stock-visual-search",
+        model: null,
+        generated_images: 0,
+        metadata: {
+          credentialSource:
+            "personal",
+          query,
+          assetId:
+            hit.id,
+          endpoint:
+            "/api/videos/",
+        },
+      });
+
+    if (usageError) {
+      console.error(
+        "Pixabay usage logging failed:",
+        usageError
+      );
+    }
+
+    return {
+      provider:
+        "pixabay" as const,
+      source:
+        "personal" as const,
+      video: {
+        id: hit.id,
+        width:
+          selected.width ?? 0,
+        height:
+          selected.height ?? 0,
+        duration:
+          hit.duration ?? 0,
+        url:
+          hit.pageURL ?? "",
+        user: {
+          name:
+            hit.user ??
+            "Pixabay creator",
+          url:
+            hit.pageURL ?? "",
+        },
+        video_files: [],
+      },
+      file: {
+        id: hit.id,
+        quality: "hd",
+        file_type:
+          "video/mp4",
+        width:
+          selected.width ?? null,
+        height:
+          selected.height ?? null,
+        link:
+          selected.url,
+      },
+    };
+  }
+
+  return null;
+}

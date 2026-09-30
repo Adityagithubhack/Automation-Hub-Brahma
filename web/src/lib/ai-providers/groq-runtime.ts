@@ -8,6 +8,13 @@ export type GroqCredentialSource =
   | "personal"
   | "gemini"
   | "openai"
+  | "anthropic"
+  | "openrouter"
+  | "mistral"
+  | "deepseek"
+  | "together"
+  | "xai"
+  | "fireworks"
   | "universal-fallback";
 
 export class GroqRuntimeError extends Error {
