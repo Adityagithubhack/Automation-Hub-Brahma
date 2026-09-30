@@ -4,7 +4,14 @@ import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
-const PROVIDERS = ["groq", "pollinations", "pexels", "elevenlabs"] as const;
+const PROVIDERS = [
+  "groq",
+  "pollinations",
+  "pexels",
+  "elevenlabs",
+  "gemini",
+  "openai",
+] as const;
 
 type ProviderName = (typeof PROVIDERS)[number];
 

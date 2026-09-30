@@ -1,8 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
 import { decryptProviderSecret } from "@/lib/ai-providers/credentials";
+import {
+  tryOptionalTextProviders,
+} from "@/lib/ai-providers/text-fallback-runtime";
 
 export type GroqCredentialSource =
   | "personal"
+  | "gemini"
+  | "openai"
   | "universal-fallback";
 
 export class GroqRuntimeError extends Error {
@@ -323,10 +328,13 @@ export async function getGroqRuntimeForUser(
     response: Response;
     source: GroqCredentialSource;
   }> {
-    let personalResponse: Response;
+    let personalResponse:
+      Response | null = null;
+    let transportError:
+      unknown = null;
 
     /*
-     * PERSONAL KEY — always first.
+     * Personal Groq key always runs first.
      */
     try {
       personalResponse = await fetch(
@@ -337,23 +345,21 @@ export async function getGroqRuntimeForUser(
         )
       );
     } catch (error) {
-      throw new GroqRuntimeError(
-        "GROQ_TRANSPORT_FAILURE",
-        error instanceof Error
-          ? error.message
-          : "Groq request failed.",
-        503
-      );
+      transportError = error;
     }
 
     /*
-     * Invalid / revoked personal credential.
-     *
-     * NEVER silently fall back.
+     * Invalid personal Groq credentials
+     * must never unlock a fallback.
      */
     if (
-      personalResponse.status === 401 ||
-      personalResponse.status === 403
+      personalResponse &&
+      (
+        personalResponse.status ===
+          401 ||
+        personalResponse.status ===
+          403
+      )
     ) {
       await markPersonalCredentialInvalid();
 
@@ -364,22 +370,63 @@ export async function getGroqRuntimeForUser(
       );
     }
 
+    if (
+      personalResponse?.ok
+    ) {
+      return finishRequest(
+        personalResponse,
+        "personal",
+        init
+      );
+    }
+
     /*
-     * Personal quota / rate-limit exhausted:
-     * universal fallback is allowed only here.
+     * Optional personal providers are tried
+     * only for Groq transport, quota, rate-limit
+     * or temporary server failures.
+     */
+    const canTryOptionalProviders =
+      Boolean(transportError) ||
+      personalResponse?.status ===
+        429 ||
+      Boolean(
+        personalResponse &&
+        personalResponse.status >=
+          500
+      );
+
+    if (canTryOptionalProviders) {
+      const optionalResult =
+        await tryOptionalTextProviders(
+          userId,
+          feature,
+          init
+        );
+
+      if (optionalResult) {
+        return optionalResult;
+      }
+    }
+
+    /*
+     * Brahma master Groq key remains the
+     * final emergency fallback, and only
+     * for personal Groq HTTP 429.
      */
     if (
-      personalResponse.status === 429 &&
+      personalResponse?.status ===
+        429 &&
       fallbackApiKey
     ) {
       try {
-        const fallbackResponse = await fetch(
-          input,
-          withGroqAuthorization(
-            init,
-            fallbackApiKey
-          )
-        );
+        const fallbackResponse =
+          await fetch(
+            input,
+            withGroqAuthorization(
+              init,
+              fallbackApiKey
+            )
+          );
 
         return finishRequest(
           fallbackResponse,
@@ -387,23 +434,29 @@ export async function getGroqRuntimeForUser(
           init
         );
       } catch {
-        /*
-         * Preserve the original personal-provider
-         * response if emergency fallback also fails.
-         */
         return finishRequest(
-        personalResponse,
-        "personal",
-        init
-      );
+          personalResponse,
+          "personal",
+          init
+        );
       }
     }
 
-    return finishRequest(
+    if (personalResponse) {
+      return finishRequest(
         personalResponse,
         "personal",
         init
       );
+    }
+
+    throw new GroqRuntimeError(
+      "GROQ_TRANSPORT_FAILURE",
+      transportError instanceof Error
+        ? transportError.message
+        : "Groq request failed.",
+      503
+    );
   }
 
   return {

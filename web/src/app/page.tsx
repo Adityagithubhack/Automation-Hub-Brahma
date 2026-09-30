@@ -977,6 +977,218 @@ type SavedYoutubeProject = {
   updated_at: string;
 };
 
+function OptionalTextAiProviderCard({
+  label,
+  description,
+  providerData,
+  loading,
+  saving,
+  removing,
+  apiKeyInput,
+  showKeyForm,
+  error,
+  keyUrl,
+  onApiKeyChange,
+  onShowForm,
+  onCancel,
+  onSave,
+  onRemove,
+}: {
+  label: string;
+  description: string;
+  providerData: any;
+  loading: boolean;
+  saving: boolean;
+  removing: boolean;
+  apiKeyInput: string;
+  showKeyForm: boolean;
+  error: string;
+  keyUrl: string;
+  onApiKeyChange:
+    (value: string) => void;
+  onShowForm: () => void;
+  onCancel: () => void;
+  onSave: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="youtubeComingSoon providerCard">
+      <span className="cardEyebrow">
+        {label.toUpperCase()}
+      </span>
+
+      <span className="providerOptionalBadge">
+        Optional
+      </span>
+
+      <h3>
+        {loading
+          ? "Checking connection..."
+          : providerData?.connected
+            ? "Connected ✓"
+            : `${label} AI`}
+      </h3>
+
+      <p>{description}</p>
+
+      {providerData?.connected &&
+        providerData?.credential && (
+          <small
+            style={{
+              display: "block",
+              marginTop: "14px",
+              opacity: 0.65,
+            }}
+          >
+            {providerData.credential
+              .secret_preview ??
+              `Connected ${label} key`}
+          </small>
+        )}
+
+      {showKeyForm && (
+        <div
+          style={{
+            display: "grid",
+            gap: "10px",
+            marginTop: "16px",
+          }}
+        >
+          <input
+            type="password"
+            value={apiKeyInput}
+            onChange={(event) =>
+              onApiKeyChange(
+                event.target.value
+              )
+            }
+            placeholder={`Paste ${label} API key`}
+            autoComplete="off"
+            disabled={saving}
+            style={{
+              width: "100%",
+              padding: "12px 14px",
+              border:
+                "1px solid var(--border)",
+              borderRadius: "12px",
+              background: "var(--card)",
+              color: "inherit",
+            }}
+          />
+
+          <div
+            style={{
+              display: "flex",
+              gap: "8px",
+              flexWrap: "wrap",
+            }}
+          >
+            <button
+              type="button"
+              className="primaryButton"
+              onClick={onSave}
+              disabled={
+                saving ||
+                !apiKeyInput.trim()
+              }
+            >
+              {saving
+                ? "Verifying..."
+                : providerData?.connected
+                  ? "Replace Key"
+                  : `Connect ${label}`}
+            </button>
+
+            <button
+              type="button"
+              className="secondaryButton"
+              onClick={onCancel}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!showKeyForm && (
+        <div
+          style={{
+            display: "flex",
+            gap: "8px",
+            flexWrap: "wrap",
+            marginTop: "16px",
+          }}
+        >
+          <button
+            type="button"
+            className={
+              providerData?.connected
+                ? "secondaryButton"
+                : "primaryButton"
+            }
+            onClick={onShowForm}
+            disabled={loading}
+          >
+            {providerData?.connected
+              ? `Replace ${label} Key`
+              : `Add ${label} Key`}
+          </button>
+
+          {providerData?.connected && (
+            <button
+              type="button"
+              className="secondaryButton dangerButton"
+              onClick={onRemove}
+              disabled={removing}
+            >
+              {removing
+                ? "Removing..."
+                : "Remove"}
+            </button>
+          )}
+        </div>
+      )}
+
+      <a
+        href={keyUrl}
+        target="_blank"
+        rel="noreferrer"
+        style={{
+          display: "inline-block",
+          marginTop: "14px",
+          fontSize: "13px",
+        }}
+      >
+        Get a {label} API key ↗
+      </a>
+
+      <small
+        style={{
+          display: "block",
+          marginTop: "12px",
+          opacity: 0.58,
+        }}
+      >
+        Personal key only. No Brahma master-key
+        fallback. AI routing will use this provider
+        only after it is connected.
+      </small>
+
+      {error && (
+        <p
+          style={{
+            marginTop: "12px",
+            color: "#dc2626",
+          }}
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function Home() {
   const router = useRouter();
   const supabase = createClient();
@@ -1087,6 +1299,60 @@ export default function Home() {
   const [
     elevenLabsProviderError,
     setElevenLabsProviderError,
+  ] = useState("");
+
+  const [geminiProvider, setGeminiProvider] =
+    useState<any>(null);
+  const [
+    geminiProviderLoading,
+    setGeminiProviderLoading,
+  ] = useState(false);
+  const [
+    geminiProviderSaving,
+    setGeminiProviderSaving,
+  ] = useState(false);
+  const [
+    geminiProviderRemoving,
+    setGeminiProviderRemoving,
+  ] = useState(false);
+  const [
+    geminiApiKeyInput,
+    setGeminiApiKeyInput,
+  ] = useState("");
+  const [
+    showGeminiKeyForm,
+    setShowGeminiKeyForm,
+  ] = useState(false);
+  const [
+    geminiProviderError,
+    setGeminiProviderError,
+  ] = useState("");
+
+  const [openAiProvider, setOpenAiProvider] =
+    useState<any>(null);
+  const [
+    openAiProviderLoading,
+    setOpenAiProviderLoading,
+  ] = useState(false);
+  const [
+    openAiProviderSaving,
+    setOpenAiProviderSaving,
+  ] = useState(false);
+  const [
+    openAiProviderRemoving,
+    setOpenAiProviderRemoving,
+  ] = useState(false);
+  const [
+    openAiApiKeyInput,
+    setOpenAiApiKeyInput,
+  ] = useState("");
+  const [
+    showOpenAiKeyForm,
+    setShowOpenAiKeyForm,
+  ] = useState(false);
+  const [
+    openAiProviderError,
+    setOpenAiProviderError,
   ] = useState("");
 
   const requiredProvidersConnected = Boolean(
@@ -2702,6 +2968,254 @@ export default function Home() {
     }
   }
 
+  async function loadGeminiProvider() {
+    setGeminiProviderLoading(true);
+    setGeminiProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/gemini",
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to load Gemini connection."
+        );
+      }
+
+      setGeminiProvider(data);
+    } catch (error) {
+      setGeminiProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load Gemini connection."
+      );
+    } finally {
+      setGeminiProviderLoading(false);
+    }
+  }
+
+  async function saveGeminiProvider() {
+    const apiKey =
+      geminiApiKeyInput.trim();
+
+    if (!apiKey) {
+      setGeminiProviderError(
+        "Enter your Gemini API key."
+      );
+      return;
+    }
+
+    setGeminiProviderSaving(true);
+    setGeminiProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/gemini",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            apiKey,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to connect Gemini."
+        );
+      }
+
+      setGeminiApiKeyInput("");
+      setShowGeminiKeyForm(false);
+
+      await loadGeminiProvider();
+    } catch (error) {
+      setGeminiProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to connect Gemini."
+      );
+    } finally {
+      setGeminiProviderSaving(false);
+    }
+  }
+
+  async function removeGeminiProvider() {
+    setGeminiProviderRemoving(true);
+    setGeminiProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/gemini",
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to remove Gemini connection."
+        );
+      }
+
+      setGeminiProvider(null);
+      setGeminiApiKeyInput("");
+      setShowGeminiKeyForm(false);
+
+      await loadGeminiProvider();
+    } catch (error) {
+      setGeminiProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to remove Gemini connection."
+      );
+    } finally {
+      setGeminiProviderRemoving(false);
+    }
+  }
+
+  async function loadOpenAiProvider() {
+    setOpenAiProviderLoading(true);
+    setOpenAiProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/openai",
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to load OpenAI connection."
+        );
+      }
+
+      setOpenAiProvider(data);
+    } catch (error) {
+      setOpenAiProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load OpenAI connection."
+      );
+    } finally {
+      setOpenAiProviderLoading(false);
+    }
+  }
+
+  async function saveOpenAiProvider() {
+    const apiKey =
+      openAiApiKeyInput.trim();
+
+    if (!apiKey) {
+      setOpenAiProviderError(
+        "Enter your OpenAI API key."
+      );
+      return;
+    }
+
+    setOpenAiProviderSaving(true);
+    setOpenAiProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/openai",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            apiKey,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to connect OpenAI."
+        );
+      }
+
+      setOpenAiApiKeyInput("");
+      setShowOpenAiKeyForm(false);
+
+      await loadOpenAiProvider();
+    } catch (error) {
+      setOpenAiProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to connect OpenAI."
+      );
+    } finally {
+      setOpenAiProviderSaving(false);
+    }
+  }
+
+  async function removeOpenAiProvider() {
+    setOpenAiProviderRemoving(true);
+    setOpenAiProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/openai",
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to remove OpenAI connection."
+        );
+      }
+
+      setOpenAiProvider(null);
+      setOpenAiApiKeyInput("");
+      setShowOpenAiKeyForm(false);
+
+      await loadOpenAiProvider();
+    } catch (error) {
+      setOpenAiProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to remove OpenAI connection."
+      );
+    } finally {
+      setOpenAiProviderRemoving(false);
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
 
@@ -2711,6 +3225,8 @@ export default function Home() {
         loadPollinationsProvider(),
         loadPexelsProvider(),
         loadElevenLabsProvider(),
+        loadGeminiProvider(),
+        loadOpenAiProvider(),
       ]);
 
       if (!cancelled) {
@@ -8788,6 +9304,60 @@ export default function Home() {
                     </p>
                   )}
                 </div>
+
+                <OptionalTextAiProviderCard
+                  label="Gemini"
+                  description="Use your personal Gemini API key as an optional alternative for scripts, metadata and AI insights."
+                  providerData={geminiProvider}
+                  loading={geminiProviderLoading}
+                  saving={geminiProviderSaving}
+                  removing={geminiProviderRemoving}
+                  apiKeyInput={geminiApiKeyInput}
+                  showKeyForm={showGeminiKeyForm}
+                  error={geminiProviderError}
+                  keyUrl="https://aistudio.google.com/app/apikey"
+                  onApiKeyChange={
+                    setGeminiApiKeyInput
+                  }
+                  onShowForm={() => {
+                    setGeminiProviderError("");
+                    setShowGeminiKeyForm(true);
+                  }}
+                  onCancel={() => {
+                    setShowGeminiKeyForm(false);
+                    setGeminiApiKeyInput("");
+                    setGeminiProviderError("");
+                  }}
+                  onSave={saveGeminiProvider}
+                  onRemove={removeGeminiProvider}
+                />
+
+                <OptionalTextAiProviderCard
+                  label="OpenAI"
+                  description="Use your personal OpenAI API key as an optional alternative for scripts, metadata and AI insights."
+                  providerData={openAiProvider}
+                  loading={openAiProviderLoading}
+                  saving={openAiProviderSaving}
+                  removing={openAiProviderRemoving}
+                  apiKeyInput={openAiApiKeyInput}
+                  showKeyForm={showOpenAiKeyForm}
+                  error={openAiProviderError}
+                  keyUrl="https://platform.openai.com/api-keys"
+                  onApiKeyChange={
+                    setOpenAiApiKeyInput
+                  }
+                  onShowForm={() => {
+                    setOpenAiProviderError("");
+                    setShowOpenAiKeyForm(true);
+                  }}
+                  onCancel={() => {
+                    setShowOpenAiKeyForm(false);
+                    setOpenAiApiKeyInput("");
+                    setOpenAiProviderError("");
+                  }}
+                  onSave={saveOpenAiProvider}
+                  onRemove={removeOpenAiProvider}
+                />
 
               </div>
             </section>
