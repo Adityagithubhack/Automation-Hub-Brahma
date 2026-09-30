@@ -1054,6 +1054,41 @@ export default function Home() {
     setPexelsProviderError,
   ] = useState("");
 
+  const [
+    elevenLabsProvider,
+    setElevenLabsProvider,
+  ] = useState<any>(null);
+
+  const [
+    elevenLabsProviderLoading,
+    setElevenLabsProviderLoading,
+  ] = useState(false);
+
+  const [
+    elevenLabsProviderSaving,
+    setElevenLabsProviderSaving,
+  ] = useState(false);
+
+  const [
+    elevenLabsProviderRemoving,
+    setElevenLabsProviderRemoving,
+  ] = useState(false);
+
+  const [
+    elevenLabsApiKeyInput,
+    setElevenLabsApiKeyInput,
+  ] = useState("");
+
+  const [
+    showElevenLabsKeyForm,
+    setShowElevenLabsKeyForm,
+  ] = useState(false);
+
+  const [
+    elevenLabsProviderError,
+    setElevenLabsProviderError,
+  ] = useState("");
+
   const requiredProvidersConnected = Boolean(
     providerGateChecked &&
     groqProvider?.connected &&
@@ -2540,6 +2575,133 @@ export default function Home() {
     }
   }
 
+  async function loadElevenLabsProvider() {
+    setElevenLabsProviderLoading(true);
+    setElevenLabsProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/elevenlabs",
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to load ElevenLabs connection."
+        );
+      }
+
+      setElevenLabsProvider(data);
+    } catch (error) {
+      setElevenLabsProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load ElevenLabs connection."
+      );
+    } finally {
+      setElevenLabsProviderLoading(false);
+    }
+  }
+
+  async function saveElevenLabsProvider() {
+    const apiKey =
+      elevenLabsApiKeyInput.trim();
+
+    if (!apiKey) {
+      setElevenLabsProviderError(
+        "Enter your ElevenLabs API key."
+      );
+      return;
+    }
+
+    setElevenLabsProviderSaving(true);
+    setElevenLabsProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/elevenlabs",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            apiKey,
+          }),
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to connect ElevenLabs."
+        );
+      }
+
+      setElevenLabsApiKeyInput("");
+      setShowElevenLabsKeyForm(false);
+
+      await loadElevenLabsProvider();
+    } catch (error) {
+      setElevenLabsProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to connect ElevenLabs."
+      );
+    } finally {
+      setElevenLabsProviderSaving(false);
+    }
+  }
+
+  async function removeElevenLabsProvider() {
+    setElevenLabsProviderRemoving(true);
+    setElevenLabsProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/elevenlabs",
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to remove ElevenLabs connection."
+        );
+      }
+
+      setElevenLabsProvider(null);
+      setElevenLabsApiKeyInput("");
+      setShowElevenLabsKeyForm(false);
+
+      await loadElevenLabsProvider();
+    } catch (error) {
+      setElevenLabsProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to remove ElevenLabs connection."
+      );
+    } finally {
+      setElevenLabsProviderRemoving(false);
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
 
@@ -2548,6 +2710,7 @@ export default function Home() {
         loadGroqProvider(),
         loadPollinationsProvider(),
         loadPexelsProvider(),
+        loadElevenLabsProvider(),
       ]);
 
       if (!cancelled) {
@@ -8397,6 +8560,231 @@ export default function Home() {
                       }}
                     >
                       {pexelsProviderError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="youtubeComingSoon providerCard providerCardElevenLabs">
+                  <span className="cardEyebrow">
+                    ELEVENLABS
+                  </span>
+                  <span className="providerOptionalBadge">
+                    Optional
+                  </span>
+
+                  <h3>
+                    {elevenLabsProviderLoading
+                      ? "Checking connection..."
+                      : elevenLabsProvider?.connected
+                        ? "Connected ✓"
+                        : "Premium AI Voice"}
+                  </h3>
+
+                  <p>
+                    Use your own ElevenLabs API key for
+                    higher-quality AI voiceovers. Without it,
+                    Brahma continues with Edge TTS.
+                  </p>
+
+                  {elevenLabsProvider?.connected &&
+                    elevenLabsProvider?.credential && (
+                      <small
+                        style={{
+                          display: "block",
+                          marginTop: "14px",
+                          opacity: 0.65,
+                        }}
+                      >
+                        {
+                          elevenLabsProvider
+                            .credential
+                            .account_label
+                        }
+                        {elevenLabsProvider
+                          .credential
+                          .provider_metadata
+                          ?.charactersRemaining !==
+                          null &&
+                        elevenLabsProvider
+                          .credential
+                          .provider_metadata
+                          ?.charactersRemaining !==
+                          undefined
+                          ? ` · ${elevenLabsProvider.credential.provider_metadata.charactersRemaining.toLocaleString()} credits remaining`
+                          : ""}
+                      </small>
+                    )}
+
+                  {showElevenLabsKeyForm && (
+                    <div
+                      style={{
+                        display: "grid",
+                        gap: "10px",
+                        marginTop: "16px",
+                      }}
+                    >
+                      <input
+                        type="password"
+                        value={elevenLabsApiKeyInput}
+                        onChange={(event) =>
+                          setElevenLabsApiKeyInput(
+                            event.target.value
+                          )
+                        }
+                        placeholder="Paste ElevenLabs API key"
+                        autoComplete="off"
+                        disabled={
+                          elevenLabsProviderSaving
+                        }
+                        style={{
+                          width: "100%",
+                          padding: "12px 14px",
+                          border:
+                            "1px solid var(--border)",
+                          borderRadius: "12px",
+                          background: "var(--card)",
+                          color: "inherit",
+                        }}
+                      />
+
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="primaryButton"
+                          onClick={
+                            saveElevenLabsProvider
+                          }
+                          disabled={
+                            elevenLabsProviderSaving ||
+                            !elevenLabsApiKeyInput.trim()
+                          }
+                        >
+                          {elevenLabsProviderSaving
+                            ? "Verifying..."
+                            : elevenLabsProvider
+                                  ?.connected
+                              ? "Replace Key"
+                              : "Connect ElevenLabs"}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="secondaryButton"
+                          onClick={() => {
+                            setShowElevenLabsKeyForm(
+                              false
+                            );
+                            setElevenLabsApiKeyInput(
+                              ""
+                            );
+                            setElevenLabsProviderError(
+                              ""
+                            );
+                          }}
+                          disabled={
+                            elevenLabsProviderSaving
+                          }
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!showElevenLabsKeyForm && (
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                        marginTop: "16px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className={
+                          elevenLabsProvider
+                            ?.connected
+                            ? "secondaryButton"
+                            : "primaryButton"
+                        }
+                        onClick={() => {
+                          setElevenLabsProviderError(
+                            ""
+                          );
+                          setShowElevenLabsKeyForm(
+                            true
+                          );
+                        }}
+                        disabled={
+                          elevenLabsProviderLoading
+                        }
+                      >
+                        {elevenLabsProvider
+                          ?.connected
+                          ? "Replace ElevenLabs Key"
+                          : "Add ElevenLabs Key"}
+                      </button>
+
+                      {elevenLabsProvider
+                        ?.connected && (
+                        <button
+                          type="button"
+                          className="secondaryButton dangerButton"
+                          onClick={
+                            removeElevenLabsProvider
+                          }
+                          disabled={
+                            elevenLabsProviderRemoving
+                          }
+                        >
+                          {elevenLabsProviderRemoving
+                            ? "Removing..."
+                            : "Remove"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <a
+                    href="https://elevenlabs.io/app/settings/api-keys"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      display: "inline-block",
+                      marginTop: "14px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    Get an ElevenLabs API key ↗
+                  </a>
+
+                  <small
+                    style={{
+                      display: "block",
+                      marginTop: "12px",
+                      opacity: 0.62,
+                    }}
+                  >
+                    Free-plan content is non-commercial
+                    and requires attribution. Use a paid
+                    ElevenLabs plan for monetized videos.
+                  </small>
+
+                  {elevenLabsProviderError && (
+                    <p
+                      style={{
+                        marginTop: "12px",
+                        color: "#dc2626",
+                      }}
+                    >
+                      {elevenLabsProviderError}
                     </p>
                   )}
                 </div>

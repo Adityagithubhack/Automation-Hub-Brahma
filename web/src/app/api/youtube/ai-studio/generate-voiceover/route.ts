@@ -11,6 +11,9 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import {
+  getOptionalElevenLabsRuntimeForUser,
+} from "@/lib/ai-providers/elevenlabs-runtime";
 
 const execFileAsync = promisify(execFile);
 
@@ -193,20 +196,55 @@ export async function POST(request: Request) {
       Math.min(50, Math.round(body.pitch ?? -3))
     );
 
-    const home = process.env.HOME;
+    let elevenLabs:
+      Awaited<
+        ReturnType<
+          typeof getOptionalElevenLabsRuntimeForUser
+        >
+      > = null;
 
-    if (!home) {
-      throw new Error("HOME environment variable unavailable.");
+    try {
+      elevenLabs =
+        await getOptionalElevenLabsRuntimeForUser(
+          user.id
+        );
+    } catch (error) {
+      console.warn(
+        "ElevenLabs connection unavailable; using Edge TTS:",
+        error
+      );
     }
 
-    const edgeTtsPath = path.join(
-      home,
-      ".local",
-      "bin",
-      "edge-tts"
-    );
+    let elevenLabsAvailable =
+      Boolean(elevenLabs);
 
-    const ffprobePath = "/opt/homebrew/bin/ffprobe";
+    const usedVoiceProviders =
+      new Set<string>();
+
+    const edgeTtsPath =
+      process.env
+        .BRAHMA_EDGE_TTS_PATH
+        ?.trim() ||
+      (
+        process.env.HOME
+          ? path.join(
+              process.env.HOME,
+              ".local",
+              "bin",
+              "edge-tts"
+            )
+          : "edge-tts"
+      );
+
+    const ffprobePath =
+      process.env
+        .BRAHMA_FFPROBE_PATH
+        ?.trim() ||
+      (
+        process.platform === "darwin"
+          ? "/opt/homebrew/bin/ffprobe"
+          : "ffprobe"
+      );
 
     const jobId = randomUUID();
 
@@ -227,6 +265,14 @@ export async function POST(request: Request) {
       visualPrompt: string;
       caption: string;
       transition: string;
+      voiceProvider:
+        | "elevenlabs"
+        | "edge-tts";
+      providerVoiceName: string;
+      providerVoiceId:
+        string | null;
+      providerModel:
+        string | null;
     }[] = [];
 
     for (const scene of body.scenes) {
@@ -240,7 +286,22 @@ export async function POST(request: Request) {
       );
 
       let ttsSucceeded = false;
-      let lastTtsError: unknown = null;
+      let lastTtsError:
+        unknown = null;
+
+      let voiceProvider:
+        | "elevenlabs"
+        | "edge-tts" =
+        "edge-tts";
+
+      let providerVoiceName =
+        voice;
+
+      let providerVoiceId:
+        string | null = null;
+
+      let providerModel:
+        string | null = null;
 
       const normalizedNarration =
         normalizeTtsText(scene.narration);
@@ -251,10 +312,52 @@ export async function POST(request: Request) {
       const narrationCandidates = [
         normalizedNarration,
         normalizedNarration,
-        simplifiedNarration || normalizedNarration,
+        simplifiedNarration ||
+          normalizedNarration,
       ];
 
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      if (
+        elevenLabs &&
+        elevenLabsAvailable
+      ) {
+        try {
+          const elevenResult =
+            await elevenLabs.generateSpeech(
+              normalizedNarration,
+              voice
+            );
+
+          await writeFile(
+            outputPath,
+            elevenResult.audioBuffer
+          );
+
+          ttsSucceeded = true;
+          voiceProvider =
+            "elevenlabs";
+          providerVoiceName =
+            elevenResult.voiceName;
+          providerVoiceId =
+            elevenResult.voiceId;
+          providerModel =
+            elevenResult.model;
+        } catch (error) {
+          elevenLabsAvailable =
+            false;
+
+          console.warn(
+            `ElevenLabs failed for scene ${scene.sceneNumber}; switching this job to Edge TTS:`,
+            error
+          );
+        }
+      }
+
+      for (
+        let attempt = 1;
+        attempt <= 3 &&
+        !ttsSucceeded;
+        attempt++
+      ) {
         try {
           const narrationForAttempt =
             narrationCandidates[attempt - 1];
@@ -273,6 +376,14 @@ export async function POST(request: Request) {
           ]);
 
           ttsSucceeded = true;
+          voiceProvider =
+            "edge-tts";
+          providerVoiceName =
+            voice;
+          providerVoiceId =
+            null;
+          providerModel =
+            "edge-tts";
           break;
         } catch (error) {
           lastTtsError = error;
@@ -303,6 +414,10 @@ export async function POST(request: Request) {
             );
       }
 
+      usedVoiceProviders.add(
+        voiceProvider
+      );
+
       const durationSeconds =
         await getAudioDuration(
           ffprobePath,
@@ -317,7 +432,13 @@ export async function POST(request: Request) {
         visualQuery: scene.visualQuery?.trim() || "",
         visualPrompt: scene.visualPrompt?.trim() || "",
         caption: scene.caption?.trim() || "",
-        transition: scene.transition?.trim() || "cut",
+        transition:
+          scene.transition?.trim() ||
+          "cut",
+        voiceProvider,
+        providerVoiceName,
+        providerVoiceId,
+        providerModel,
       });
     }
 
@@ -389,6 +510,10 @@ export async function POST(request: Request) {
         name: voice,
         rate,
         pitch,
+        providers:
+          Array.from(
+            usedVoiceProviders
+          ),
       },
       audioDirectory: "audio",
       totalDurationSeconds,
@@ -424,6 +549,10 @@ export async function POST(request: Request) {
           voice,
           rate,
           pitch,
+          providers:
+            Array.from(
+              usedVoiceProviders
+            ),
         },
         voiceover_job_id: jobId,
         voiceover_result: voiceoverResult,
