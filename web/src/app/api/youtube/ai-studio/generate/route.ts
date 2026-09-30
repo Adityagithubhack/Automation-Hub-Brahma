@@ -106,7 +106,12 @@ export async function POST(request: Request) {
     }
 
     const groq =
-      await getGroqRuntimeForUser(user.id);
+      await getGroqRuntimeForUser(
+      user.id,
+      {
+        feature: "youtube-ai-studio-strategy",
+      }
+    );
 
     const body = (await request.json()) as GenerateRequest;
 

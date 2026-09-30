@@ -46,9 +46,16 @@ function withGroqAuthorization(
 
 
 export async function getGroqRuntimeForUser(
-  userId: string
+  userId: string,
+  options?: {
+    feature?: string;
+  }
 ) {
   const supabase = await createClient();
+
+  const feature =
+    options?.feature?.trim() ||
+    "groq-generation";
 
   const {
     data: credential,
@@ -153,6 +160,162 @@ export async function getGroqRuntimeForUser(
     }
   }
 
+  function usageInteger(
+    value: unknown
+  ) {
+    return typeof value === "number" &&
+      Number.isFinite(value)
+      ? Math.max(
+          0,
+          Math.trunc(value)
+        )
+      : null;
+  }
+
+  async function recordGroqUsage(
+    response: Response,
+    source: GroqCredentialSource,
+    init?: RequestInit
+  ) {
+    if (!response.ok) {
+      return;
+    }
+
+    try {
+      const payload =
+        (await response
+          .clone()
+          .json()) as {
+          id?: unknown;
+          model?: unknown;
+          usage?: {
+            prompt_tokens?: unknown;
+            completion_tokens?: unknown;
+            input_tokens?: unknown;
+            output_tokens?: unknown;
+            total_tokens?: unknown;
+          };
+        };
+
+      let requestModel:
+        string | null = null;
+
+      if (
+        typeof init?.body === "string"
+      ) {
+        try {
+          const requestPayload =
+            JSON.parse(
+              init.body
+            ) as {
+              model?: unknown;
+            };
+
+          if (
+            typeof requestPayload.model ===
+            "string"
+          ) {
+            requestModel =
+              requestPayload.model;
+          }
+        } catch {
+          // Usage logging must not affect generation.
+        }
+      }
+
+      const responseModel =
+        typeof payload.model ===
+        "string"
+          ? payload.model
+          : null;
+
+      const inputTokens =
+        usageInteger(
+          payload.usage
+            ?.prompt_tokens
+        ) ??
+        usageInteger(
+          payload.usage
+            ?.input_tokens
+        );
+
+      const outputTokens =
+        usageInteger(
+          payload.usage
+            ?.completion_tokens
+        ) ??
+        usageInteger(
+          payload.usage
+            ?.output_tokens
+        );
+
+      const totalTokens =
+        usageInteger(
+          payload.usage
+            ?.total_tokens
+        );
+
+      const {
+        error: usageError,
+      } = await supabase
+        .from(
+          "ai_provider_usage_events"
+        )
+        .insert({
+          user_id: userId,
+          provider: "groq",
+          feature,
+          model:
+            responseModel ??
+            requestModel,
+          input_tokens:
+            inputTokens,
+          output_tokens:
+            outputTokens,
+          generated_images: 0,
+          metadata: {
+            credentialSource:
+              source,
+            totalTokens,
+            providerRequestId:
+              typeof payload.id ===
+              "string"
+                ? payload.id
+                : null,
+          },
+        });
+
+      if (usageError) {
+        console.error(
+          "Groq usage logging failed:",
+          usageError
+        );
+      }
+    } catch (error) {
+      console.error(
+        "Groq usage response parsing failed:",
+        error
+      );
+    }
+  }
+
+  async function finishRequest(
+    response: Response,
+    source: GroqCredentialSource,
+    init?: RequestInit
+  ) {
+    await recordGroqUsage(
+      response,
+      source,
+      init
+    );
+
+    return {
+      response,
+      source,
+    };
+  }
+
   async function request(
     input: string | URL,
     init?: RequestInit
@@ -194,10 +357,11 @@ export async function getGroqRuntimeForUser(
     ) {
       await markPersonalCredentialInvalid();
 
-      return {
-        response: personalResponse,
-        source: "personal",
-      };
+      return finishRequest(
+        personalResponse,
+        "personal",
+        init
+      );
     }
 
     /*
@@ -217,26 +381,29 @@ export async function getGroqRuntimeForUser(
           )
         );
 
-        return {
-          response: fallbackResponse,
-          source: "universal-fallback",
-        };
+        return finishRequest(
+          fallbackResponse,
+          "universal-fallback",
+          init
+        );
       } catch {
         /*
          * Preserve the original personal-provider
          * response if emergency fallback also fails.
          */
-        return {
-          response: personalResponse,
-          source: "personal",
-        };
+        return finishRequest(
+        personalResponse,
+        "personal",
+        init
+      );
       }
     }
 
-    return {
-      response: personalResponse,
-      source: "personal",
-    };
+    return finishRequest(
+        personalResponse,
+        "personal",
+        init
+      );
   }
 
   return {

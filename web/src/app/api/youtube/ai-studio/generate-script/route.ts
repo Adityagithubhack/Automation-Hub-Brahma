@@ -183,7 +183,12 @@ export async function POST(request: Request) {
     let response: Response | null = null;
     let data: any = null;
 
-    const groq = await getGroqRuntimeForUser(user.id);
+    const groq = await getGroqRuntimeForUser(
+      user.id,
+      {
+        feature: "youtube-script",
+      }
+    );
     let groqSource: GroqCredentialSource = "personal";
 
     const maxInitialGenerationAttempts = 3;

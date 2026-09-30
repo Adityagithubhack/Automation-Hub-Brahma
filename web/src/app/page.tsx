@@ -2247,11 +2247,11 @@ export default function Home() {
   }, [router, supabase]);
 
   function openRequiredProviderTab(
-    tab: "videos" | "ai-studio" | "growth"
+    tab: "trends" | "ai-studio" | "growth"
   ) {
     if (!requiredProvidersConnected) {
       setProviderGateNotice(
-        "Connect your personal Groq key and Pollinations account to unlock Videos, AI Studio and Growth."
+        "Connect your personal Groq key and Pollinations account in AI Providers to unlock Trends, AI Studio and Growth."
       );
       setActiveTab("providers");
       return;
@@ -2408,12 +2408,12 @@ export default function Home() {
     }
 
     if (
-      activeTab === "videos" ||
+      activeTab === "trends" ||
       activeTab === "ai-studio" ||
       activeTab === "growth"
     ) {
       setProviderGateNotice(
-        "Connect your personal Groq key and Pollinations account to unlock Videos, AI Studio and Growth."
+        "Connect your personal Groq key and Pollinations account in AI Providers to unlock Trends, AI Studio and Growth."
       );
       setActiveTab("providers");
     }
@@ -4132,9 +4132,10 @@ export default function Home() {
 
           <button
             className={`navItem ${activeTab === "videos" ? "active" : ""}`}
-            onClick={() => openRequiredProviderTab("videos")}
-            aria-disabled={!requiredProvidersConnected}
-            title={!requiredProvidersConnected ? "Connect Groq and Pollinations to unlock Videos" : undefined}
+            onClick={() => {
+              setProviderGateNotice("");
+              setActiveTab("videos");
+            }}
           >
             <span>▶</span>
             Videos
@@ -4142,7 +4143,13 @@ export default function Home() {
 
           <button
             className={`navItem ${activeTab === "trends" ? "active" : ""}`}
-            onClick={() => setActiveTab("trends")}
+            onClick={() => openRequiredProviderTab("trends")}
+            aria-disabled={!requiredProvidersConnected}
+            title={
+              !requiredProvidersConnected
+                ? "Connect Groq and Pollinations in AI Providers to unlock Trends"
+                : undefined
+            }
           >
             <span>↗</span>
             Trends

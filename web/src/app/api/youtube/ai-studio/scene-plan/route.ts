@@ -181,7 +181,13 @@ async function improveVisualQueries(
     return scenes;
   }
 
-  const groq = await getGroqRuntimeForUser(userId);
+  const groq = await getGroqRuntimeForUser(
+    userId,
+    {
+      feature:
+        "youtube-scene-visual-queries",
+    }
+  );
 
   const BATCH_SIZE = 5;
   const queryBySceneNumber = new Map<number, string>();

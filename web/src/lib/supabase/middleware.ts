@@ -80,7 +80,7 @@ export async function updateSession(request: NextRequest) {
 
   const protectsRequiredProviders =
     pathname === "/api/youtube/growth" ||
-    pathname.startsWith("/api/youtube/videos") ||
+    pathname.startsWith("/api/youtube/trends") ||
     (
       pathname.startsWith("/api/youtube/ai-studio/") &&
       pathname !==

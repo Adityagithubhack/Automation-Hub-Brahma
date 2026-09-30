@@ -201,7 +201,13 @@ export async function POST(request: Request) {
       audience: body.audience ?? null,
     };
 
-    const groq = await getGroqRuntimeForUser(user.id);
+    const groq = await getGroqRuntimeForUser(
+      user.id,
+      {
+        feature:
+          "youtube-video-insights",
+      }
+    );
 
     const {
       response,
