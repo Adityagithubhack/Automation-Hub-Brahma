@@ -401,7 +401,126 @@ export async function getOptionalElevenLabsRuntimeForUser(
     };
   }
 
+  async function generateMusic(
+    prompt: string,
+    requestedDurationSeconds = 30
+  ) {
+    const durationSeconds = Math.max(
+      3,
+      Math.min(
+        600,
+        Number.isFinite(requestedDurationSeconds)
+          ? requestedDurationSeconds
+          : 30
+      )
+    );
+
+    const model = "music_v2_5";
+
+    const response = await fetch(
+      "https://api.elevenlabs.io/v1/music?output_format=mp3_48000_192",
+      {
+        method: "POST",
+        headers: {
+          "xi-api-key": apiKey,
+          Accept: "audio/mpeg",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          prompt: prompt.trim().slice(0, 4100),
+          music_length_ms:
+            Math.round(durationSeconds * 1000),
+          model_id: model,
+          force_instrumental: true,
+        }),
+        cache: "no-store",
+      }
+    );
+
+    if (
+      response.status === 401 ||
+      response.status === 403
+    ) {
+      await markInvalid();
+
+      throw new ElevenLabsRuntimeError(
+        "ELEVENLABS_INVALID",
+        "ElevenLabs rejected the connected API key.",
+        response.status
+      );
+    }
+
+    if (
+      response.status === 402 ||
+      response.status === 429
+    ) {
+      throw new ElevenLabsRuntimeError(
+        "ELEVENLABS_MUSIC_QUOTA",
+        "ElevenLabs Music requires available paid credits.",
+        response.status
+      );
+    }
+
+    if (!response.ok) {
+      const message = (
+        await response.text().catch(() => "")
+      )
+        .trim()
+        .slice(0, 500);
+
+      throw new ElevenLabsRuntimeError(
+        "ELEVENLABS_MUSIC_FAILED",
+        message ||
+          `ElevenLabs music generation failed (${response.status}).`,
+        response.status
+      );
+    }
+
+    const audioBuffer = Buffer.from(
+      await response.arrayBuffer()
+    );
+
+    if (audioBuffer.length === 0) {
+      throw new ElevenLabsRuntimeError(
+        "ELEVENLABS_EMPTY_MUSIC",
+        "ElevenLabs returned empty music audio.",
+        502
+      );
+    }
+
+    const { error: usageError } = await supabase
+      .from("ai_provider_usage_events")
+      .insert({
+        user_id: userId,
+        provider: "elevenlabs",
+        feature: "youtube-background-music",
+        model,
+        generated_images: 0,
+        generated_seconds: durationSeconds,
+        metadata: {
+          credentialSource: "personal",
+          promptCharacters: prompt.length,
+          instrumental: true,
+        },
+      });
+
+    if (usageError) {
+      console.error(
+        "ElevenLabs music usage logging failed:",
+        usageError
+      );
+    }
+
+    return {
+      audioBuffer,
+      provider: "elevenlabs" as const,
+      model,
+      durationSeconds,
+    };
+  }
+
   return {
     generateSpeech,
+    generateMusic,
   };
 }

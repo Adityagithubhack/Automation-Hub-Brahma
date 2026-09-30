@@ -1,5 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -10,6 +15,9 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import {
+  getOptionalElevenLabsRuntimeForUser,
+} from "@/lib/ai-providers/elevenlabs-runtime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -156,38 +164,113 @@ export async function POST(request: Request) {
       "sa3"
     );
 
-    await execFileAsync(
-      sa3Path,
-      [
-        "--prompt",
-        prompt,
-        "--negative-prompt",
-        negativePrompt,
-        "--cfg",
-        "3.0",
-        "--dit",
-        "sm-music",
-        "--decoder",
-        "same-s",
-        "--seconds",
-        "30",
-        "--out",
-        bgmPath,
-      ],
-      {
-        cwd: sa3Directory,
-        timeout: 240_000,
-        maxBuffer: 10 * 1024 * 1024,
+    let bgmProvider =
+      "stable-audio-3-mlx";
+    let bgmModel = "sm-music";
+    let generatedWithElevenLabs = false;
+
+    try {
+      const elevenLabs =
+        await getOptionalElevenLabsRuntimeForUser(
+          user.id
+        );
+
+      if (elevenLabs) {
+        const music =
+          await elevenLabs.generateMusic(
+            prompt,
+            30
+          );
+
+        const sourceMp3Path = path.join(
+          bgmDirectory,
+          "elevenlabs-source.mp3"
+        );
+
+        await writeFile(
+          sourceMp3Path,
+          music.audioBuffer
+        );
+
+        try {
+          const ffmpegPath =
+            process.env.BRAHMA_FFMPEG_PATH?.trim() ||
+            "ffmpeg";
+
+          await execFileAsync(
+            ffmpegPath,
+            [
+              "-y",
+              "-i",
+              sourceMp3Path,
+              "-ac",
+              "2",
+              "-ar",
+              "44100",
+              "-c:a",
+              "pcm_s16le",
+              bgmPath,
+            ],
+            {
+              timeout: 120_000,
+              maxBuffer:
+                10 * 1024 * 1024,
+            }
+          );
+
+          bgmProvider =
+            music.provider;
+          bgmModel = music.model;
+          generatedWithElevenLabs =
+            true;
+        } finally {
+          await unlink(
+            sourceMp3Path
+          ).catch(() => undefined);
+        }
       }
-    );
+    } catch (error) {
+      console.warn(
+        "ElevenLabs music unavailable; using local Stable Audio fallback:",
+        error
+      );
+    }
+
+    if (!generatedWithElevenLabs) {
+      await execFileAsync(
+        sa3Path,
+        [
+          "--prompt",
+          prompt,
+          "--negative-prompt",
+          negativePrompt,
+          "--cfg",
+          "3.0",
+          "--dit",
+          "sm-music",
+          "--decoder",
+          "same-s",
+          "--seconds",
+          "30",
+          "--out",
+          bgmPath,
+        ],
+        {
+          cwd: sa3Directory,
+          timeout: 240_000,
+          maxBuffer:
+            10 * 1024 * 1024,
+        }
+      );
+    }
 
     const updatedManifest = {
       ...manifest,
 
       bgm: {
         enabled: true,
-        provider: "stable-audio-3-mlx",
-        model: "sm-music",
+        provider: bgmProvider,
+        model: bgmModel,
         fileName: "background.wav",
         relativePath: "bgm/background.wav",
         durationSeconds: 30,
@@ -216,8 +299,7 @@ export async function POST(request: Request) {
         .update({
           music_settings: {
             mode: "ai",
-            provider:
-              "stable-audio-3-mlx",
+            provider: bgmProvider,
             originalFileName: null,
           },
           bgm_result: bgmResult,
