@@ -1020,10 +1020,45 @@ export default function Home() {
     pollinationsProviderError,
     setPollinationsProviderError,
   ] = useState("");
+
+  const [pexelsProvider, setPexelsProvider] =
+    useState<any>(null);
+
+  const [
+    pexelsProviderLoading,
+    setPexelsProviderLoading,
+  ] = useState(false);
+
+  const [
+    pexelsProviderSaving,
+    setPexelsProviderSaving,
+  ] = useState(false);
+
+  const [
+    pexelsProviderRemoving,
+    setPexelsProviderRemoving,
+  ] = useState(false);
+
+  const [
+    pexelsApiKeyInput,
+    setPexelsApiKeyInput,
+  ] = useState("");
+
+  const [
+    showPexelsKeyForm,
+    setShowPexelsKeyForm,
+  ] = useState(false);
+
+  const [
+    pexelsProviderError,
+    setPexelsProviderError,
+  ] = useState("");
+
   const requiredProvidersConnected = Boolean(
     providerGateChecked &&
     groqProvider?.connected &&
-    pollinationsProvider?.connected
+    pollinationsProvider?.connected &&
+    pexelsProvider?.connected
   );
 
   const [trendScope, setTrendScope] = useState<"global" | "region">("global");
@@ -2251,7 +2286,7 @@ export default function Home() {
   ) {
     if (!requiredProvidersConnected) {
       setProviderGateNotice(
-        "Connect your personal Groq key and Pollinations account in AI Providers to unlock Trends, AI Studio and Growth."
+        "Connect your personal Groq key, Pollinations account and Pexels key in AI Providers to unlock Trends, AI Studio and Growth."
       );
       setActiveTab("providers");
       return;
@@ -2381,6 +2416,130 @@ export default function Home() {
     }
   }
 
+  async function loadPexelsProvider() {
+    setPexelsProviderLoading(true);
+    setPexelsProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/pexels",
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to load Pexels connection."
+        );
+      }
+
+      setPexelsProvider(data);
+    } catch (error) {
+      setPexelsProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load Pexels connection."
+      );
+    } finally {
+      setPexelsProviderLoading(false);
+    }
+  }
+
+  async function savePexelsProvider() {
+    const apiKey =
+      pexelsApiKeyInput.trim();
+
+    if (!apiKey) {
+      setPexelsProviderError(
+        "Enter your Pexels API key."
+      );
+      return;
+    }
+
+    setPexelsProviderSaving(true);
+    setPexelsProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/pexels",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            apiKey,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to connect Pexels."
+        );
+      }
+
+      setPexelsApiKeyInput("");
+      setShowPexelsKeyForm(false);
+
+      await loadPexelsProvider();
+    } catch (error) {
+      setPexelsProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to connect Pexels."
+      );
+    } finally {
+      setPexelsProviderSaving(false);
+    }
+  }
+
+  async function removePexelsProvider() {
+    setPexelsProviderRemoving(true);
+    setPexelsProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/pexels",
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "Failed to remove Pexels connection."
+        );
+      }
+
+      setPexelsProvider(null);
+      setPexelsApiKeyInput("");
+      setShowPexelsKeyForm(false);
+
+      await loadPexelsProvider();
+    } catch (error) {
+      setPexelsProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to remove Pexels connection."
+      );
+    } finally {
+      setPexelsProviderRemoving(false);
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
 
@@ -2388,6 +2547,7 @@ export default function Home() {
       await Promise.all([
         loadGroqProvider(),
         loadPollinationsProvider(),
+        loadPexelsProvider(),
       ]);
 
       if (!cancelled) {
@@ -2413,7 +2573,7 @@ export default function Home() {
       activeTab === "growth"
     ) {
       setProviderGateNotice(
-        "Connect your personal Groq key and Pollinations account in AI Providers to unlock Trends, AI Studio and Growth."
+        "Connect your personal Groq key, Pollinations account and Pexels key in AI Providers to unlock Trends, AI Studio and Growth."
       );
       setActiveTab("providers");
     }
@@ -4147,7 +4307,7 @@ export default function Home() {
             aria-disabled={!requiredProvidersConnected}
             title={
               !requiredProvidersConnected
-                ? "Connect Groq and Pollinations in AI Providers to unlock Trends"
+                ? "Connect Groq, Pollinations and Pexels in AI Providers to unlock Trends"
                 : undefined
             }
           >
@@ -7812,6 +7972,9 @@ export default function Home() {
                   <span className="cardEyebrow">
                     GROQ
                   </span>
+                  <span className="providerRequiredBadge">
+                    Mandatory
+                  </span>
 
                   <h3>
                     {groqProviderLoading
@@ -7999,6 +8162,9 @@ export default function Home() {
                   <span className="cardEyebrow">
                     POLLINATIONS
                   </span>
+                  <span className="providerRequiredBadge">
+                    Mandatory
+                  </span>
 
                   <h3>
                     {pollinationsProviderLoading ? "Checking connection..." : pollinationsProvider?.connected ? "Connected ✓" : pollinationsProvider?.credential?.status === "expired" ? "Reconnect required" : "Personal Image Account"}
@@ -8043,6 +8209,198 @@ export default function Home() {
                     </small>
                   )}
                 </div>
+                <div className="youtubeComingSoon providerCard providerCardPexels">
+                  <span className="cardEyebrow">
+                    PEXELS
+                  </span>
+                  <span className="providerRequiredBadge">
+                    Mandatory
+                  </span>
+
+                  <h3>
+                    {pexelsProviderLoading
+                      ? "Checking connection..."
+                      : pexelsProvider?.connected
+                        ? "Connected ✓"
+                        : "Personal Stock Media Key"}
+                  </h3>
+
+                  <p>
+                    Add your own free Pexels API key for
+                    stock-video scene visuals. Your key is
+                    always used first.
+                  </p>
+
+                  {pexelsProvider?.connected &&
+                    pexelsProvider?.credential?.secret_preview && (
+                      <small
+                        style={{
+                          display: "block",
+                          marginTop: "14px",
+                          opacity: 0.65,
+                        }}
+                      >
+                        Connected key:{" "}
+                        {
+                          pexelsProvider.credential
+                            .secret_preview
+                        }
+                        {pexelsProvider?.credential
+                          ?.provider_metadata
+                          ?.rateLimitRemaining
+                          ? ` · ${pexelsProvider.credential.provider_metadata.rateLimitRemaining} requests remaining`
+                          : ""}
+                      </small>
+                    )}
+
+                  {showPexelsKeyForm && (
+                    <div
+                      style={{
+                        display: "grid",
+                        gap: "10px",
+                        marginTop: "16px",
+                      }}
+                    >
+                      <input
+                        type="password"
+                        value={pexelsApiKeyInput}
+                        onChange={(event) =>
+                          setPexelsApiKeyInput(
+                            event.target.value
+                          )
+                        }
+                        placeholder="Paste Pexels API key"
+                        autoComplete="off"
+                        disabled={pexelsProviderSaving}
+                        style={{
+                          width: "100%",
+                          padding: "12px 14px",
+                          border:
+                            "1px solid var(--border)",
+                          borderRadius: "12px",
+                          background: "var(--card)",
+                          color: "inherit",
+                        }}
+                      />
+
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="primaryButton"
+                          onClick={savePexelsProvider}
+                          disabled={
+                            pexelsProviderSaving ||
+                            !pexelsApiKeyInput.trim()
+                          }
+                        >
+                          {pexelsProviderSaving
+                            ? "Verifying..."
+                            : pexelsProvider?.connected
+                              ? "Replace Key"
+                              : "Connect Pexels"}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="secondaryButton"
+                          onClick={() => {
+                            setShowPexelsKeyForm(false);
+                            setPexelsApiKeyInput("");
+                            setPexelsProviderError("");
+                          }}
+                          disabled={pexelsProviderSaving}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!showPexelsKeyForm && (
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                        marginTop: "16px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className={
+                          pexelsProvider?.connected
+                            ? "secondaryButton"
+                            : "primaryButton"
+                        }
+                        onClick={() => {
+                          setPexelsProviderError("");
+                          setShowPexelsKeyForm(true);
+                        }}
+                        disabled={pexelsProviderLoading}
+                      >
+                        {pexelsProvider?.connected
+                          ? "Replace Pexels Key"
+                          : "Add Pexels Key"}
+                      </button>
+
+                      {pexelsProvider?.connected && (
+                        <button
+                          type="button"
+                          className="secondaryButton dangerButton"
+                          onClick={removePexelsProvider}
+                          disabled={pexelsProviderRemoving}
+                        >
+                          {pexelsProviderRemoving
+                            ? "Removing..."
+                            : "Remove"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <a
+                    href="https://www.pexels.com/api/new/"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      display: "inline-block",
+                      marginTop: "14px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    Get a free Pexels API key ↗
+                  </a>
+
+                  <small
+                    style={{
+                      display: "block",
+                      marginTop: "12px",
+                      opacity: 0.55,
+                    }}
+                  >
+                    Personal key is required. Brahma&apos;s
+                    universal Pexels key is used only if your
+                    connected key reaches rate limit 429.
+                  </small>
+
+                  {pexelsProviderError && (
+                    <p
+                      style={{
+                        marginTop: "12px",
+                        color: "#dc2626",
+                      }}
+                    >
+                      {pexelsProviderError}
+                    </p>
+                  )}
+                </div>
+
               </div>
             </section>
           )}

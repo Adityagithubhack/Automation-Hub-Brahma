@@ -100,7 +100,7 @@ export async function updateSession(request: NextRequest) {
         expires_at
       `)
       .eq("user_id", user.id)
-      .in("provider", ["groq", "pollinations"]);
+      .in("provider", ["groq", "pollinations", "pexels"]);
 
     if (providerError) {
       console.error(
@@ -127,6 +127,11 @@ export async function updateSession(request: NextRequest) {
         (item) => item.provider === "pollinations"
       );
 
+    const pexels =
+      providerCredentials?.find(
+        (item) => item.provider === "pexels"
+      );
+
     const groqConnected =
       groq?.credential_type === "api_key" &&
       groq.status === "connected";
@@ -143,7 +148,15 @@ export async function updateSession(request: NextRequest) {
       pollinations.status === "connected" &&
       !pollinationsExpired;
 
-    if (!groqConnected || !pollinationsConnected) {
+    const pexelsConnected =
+      pexels?.credential_type === "api_key" &&
+      pexels.status === "connected";
+
+    if (
+      !groqConnected ||
+      !pollinationsConnected ||
+      !pexelsConnected
+    ) {
       const missing: string[] = [];
 
       if (!groqConnected) {
@@ -154,10 +167,14 @@ export async function updateSession(request: NextRequest) {
         missing.push("pollinations");
       }
 
+      if (!pexelsConnected) {
+        missing.push("pexels");
+      }
+
       return NextResponse.json(
         {
           error:
-            "Connect your personal Groq key and Pollinations account to use this feature.",
+            "Connect your personal Groq key, Pollinations account and Pexels key in AI Providers to use this feature.",
           code: "CORE_PROVIDERS_REQUIRED",
           missing,
         },

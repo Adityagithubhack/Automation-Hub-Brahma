@@ -7,6 +7,10 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import {
+  getPexelsRuntimeForUser,
+  PexelsRuntimeError,
+} from "@/lib/ai-providers/pexels-runtime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -89,42 +93,75 @@ function chooseVideoFile(video: PexelsVideo) {
 }
 
 async function searchPexelsVideo(
-  apiKey: string,
+  pexels: Awaited<
+    ReturnType<
+      typeof getPexelsRuntimeForUser
+    >
+  >,
   query: string
 ) {
-  const params = new URLSearchParams({
-    query,
-    orientation: "landscape",
-    per_page: "5",
-  });
+  const params =
+    new URLSearchParams({
+      query,
+      orientation: "landscape",
+      per_page: "5",
+    });
 
-  const response = await fetch(
-    `https://api.pexels.com/videos/search?${params.toString()}`,
+  const {
+    response,
+    source,
+  } = await pexels.request(
+    `https://api.pexels.com/v1/videos/search?${params.toString()}`,
     {
+      method: "GET",
       headers: {
-        Authorization: apiKey,
+        Accept: "application/json",
       },
-      cache: "no-store",
     }
   );
 
   if (!response.ok) {
+    if (
+      response.status === 401 ||
+      response.status === 403
+    ) {
+      throw new PexelsRuntimeError(
+        "PEXELS_INVALID",
+        "Pexels rejected your personal API key. Reconnect Pexels in AI Providers.",
+        428
+      );
+    }
+
+    if (response.status === 429) {
+      throw new PexelsRuntimeError(
+        "PEXELS_RATE_LIMITED",
+        "Your Pexels request limit has been reached and the universal fallback is unavailable.",
+        429
+      );
+    }
+
     throw new Error(
       `Pexels search failed with HTTP ${response.status}.`
     );
   }
 
-  const data = (await response.json()) as {
-    videos?: PexelsVideo[];
-  };
+  const data =
+    (await response.json()) as {
+      videos?: PexelsVideo[];
+    };
 
-  for (const video of data.videos ?? []) {
-    const file = chooseVideoFile(video);
+  for (
+    const video of
+    data.videos ?? []
+  ) {
+    const file =
+      chooseVideoFile(video);
 
     if (file) {
       return {
         video,
         file,
+        source,
       };
     }
   }
@@ -148,14 +185,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = process.env.PEXELS_API_KEY?.trim();
-
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "PEXELS_API_KEY is not configured." },
-        { status: 500 }
+    const pexels =
+      await getPexelsRuntimeForUser(
+        user.id,
+        {
+          feature:
+            "youtube-stock-visual-search",
+        }
       );
-    }
 
     const body = (await request.json()) as {
       jobId?: string;
@@ -226,6 +263,9 @@ export async function POST(request: NextRequest) {
     let resolvedCount = 0;
     let failedCount = 0;
 
+    const credentialSources =
+      new Set<string>();
+
     const failures: {
       sceneNumber: number;
       reason: string;
@@ -251,10 +291,11 @@ export async function POST(request: NextRequest) {
       }
 
       try {
-        const result = await searchPexelsVideo(
-          apiKey,
-          query
-        );
+        const result =
+          await searchPexelsVideo(
+            pexels,
+            query
+          );
 
         if (!result) {
           failedCount += 1;
@@ -265,7 +306,16 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        const { video, file } = result;
+        const {
+          video,
+          file,
+          source:
+            credentialSource,
+        } = result;
+
+        credentialSources.add(
+          credentialSource
+        );
 
         const downloadResponse = await fetch(file.link, {
           cache: "no-store",
@@ -311,6 +361,13 @@ export async function POST(request: NextRequest) {
 
         resolvedCount += 1;
       } catch (error) {
+        if (
+          error instanceof
+          PexelsRuntimeError
+        ) {
+          throw error;
+        }
+
         failedCount += 1;
 
         failures.push({
@@ -331,9 +388,14 @@ export async function POST(request: NextRequest) {
           : manifest.status,
       visualResolution: {
         provider: "pexels",
+        credentialSources:
+          Array.from(
+            credentialSources
+          ),
         resolvedCount,
         failedCount,
-        resolvedAt: new Date().toISOString(),
+        resolvedAt:
+          new Date().toISOString(),
       },
       scenes: manifest.scenes,
     };
@@ -350,9 +412,28 @@ export async function POST(request: NextRequest) {
       sceneCount: manifest.scenes.length,
       resolvedCount,
       failedCount,
+      credentialSources:
+        Array.from(
+          credentialSources
+        ),
       failures,
     });
   } catch (error) {
+    if (
+      error instanceof
+      PexelsRuntimeError
+    ) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+        },
+        {
+          status: error.status,
+        }
+      );
+    }
+
     console.error(
       "Brahma visual resolver error:",
       error
