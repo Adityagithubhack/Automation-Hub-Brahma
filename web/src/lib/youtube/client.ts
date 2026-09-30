@@ -140,13 +140,23 @@ export async function createAuthenticatedYouTubeClient(
     await refreshAndPersist();
   }
 
-  async function request(url: URL) {
-    let response = await fetch(url.toString(), {
+  async function request(
+    url: URL,
+    init: RequestInit = {}
+  ) {
+    const buildInit = (): RequestInit => ({
+      ...init,
       headers: {
+        ...(init.headers ?? {}),
         Authorization: `Bearer ${accessToken}`,
       },
       cache: "no-store",
     });
+
+    let response = await fetch(
+      url.toString(),
+      buildInit()
+    );
 
     if (
       response.status === 401 &&
@@ -154,12 +164,10 @@ export async function createAuthenticatedYouTubeClient(
     ) {
       await refreshAndPersist();
 
-      response = await fetch(url.toString(), {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-        cache: "no-store",
-      });
+      response = await fetch(
+        url.toString(),
+        buildInit()
+      );
     }
 
     return response;

@@ -92,6 +92,32 @@ export async function GET(request: Request) {
       ? new Date(Date.now() + tokenData.expires_in * 1000).toISOString()
       : null;
 
+    const {
+      data: existingAccount,
+      error: existingAccountError,
+    } = await supabase
+      .from("connected_accounts")
+      .select("refresh_token")
+      .eq("user_id", user.id)
+      .eq("platform", "youtube")
+      .maybeSingle();
+
+    if (existingAccountError) {
+      console.error(
+        "Loading existing YouTube account failed:",
+        existingAccountError
+      );
+
+      return NextResponse.redirect(
+        `${origin}/?youtube_error=account_lookup_failed`
+      );
+    }
+
+    const refreshToken =
+      tokenData.refresh_token ??
+      existingAccount?.refresh_token ??
+      null;
+
     const { error: saveError } = await supabase
       .from("connected_accounts")
       .upsert(
@@ -101,7 +127,7 @@ export async function GET(request: Request) {
           platform_user_id: channel?.id ?? null,
           platform_username: channel?.snippet?.title ?? "YouTube",
           access_token: tokenData.access_token,
-          refresh_token: tokenData.refresh_token ?? null,
+          refresh_token: refreshToken,
           token_expires_at: expiresAt,
           updated_at: new Date().toISOString(),
         },

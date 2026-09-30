@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import {
+  getGroqRuntimeForUser,
+  GroqRuntimeError,
+} from "@/lib/ai-providers/groq-runtime";
 
 type GenerateRequest = {
   title: string;
@@ -101,14 +105,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiKey = process.env.GROQ_API_KEY;
-
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "AI generation is not configured." },
-        { status: 503 }
-      );
-    }
+    const groq =
+      await getGroqRuntimeForUser(user.id);
 
     const body = (await request.json()) as GenerateRequest;
 
@@ -140,12 +138,14 @@ export async function POST(request: Request) {
       },
     };
 
-    const response = await fetch(
+    const {
+      response,
+      source: groqSource,
+    } = await groq.request(
       "https://api.groq.com/openai/v1/chat/completions",
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -196,13 +196,40 @@ Return:
 
     const data = await response.json();
 
+    console.log(
+      `[BRAHMA GROQ SOURCE] ${groqSource}`
+    );
+
     if (!response.ok) {
-      console.error("Groq generation failed:", data);
+      console.error(
+        "Groq generation failed:",
+        {
+          source: groqSource,
+          status: response.status,
+          data,
+        }
+      );
+
+      if (
+        response.status === 401 ||
+        response.status === 403
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Your Groq connection is no longer valid. Reconnect Groq in AI Providers.",
+            providerStatus: response.status,
+            providerSource: groqSource,
+          },
+          { status: 428 }
+        );
+      }
 
       return NextResponse.json(
         {
           error: "AI generation failed.",
           providerStatus: response.status,
+          providerSource: groqSource,
         },
         { status: 502 }
       );
@@ -232,10 +259,21 @@ Return:
     return NextResponse.json({
       generatedAt: new Date().toISOString(),
       model: "openai/gpt-oss-20b",
+      providerSource: groqSource,
       strategy,
     });
   } catch (error) {
     console.error("AI Studio generation error:", error);
+
+    if (error instanceof GroqRuntimeError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+        },
+        { status: error.status }
+      );
+    }
 
     return NextResponse.json(
       { error: "Unexpected AI generation error." },

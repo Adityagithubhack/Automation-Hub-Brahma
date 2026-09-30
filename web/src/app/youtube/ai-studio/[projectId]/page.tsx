@@ -118,6 +118,19 @@ type VideoRenderResult = {
   fileName: string;
   sceneCount: number;
   totalDurationSeconds: number;
+
+  publishedVideoId?: string;
+  publishedAt?: string;
+  youtubeUrl?: string;
+
+  publishMetadata?: {
+    title?: string;
+    description?: string;
+    tags?: string[];
+    categoryId?: string;
+    privacyStatus?: string;
+    madeForKids?: boolean;
+  };
 };
 
 type VoiceSettings = {
@@ -368,6 +381,40 @@ export default function YouTubeAIStudioProjectPage() {
     useState("");
   const [videoRenderResult, setVideoRenderResult] =
     useState<VideoRenderResult | null>(null);
+
+  const [publishTitle, setPublishTitle] = useState("");
+  const [publishDescription, setPublishDescription] =
+    useState("");
+  const [publishTags, setPublishTags] = useState("");
+  const [publishPrivacy, setPublishPrivacy] = useState<
+    "private" | "unlisted" | "public"
+  >("private");
+  const [publishMadeForKids, setPublishMadeForKids] =
+    useState<boolean | null>(null);
+  const [publishConfirmed, setPublishConfirmed] =
+    useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState("");
+  const [metadataGenerating, setMetadataGenerating] =
+    useState(false);
+  const [metadataError, setMetadataError] = useState("");
+
+  const [thumbnailUploading, setThumbnailUploading] =
+    useState(false);
+  const [thumbnailError, setThumbnailError] =
+    useState("");
+  const [thumbnailReady, setThumbnailReady] =
+    useState(false);
+  const [thumbnailVersion, setThumbnailVersion] =
+    useState(0);
+
+  const [publishResult, setPublishResult] = useState<{
+    publishedVideoId: string;
+    youtubeUrl: string;
+    title: string;
+    privacyStatus: string;
+    publishedAt: string;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -1999,6 +2046,307 @@ export default function YouTubeAIStudioProjectPage() {
           ? error.message
           : "Failed to disable background music."
       );
+    }
+  }
+
+  async function uploadThumbnail(
+    file: File
+  ) {
+    if (
+      !videoRenderResult ||
+      thumbnailUploading
+    ) {
+      return;
+    }
+
+    try {
+      setThumbnailUploading(true);
+      setThumbnailError("");
+
+      const formData =
+        new FormData();
+
+      formData.append(
+        "jobId",
+        videoRenderResult.jobId
+      );
+
+      formData.append(
+        "file",
+        file
+      );
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/thumbnail",
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to upload thumbnail."
+        );
+      }
+
+      setThumbnailReady(true);
+
+      setThumbnailVersion(
+        (current) =>
+          current + 1
+      );
+    } catch (error) {
+      setThumbnailError(
+        error instanceof Error
+          ? error.message
+          : "Failed to upload thumbnail."
+      );
+    } finally {
+      setThumbnailUploading(false);
+    }
+  }
+
+  async function removeThumbnail() {
+    if (
+      !videoRenderResult ||
+      thumbnailUploading
+    ) {
+      return;
+    }
+
+    try {
+      setThumbnailUploading(true);
+      setThumbnailError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/thumbnail",
+        {
+          method: "DELETE",
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            jobId:
+              videoRenderResult.jobId,
+          }),
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to remove thumbnail."
+        );
+      }
+
+      setThumbnailReady(false);
+
+      setThumbnailVersion(
+        (current) =>
+          current + 1
+      );
+    } catch (error) {
+      setThumbnailError(
+        error instanceof Error
+          ? error.message
+          : "Failed to remove thumbnail."
+      );
+    } finally {
+      setThumbnailUploading(false);
+    }
+  }
+
+  async function generatePublishMetadata() {
+    if (!project || metadataGenerating) {
+      return;
+    }
+
+    try {
+      setMetadataGenerating(true);
+      setMetadataError("");
+      setPublishError("");
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/generate-metadata",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            projectId: project.id,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to generate YouTube metadata."
+        );
+      }
+
+      const metadata = data?.metadata;
+
+      setPublishTitle(
+        String(metadata?.title ?? "")
+      );
+
+      setPublishDescription(
+        String(metadata?.description ?? "")
+      );
+
+      setPublishTags(
+        Array.isArray(metadata?.tags)
+          ? metadata.tags.join(", ")
+          : ""
+      );
+    } catch (error) {
+      setMetadataError(
+        error instanceof Error
+          ? error.message
+          : "Failed to generate YouTube metadata."
+      );
+    } finally {
+      setMetadataGenerating(false);
+    }
+  }
+
+  async function publishToYouTube() {
+    if (
+      !project ||
+      !videoRenderResult ||
+      publishing
+    ) {
+      return;
+    }
+
+    if (!publishConfirmed) {
+      setPublishError(
+        "Confirm that you want to publish this video."
+      );
+      return;
+    }
+
+    if (publishMadeForKids === null) {
+      setPublishError(
+        "Select whether this video is made for kids."
+      );
+      return;
+    }
+
+    try {
+      setPublishing(true);
+      setPublishError("");
+      setPublishResult(null);
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/publish",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            projectId: project.id,
+            jobId: videoRenderResult.jobId,
+            title: publishTitle.trim(),
+            description: publishDescription.trim(),
+            tags: publishTags
+              .split(",")
+              .map((tag) => tag.trim())
+              .filter(Boolean),
+            privacyStatus: publishPrivacy,
+            madeForKids: publishMadeForKids,
+            confirmPublish: true,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Failed to publish video to YouTube."
+        );
+      }
+
+      setPublishResult({
+        publishedVideoId:
+          data.publishedVideoId,
+        youtubeUrl:
+          data.youtubeUrl,
+        title:
+          data.title,
+        privacyStatus:
+          data.privacyStatus,
+        publishedAt:
+          data.publishedAt,
+      });
+
+      setVideoRenderResult((current) =>
+        current
+          ? {
+              ...current,
+              publishedVideoId:
+                data.publishedVideoId,
+              publishedAt:
+                data.publishedAt,
+              youtubeUrl:
+                data.youtubeUrl,
+              publishMetadata: {
+                title:
+                  publishTitle.trim(),
+                description:
+                  publishDescription.trim(),
+                tags: publishTags
+                  .split(",")
+                  .map((tag) => tag.trim())
+                  .filter(Boolean),
+                privacyStatus:
+                  publishPrivacy,
+                madeForKids:
+                  publishMadeForKids ?? false,
+              },
+            }
+          : current
+      );
+
+      setProject((current) =>
+        current
+          ? {
+              ...current,
+              published_video_id:
+                data.publishedVideoId,
+              published_at:
+                data.publishedAt,
+              learning_status:
+                "published",
+            }
+          : current
+      );
+
+      setPublishConfirmed(false);
+    } catch (error) {
+      setPublishError(
+        error instanceof Error
+          ? error.message
+          : "Failed to publish video to YouTube."
+      );
+    } finally {
+      setPublishing(false);
     }
   }
 
@@ -4375,6 +4723,556 @@ export default function YouTubeAIStudioProjectPage() {
               </video>
             </div>
           )}
+          {videoRenderResult &&
+            !videoRenderResult.publishedVideoId && (
+            <div
+              className="commentBox"
+              style={{ marginTop: "18px" }}
+            >
+              <span className="cardEyebrow">
+                REVIEW + PUBLISH
+              </span>
+
+              <h3 style={{ marginTop: "10px" }}>
+                Publish to YouTube
+              </h3>
+
+              <p
+                style={{
+                  marginTop: "8px",
+                  opacity: 0.72,
+                  lineHeight: 1.6,
+                }}
+              >
+                Brahma can prepare the title, description
+                and tags automatically. You can edit
+                everything before publishing.
+              </p>
+
+              <div
+                className="draftActions"
+                style={{ marginTop: "14px" }}
+              >
+                <button
+                  type="button"
+                  className="secondaryButton"
+                  disabled={metadataGenerating}
+                  onClick={generatePublishMetadata}
+                  style={{
+                    background:
+                      "linear-gradient(135deg, rgba(124,58,237,0.18), rgba(59,130,246,0.12))",
+                    border:
+                      "1px solid rgba(139,92,246,0.35)",
+                    boxShadow:
+                      "0 8px 24px rgba(76,29,149,0.12)",
+                    borderRadius: "12px",
+                    padding: "11px 16px",
+                    fontWeight: 700,
+                    letterSpacing: "0.01em",
+                  }}
+                >
+                  {metadataGenerating
+                    ? "Generating metadata..."
+                    : publishTitle ||
+                        publishDescription ||
+                        publishTags
+                      ? "Regenerate with AI ✦"
+                      : "Generate with AI ✦"}
+                </button>
+              </div>
+
+              {metadataError && (
+                <div
+                  className="emptyState errorState"
+                  style={{ marginTop: "12px" }}
+                >
+                  {metadataError}
+                </div>
+              )}
+
+              <div
+                className="commentBox"
+                style={{
+                  marginTop: "18px",
+                  padding: "16px",
+                }}
+              >
+                <span className="cardEyebrow">
+                  THUMBNAIL
+                </span>
+
+                <h3
+                  style={{
+                    marginTop: "8px",
+                  }}
+                >
+                  YouTube Thumbnail
+                </h3>
+
+                <p
+                  style={{
+                    marginTop: "6px",
+                    opacity: 0.7,
+                  }}
+                >
+                  Generate with AI or upload your
+                  own thumbnail. You can replace it
+                  before publishing.
+                </p>
+
+                {thumbnailReady && (
+                  <img
+                    key={thumbnailVersion}
+                    src={`/api/youtube/ai-studio/thumbnail?jobId=${encodeURIComponent(
+                      videoRenderResult.jobId
+                    )}&v=${thumbnailVersion}`}
+                    alt="YouTube thumbnail preview"
+                    style={{
+                      width: "100%",
+                      maxWidth: "640px",
+                      aspectRatio: "16 / 9",
+                      objectFit: "cover",
+                      display: "block",
+                      marginTop: "14px",
+                      borderRadius: "12px",
+                    }}
+                  />
+                )}
+
+                <div
+                  className="draftActions"
+                  style={{
+                    marginTop: "14px",
+                    display: "flex",
+                    gap: "10px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="secondaryButton"
+                    disabled
+                    title="AI thumbnail generation will be connected next"
+                    style={{
+                      background:
+                        "linear-gradient(135deg, rgba(124,58,237,0.18), rgba(59,130,246,0.12))",
+                      border:
+                        "1px solid rgba(139,92,246,0.35)",
+                      borderRadius: "12px",
+                      padding: "11px 16px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    AI Thumbnail ✦
+                  </button>
+
+                  <label
+                    className="secondaryButton"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      cursor:
+                        thumbnailUploading
+                          ? "not-allowed"
+                          : "pointer",
+                    }}
+                  >
+                    {thumbnailUploading
+                      ? "Uploading..."
+                      : thumbnailReady
+                        ? "Replace Thumbnail"
+                        : "Upload My Thumbnail"}
+
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={thumbnailUploading}
+                      style={{ display: "none" }}
+                      onChange={(event) => {
+                        const file =
+                          event.target.files?.[0];
+
+                        if (file) {
+                          uploadThumbnail(file);
+                        }
+
+                        event.currentTarget.value =
+                          "";
+                      }}
+                    />
+                  </label>
+
+                  {thumbnailReady && (
+                    <button
+                      type="button"
+                      className="secondaryButton"
+                      disabled={thumbnailUploading}
+                      onClick={removeThumbnail}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+
+                {thumbnailError && (
+                  <div
+                    className="emptyState errorState"
+                    style={{ marginTop: "12px" }}
+                  >
+                    {thumbnailError}
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gap: "14px",
+                  marginTop: "18px",
+                }}
+              >
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      marginBottom: "6px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Title
+                  </label>
+
+                  <input
+                    value={publishTitle}
+                    maxLength={100}
+                    placeholder="YouTube video title"
+                    onChange={(event) =>
+                      setPublishTitle(
+                        event.target.value
+                      )
+                    }
+                    style={{
+                      width: "100%",
+                    }}
+                  />
+
+                  <div
+                    style={{
+                      marginTop: "5px",
+                      fontSize: "12px",
+                      opacity: 0.65,
+                    }}
+                  >
+                    {publishTitle.length}/100
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      marginBottom: "6px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Description
+                  </label>
+
+                  <textarea
+                    value={publishDescription}
+                    maxLength={5000}
+                    rows={7}
+                    placeholder="YouTube description"
+                    onChange={(event) =>
+                      setPublishDescription(
+                        event.target.value
+                      )
+                    }
+                    style={{
+                      width: "100%",
+                      resize: "vertical",
+                    }}
+                  />
+
+                  <div
+                    style={{
+                      marginTop: "5px",
+                      fontSize: "12px",
+                      opacity: 0.65,
+                    }}
+                  >
+                    {publishDescription.length}/5000
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      marginBottom: "6px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Tags
+                  </label>
+
+                  <input
+                    value={publishTags}
+                    placeholder="ai, technology, documentary"
+                    onChange={(event) =>
+                      setPublishTags(
+                        event.target.value
+                      )
+                    }
+                    style={{
+                      width: "100%",
+                    }}
+                  />
+
+                  <div
+                    style={{
+                      marginTop: "5px",
+                      fontSize: "12px",
+                      opacity: 0.65,
+                    }}
+                  >
+                    Separate tags with commas.
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      marginBottom: "6px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Privacy
+                  </label>
+
+                  <select
+                    value={publishPrivacy}
+                    onChange={(event) =>
+                      setPublishPrivacy(
+                        event.target.value as
+                          | "private"
+                          | "unlisted"
+                          | "public"
+                      )
+                    }
+                    style={{
+                      width: "100%",
+                    }}
+                  >
+                    <option value="private">
+                      Private
+                    </option>
+                    <option value="unlisted">
+                      Unlisted
+                    </option>
+                    <option value="public">
+                      Public
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      marginBottom: "8px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Is this video made for kids?
+                  </label>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "14px",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <label>
+                      <input
+                        type="radio"
+                        name="publishMadeForKids"
+                        checked={
+                          publishMadeForKids ===
+                          true
+                        }
+                        onChange={() =>
+                          setPublishMadeForKids(
+                            true
+                          )
+                        }
+                      />{" "}
+                      Yes
+                    </label>
+
+                    <label>
+                      <input
+                        type="radio"
+                        name="publishMadeForKids"
+                        checked={
+                          publishMadeForKids ===
+                          false
+                        }
+                        onChange={() =>
+                          setPublishMadeForKids(
+                            false
+                          )
+                        }
+                      />{" "}
+                      No
+                    </label>
+                  </div>
+                </div>
+
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "10px",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={publishConfirmed}
+                    onChange={(event) =>
+                      setPublishConfirmed(
+                        event.target.checked
+                      )
+                    }
+                  />
+
+                  <span>
+                    I reviewed the final video and
+                    metadata and want Brahma to publish
+                    this video to my connected YouTube
+                    channel.
+                  </span>
+                </label>
+              </div>
+
+              {publishError && (
+                <div
+                  className="emptyState errorState"
+                  style={{ marginTop: "14px" }}
+                >
+                  {publishError}
+                </div>
+              )}
+
+              {publishResult && (
+                <div
+                  className="emptyState"
+                  style={{
+                    marginTop: "14px",
+                    textAlign: "left",
+                  }}
+                >
+                  <strong>
+                    Published to YouTube ✓
+                  </strong>
+
+                  <div
+                    style={{
+                      marginTop: "7px",
+                      opacity: 0.75,
+                    }}
+                  >
+                    {publishResult.title}
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: "7px",
+                    }}
+                  >
+                    <a
+                      href={publishResult.youtubeUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open on YouTube ↗
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {!videoRenderResult.publishedVideoId &&
+                !publishResult && (
+                  <div
+                    className="draftActions"
+                    style={{ marginTop: "18px" }}
+                  >
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      disabled={
+                        publishing ||
+                        !publishTitle.trim() ||
+                        publishMadeForKids === null ||
+                        !publishConfirmed
+                      }
+                      onClick={publishToYouTube}
+                    >
+                      {publishing
+                        ? "Publishing to YouTube..."
+                        : "Publish to YouTube"}
+                    </button>
+                  </div>
+                )}
+
+            </div>
+          )}
+
+          {videoRenderResult?.publishedVideoId && (
+            <div
+              className="commentBox"
+              style={{ marginTop: "18px" }}
+            >
+              <span className="cardEyebrow">
+                PUBLISHED ✓
+              </span>
+
+              <h3 style={{ marginTop: "10px" }}>
+                This render is published
+              </h3>
+
+              <p
+                style={{
+                  marginTop: "8px",
+                  opacity: 0.72,
+                }}
+              >
+                YouTube video{" "}
+                <strong>
+                  {videoRenderResult.publishedVideoId}
+                </strong>
+              </p>
+
+              <a
+                href={
+                  videoRenderResult.youtubeUrl ||
+                  `https://youtu.be/${videoRenderResult.publishedVideoId}`
+                }
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  display: "inline-block",
+                  marginTop: "10px",
+                }}
+              >
+                Open on YouTube ↗
+              </a>
+            </div>
+          )}
+
           {project.source_type === "growth" && (
             <div
               className="commentBox"

@@ -831,81 +831,10 @@ function calculateGrowthOpportunityScore(
   };
 }
 
-type Post = {
-  author: string;
-  role: string;
-  engagement: string;
-  topic: string;
-  summary: string;
-  url: string;
-  relevance_score?: number;
-  likes?: number;
-  comments?: number;
-};
 
-const drafts = [
-  {
-    author: "Ritik Jain",
-    reaction: "LIKE",
-    pattern: "T2",
-    comment:
-      "The interesting part is how quickly AI engineering is moving from experimentation into real production workflows. The hard part now seems less about generating output and more about building reliable systems around it.",
-  },
-  {
-    author: "Brian Houck",
-    reaction: "INSIGHT",
-    pattern: "T4",
-    comment:
-      "I think this is where the conversation gets interesting. AI can improve developer speed, but the engineering judgment behind what gets built still matters a lot.",
-  },
-];
 
-const platformConfig = {
-  linkedin: { label: "LinkedIn", icon: "in" },
-  youtube: { label: "YouTube", icon: "▶" },
-  telegram: { label: "Telegram", icon: "✈" },
-  x: { label: "X", icon: "𝕏" },
-} as const;
 
-const allPlatforms = ["linkedin", "youtube", "telegram", "x"] as const;
 
-const networkingOpportunities = [
-  {
-    title: "Software Engineering Professionals",
-    degree: "2nd-degree opportunity",
-    reason:
-      "Relevant to your software engineering and backend development goals.",
-    note: "Hi! I’m exploring software engineering and backend development. Would be great to connect and learn from your experience.",
-  },
-  {
-    title: "AI & ML Engineers",
-    degree: "2nd-degree opportunity",
-    reason:
-      "Strong match for your interest in AI-assisted engineering and practical AI systems.",
-    note: "Hi! I’m currently learning AI-assisted software engineering and would love to connect and follow your work.",
-  },
-  {
-    title: "Cloud & DevOps Engineers",
-    degree: "2nd-degree opportunity",
-    reason:
-      "Useful network category for your cloud and DevOps career direction.",
-    note: "Hi! I’m building my skills in cloud and DevOps and would love to connect and learn from your experience.",
-  },
-  {
-    title: "Cybersecurity Professionals",
-    degree: "2nd-degree opportunity",
-    reason:
-      "Matches your interest in combining software engineering with security knowledge.",
-    note: "Hi! I’m exploring software engineering with a growing interest in cybersecurity. Would be great to connect.",
-  },
-  {
-    title: "Full-Stack Developers",
-    degree: "2nd-degree opportunity",
-    reason:
-      "Relevant to your full-stack development learning path.",
-    note: "Hi! I’m currently learning full-stack development and would love to connect and learn from your experience.",
-  },
-];
 
 const youtubeRegions = [
   { code: "IN", name: "India" },
@@ -1058,20 +987,20 @@ export default function Home() {
     "overview" | "performance" | "learning" | "opportunities"
   >("overview");
 
-  const [copied, setCopied] = useState("");
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [editingDraft, setEditingDraft] = useState<string | null>(null);
-  const [skippedDrafts, setSkippedDrafts] = useState<string[]>([]);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [showAccountMenu, setShowAccountMenu] = useState(false);
-  const [showAddAccountMenu, setShowAddAccountMenu] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
   const [profileName, setProfileName] = useState("Aditya");
   const [greeting, setGreeting] = useState("Good evening");
   const [connectedAccounts, setConnectedAccounts] = useState<any[]>([]);
-  const [activePlatform, setActivePlatform] = useState("linkedin");
+
+  const [groqProvider, setGroqProvider] = useState<any>(null);
+  const [groqProviderLoading, setGroqProviderLoading] = useState(false);
+  const [groqProviderSaving, setGroqProviderSaving] = useState(false);
+  const [groqProviderRemoving, setGroqProviderRemoving] = useState(false);
+  const [groqApiKeyInput, setGroqApiKeyInput] = useState("");
+  const [showGroqKeyForm, setShowGroqKeyForm] = useState(false);
+  const [groqProviderError, setGroqProviderError] = useState("");
 
   const [trendScope, setTrendScope] = useState<"global" | "region">("global");
   const [trendDiscoveryMode, setTrendDiscoveryMode] = useState<
@@ -1271,10 +1200,7 @@ export default function Home() {
   const [trendError, setTrendError] = useState("");
 
   useEffect(() => {
-    if (
-      activePlatform !== "youtube" ||
-      activeTab !== "growth"
-    ) {
+    if (activeTab !== "growth") {
       return;
     }
 
@@ -1389,13 +1315,10 @@ export default function Home() {
     loadYouTubeGrowth();
 
     return () => controller.abort();
-  }, [activePlatform, activeTab]);
+  }, [activeTab]);
 
   useEffect(() => {
-    if (
-      activePlatform !== "youtube" ||
-      activeTab !== "videos"
-    ) {
+    if (activeTab !== "videos") {
       return;
     }
 
@@ -1457,7 +1380,6 @@ export default function Home() {
 
     return () => controller.abort();
   }, [
-    activePlatform,
     activeTab,
     youtubeVideosRefreshKey,
   ]);
@@ -2095,7 +2017,6 @@ export default function Home() {
 
   useEffect(() => {
     if (
-      activePlatform !== "youtube" ||
       activeTab !== "trends" ||
       trendScope !== "region" ||
       trendDiscoveryMode !== "popular"
@@ -2166,7 +2087,6 @@ export default function Home() {
 
     return () => controller.abort();
   }, [
-    activePlatform,
     activeTab,
     trendScope,
     trendRegion,
@@ -2175,10 +2095,7 @@ export default function Home() {
   ]);
 
   useEffect(() => {
-    if (
-      activePlatform !== "youtube" ||
-      activeTab !== "trends"
-    ) {
+    if (activeTab !== "trends") {
       return;
     }
 
@@ -2250,7 +2167,6 @@ export default function Home() {
 
     return () => controller.abort();
   }, [
-    activePlatform,
     activeTab,
     trendScope,
     trendRegion,
@@ -2298,54 +2214,138 @@ export default function Home() {
           setGreeting("Good night");
         }
 
-        const response = await fetch("/api/queue");
-
-        if (!response.ok) {
-          throw new Error("Failed to load queue");
-        }
-
-        const data = await response.json();
-
-        const mappedPosts: Post[] = (data.posts ?? []).map(
-          (post: any) => ({
-            author:
-              post.author?.name ??
-              post.author ??
-              "Unknown",
-            role:
-              post.author?.headline ??
-              post.author?.role ??
-              "LinkedIn Creator",
-            engagement: `${post.likes ?? 0} reactions · ${
-              post.comments ?? 0
-            } comments`,
-            topic: post.topic ?? "General",
-            summary:
-              post.text?.slice(0, 180) ??
-              post.summary ??
-              "Relevant discussion from your LinkedIn discovery queue.",
-            url:
-              post.url ??
-              post.linkedin_url ??
-              "#",
-            relevance_score:
-              post.relevance_score ?? 0,
-            likes: post.likes ?? 0,
-            comments: post.comments ?? 0,
-          })
-        );
-
-        setPosts(mappedPosts);
       } catch (err) {
-        console.error(err);
-        setError("Unable to load today's queue");
-      } finally {
-        setLoading(false);
+        console.error("Dashboard load error:", err);
       }
     }
 
     loadDashboard();
   }, [router, supabase]);
+
+  async function loadGroqProvider() {
+    setGroqProviderLoading(true);
+    setGroqProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/groq",
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ?? "Failed to load Groq connection."
+        );
+      }
+
+      setGroqProvider(data);
+    } catch (error) {
+      setGroqProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load Groq connection."
+      );
+    } finally {
+      setGroqProviderLoading(false);
+    }
+  }
+
+  async function saveGroqProvider() {
+    const apiKey = groqApiKeyInput.trim();
+
+    if (!apiKey) {
+      setGroqProviderError(
+        "Enter your Groq API key."
+      );
+      return;
+    }
+
+    setGroqProviderSaving(true);
+    setGroqProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/groq",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            apiKey,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ?? "Failed to connect Groq."
+        );
+      }
+
+      setGroqApiKeyInput("");
+      setShowGroqKeyForm(false);
+
+      await loadGroqProvider();
+    } catch (error) {
+      setGroqProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to connect Groq."
+      );
+    } finally {
+      setGroqProviderSaving(false);
+    }
+  }
+
+  async function removeGroqProvider() {
+    setGroqProviderRemoving(true);
+    setGroqProviderError("");
+
+    try {
+      const response = await fetch(
+        "/api/ai-providers/groq",
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ?? "Failed to remove Groq connection."
+        );
+      }
+
+      setGroqProvider(null);
+      setGroqApiKeyInput("");
+      setShowGroqKeyForm(false);
+
+      await loadGroqProvider();
+    } catch (error) {
+      setGroqProviderError(
+        error instanceof Error
+          ? error.message
+          : "Failed to remove Groq connection."
+      );
+    } finally {
+      setGroqProviderRemoving(false);
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === "providers") {
+      loadGroqProvider();
+    }
+  }, [activeTab]);
 
   async function loadSavedYoutubeProjects() {
     setSavedProjectsLoading(true);
@@ -2710,42 +2710,36 @@ export default function Home() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
 
-    const platform = params.get("platform");
     const tab = params.get("tab");
 
     const youtubeTabs = [
       "overview",
+      "providers",
       "videos",
       "trends",
       "ai-studio",
       "growth",
       "comments",
       "analytics",
+      "settings",
     ];
 
-    if (
-      platform === "youtube" &&
-      tab &&
-      youtubeTabs.includes(tab)
-    ) {
-      setActivePlatform("youtube");
+    if (tab && youtubeTabs.includes(tab)) {
       setActiveTab(tab);
     }
   }, []);
 
   useEffect(() => {
-    if (activePlatform !== "youtube") {
-      return;
-    }
-
     const youtubeTabs = [
       "overview",
+      "providers",
       "videos",
       "trends",
       "ai-studio",
       "growth",
       "comments",
       "analytics",
+      "settings",
     ];
 
     if (!youtubeTabs.includes(activeTab)) {
@@ -2766,27 +2760,17 @@ export default function Home() {
       "",
       nextUrl
     );
-  }, [activePlatform, activeTab]);
+  }, [activeTab]);
 
   useEffect(() => {
     if (
-      activePlatform !== "youtube" ||
       !["growth", "ai-studio"].includes(activeTab)
     ) {
       return;
     }
 
     loadSavedYoutubeProjects();
-  }, [activePlatform, activeTab]);
-
-  function copyText(text: string, label: string) {
-    navigator.clipboard.writeText(text);
-    setCopied(label);
-
-    setTimeout(() => {
-      setCopied("");
-    }, 1500);
-  }
+  }, [activeTab]);
 
   async function handleLogout() {
     const { error } = await supabase.auth.signOut();
@@ -2801,18 +2785,6 @@ export default function Home() {
     router.replace("/login");
     router.refresh();
   }
-
-  function openLinkedIn(url: string) {
-    if (!url || url === "#") {
-      return;
-    }
-
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
-
-  
-
-
 
   async function openGrowthIdeaInAIStudio(
     recommendation: GrowthRecommendation
@@ -3991,125 +3963,78 @@ export default function Home() {
           <div className="brandMark">A</div>
 
           <div>
-            <strong>Automation Hub</strong>
-            <span>Multi-platform</span>
+            <strong>BRAHMA</strong>
+            <span>YouTube Automation</span>
           </div>
         </div>
 
         <div className="sidebarSection">
           <span className="sidebarLabel">Workspace</span>
 
-          {activePlatform === "youtube" ? (
-            <>
-              <button
-                className={`navItem ${activeTab === "overview" ? "active" : ""}`}
-                onClick={() => setActiveTab("overview")}
-              >
-                <span>⌂</span>
-                Overview
-              </button>
+          <button
+            className={`navItem ${activeTab === "overview" ? "active" : ""}`}
+            onClick={() => setActiveTab("overview")}
+          >
+            <span>⌂</span>
+            Overview
+          </button>
 
-              <button
-                className={`navItem ${activeTab === "videos" ? "active" : ""}`}
-                onClick={() => setActiveTab("videos")}
-              >
-                <span>▶</span>
-                Videos
-              </button>
+          <button
+            className={`navItem ${activeTab === "providers" ? "active" : ""}`}
+            onClick={() => setActiveTab("providers")}
+          >
+            <span>◈</span>
+            AI Providers
+          </button>
 
-              <button
-                className={`navItem ${activeTab === "trends" ? "active" : ""}`}
-                onClick={() => setActiveTab("trends")}
-              >
-                <span>↗</span>
-                Trends
-              </button>
+          <button
+            className={`navItem ${activeTab === "videos" ? "active" : ""}`}
+            onClick={() => setActiveTab("videos")}
+          >
+            <span>▶</span>
+            Videos
+          </button>
 
-              <button
-                className={`navItem ${activeTab === "ai-studio" ? "active" : ""}`}
-                onClick={() => setActiveTab("ai-studio")}
-              >
-                <span>✦</span>
-                AI Studio
-              </button>
+          <button
+            className={`navItem ${activeTab === "trends" ? "active" : ""}`}
+            onClick={() => setActiveTab("trends")}
+          >
+            <span>↗</span>
+            Trends
+          </button>
 
-              <button
-                className={`navItem ${activeTab === "growth" ? "active" : ""}`}
-                onClick={() => setActiveTab("growth")}
-              >
-                <span>↑</span>
-                Growth
-              </button>
+          <button
+            className={`navItem ${activeTab === "ai-studio" ? "active" : ""}`}
+            onClick={() => setActiveTab("ai-studio")}
+          >
+            <span>✦</span>
+            AI Studio
+          </button>
 
-              <button
-                className={`navItem ${activeTab === "comments" ? "active" : ""}`}
-                onClick={() => setActiveTab("comments")}
-              >
-                <span>◌</span>
-                Comments
-              </button>
+          <button
+            className={`navItem ${activeTab === "growth" ? "active" : ""}`}
+            onClick={() => setActiveTab("growth")}
+          >
+            <span>↑</span>
+            Growth
+          </button>
 
-              <button
-                className={`navItem ${activeTab === "analytics" ? "active" : ""}`}
-                onClick={() => setActiveTab("analytics")}
-              >
-                <span>▥</span>
-                Analytics
-              </button>
-            </>
-          ) : activePlatform === "linkedin" ? (
-            <>
-              <button
-                className={`navItem ${activeTab === "overview" ? "active" : ""}`}
-                onClick={() => setActiveTab("overview")}
-              >
-                <span>⌂</span>
-                Overview
-              </button>
+          <button
+            className={`navItem ${activeTab === "comments" ? "active" : ""}`}
+            onClick={() => setActiveTab("comments")}
+          >
+            <span>◌</span>
+            Comments
+          </button>
 
-              <button
-                className={`navItem ${activeTab === "posts" ? "active" : ""}`}
-                onClick={() => setActiveTab("posts")}
-              >
-                <span>◫</span>
-                Posts
-                <small>5</small>
-              </button>
+          <button
+            className={`navItem ${activeTab === "analytics" ? "active" : ""}`}
+            onClick={() => setActiveTab("analytics")}
+          >
+            <span>▥</span>
+            Analytics
+          </button>
 
-              <button
-                className={`navItem ${activeTab === "comments" ? "active" : ""}`}
-                onClick={() => setActiveTab("comments")}
-              >
-                <span>◌</span>
-                Comments
-                <small>2</small>
-              </button>
-
-              <button
-                className={`navItem ${activeTab === "networking" ? "active" : ""}`}
-                onClick={() => setActiveTab("networking")}
-              >
-                <span>◎</span>
-                Networking
-              </button>
-
-              <button
-                className={`navItem ${activeTab === "messages" ? "active" : ""}`}
-                onClick={() => setActiveTab("messages")}
-              >
-                <span>✉</span>
-                Messages
-              </button>
-            </>
-          ) : (
-            <button
-              className={`navItem ${activeTab === "overview" ? "active" : ""}`}
-              onClick={() => setActiveTab("overview")}
-            >
-              <span>⌂</span>
-              Overview
-            </button>
-          )}
         </div>
 
         <div className="sidebarSection">
@@ -4136,10 +4061,9 @@ export default function Home() {
         <div className="accountSwitcher">
           <button
             className="accountSwitcherTrigger"
-            onClick={() => {
-              setShowAccountMenu(!showAccountMenu);
-              setShowAddAccountMenu(false);
-            }}
+            onClick={() =>
+              setShowAccountMenu(!showAccountMenu)
+            }
           >
             <div className="profileAvatar">
               {profileName.charAt(0).toUpperCase()}
@@ -4147,7 +4071,7 @@ export default function Home() {
 
             <div className="profileDetails">
               <strong>{profileName}</strong>
-              <span>Workspace owner</span>
+              <span>Brahma workspace</span>
             </div>
 
             <span className="accountChevron">
@@ -4158,149 +4082,34 @@ export default function Home() {
           {showAccountMenu && (
             <div className="accountMenu">
               <div className="accountMenuLabel">
-                Connected accounts
+                Account
               </div>
 
-              {(() => {
-                const activeConfig =
-                  platformConfig[
-                    activePlatform as keyof typeof platformConfig
-                  ];
+              <div className="accountMenuItem activeAccount">
+                <span className="accountMenuIcon">
+                  ▶
+                </span>
 
-                const connectedPlatformNames = connectedAccounts.map(
-                  (account) => account.platform
-                );
+                <div>
+                  <strong>YouTube</strong>
+                  <small>
+                    {connectedAccounts.find(
+                      (account) =>
+                        account.platform === "youtube"
+                    )?.platform_username ||
+                      "YouTube workspace"}
+                  </small>
+                </div>
 
-                const activeAccount = connectedAccounts.find(
-                  (account) => account.platform === activePlatform
-                );
-
-                const otherAccounts = connectedAccounts.filter(
-                  (account) => account.platform !== activePlatform
-                );
-
-                const availablePlatforms = allPlatforms.filter(
-                  (platform) =>
-                    platform !== activePlatform &&
-                    !connectedPlatformNames.includes(platform)
-                );
-
-                return (
-                  <>
-                    <button className="accountMenuItem activeAccount">
-                      <span className="accountMenuIcon">
-                        {activeConfig.icon}
-                      </span>
-
-                      <div>
-                        <strong>{activeConfig.label}</strong>
-                        <small>
-                          {activeAccount
-                            ? activeAccount.platform_username ||
-                              "Connected"
-                            : "Setup required"}
-                        </small>
-                      </div>
-
-                      <span className="connectedCheck">
-                        {activeAccount ? "✓" : "›"}
-                      </span>
-                    </button>
-
-                    {otherAccounts.map((account) => {
-                      const config =
-                        platformConfig[
-                          account.platform as keyof typeof platformConfig
-                        ];
-
-                      if (!config) {
-                        return null;
-                      }
-
-                      return (
-                        <button
-                          key={account.platform}
-                          className="accountMenuItem"
-                          onClick={() => {
-                            setActivePlatform(account.platform);
-                            setActiveTab("overview");
-                            setShowAccountMenu(false);
-                            setShowAddAccountMenu(false);
-                          }}
-                        >
-                          <span className="accountMenuIcon">
-                            {config.icon}
-                          </span>
-
-                          <div>
-                            <strong>{config.label}</strong>
-                            <small>
-                              {account.platform_username || "Connected"}
-                            </small>
-                          </div>
-
-                          <span>›</span>
-                        </button>
-                      );
-                    })}
-
-
-
-
-
-                    {availablePlatforms.length > 0 && (
-                      <>
-                        <button
-                          className="accountMenuItem"
-                          onClick={() =>
-                            setShowAddAccountMenu(!showAddAccountMenu)
-                          }
-                        >
-                          <span className="accountMenuIcon">＋</span>
-
-                          <div>
-                            <strong>Add account</strong>
-                            <small>Connect another platform</small>
-                          </div>
-
-                          <span>
-                            {showAddAccountMenu ? "▲" : "▼"}
-                          </span>
-                        </button>
-
-                        {showAddAccountMenu && (
-                          <div className="addAccountMenu">
-                            {availablePlatforms.map((platform) => {
-                              const config = platformConfig[platform];
-
-                              return (
-                                <button
-                                  key={platform}
-                                  onClick={() => {
-                                    if (platform === "youtube") {
-                                      window.location.href =
-                                        "/api/connect/youtube";
-                                      return;
-                                    }
-
-                                    setActivePlatform(platform);
-                                    setActiveTab("overview");
-                                    setShowAccountMenu(false);
-                                    setShowAddAccountMenu(false);
-                                  }}
-                                >
-                                  <span>{config.icon}</span>
-                                  {config.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </>
-                );
-              })()}
+                <span className="connectedCheck">
+                  {connectedAccounts.some(
+                    (account) =>
+                      account.platform === "youtube"
+                  )
+                    ? "✓"
+                    : "›"}
+                </span>
+              </div>
 
               <div className="accountMenuDivider" />
 
@@ -4311,22 +4120,26 @@ export default function Home() {
                   setShowLogoutConfirm(true);
                 }}
               >
-                <span className="accountMenuIcon">↪</span>
+                <span className="accountMenuIcon">
+                  ↪
+                </span>
 
                 <div>
                   <strong>Log out</strong>
-                  <small>Sign out of Automation Hub</small>
+                  <small>
+                    Sign out of Brahma
+                  </small>
                 </div>
               </button>
             </div>
           )}
         </div>
+
       </aside>
 
       <main className="mainContent">
         <header
           className={`topbar ${
-            activePlatform === "youtube" &&
             activeTab === "videos" &&
             selectedYouTubeAnalyticsVideo
               ? "analyticsTopbarHidden"
@@ -4340,15 +4153,13 @@ export default function Home() {
             </h1>
 
             <p className="activePlatformContext">
-              {platformConfig[
-                activePlatform as keyof typeof platformConfig
-              ]?.label || "Automation Hub"}
+              YouTube
               {connectedAccounts.find(
-                (account) => account.platform === activePlatform
+                (account) => account.platform === "youtube"
               )?.platform_username
                 ? ` · ${
                     connectedAccounts.find(
-                      (account) => account.platform === activePlatform
+                      (account) => account.platform === "youtube"
                     )?.platform_username
                   }`
                 : ""}
@@ -4361,7 +4172,7 @@ export default function Home() {
           </div>
         </header>
 
-        {activeTab === "growth" && activePlatform === "youtube" && (
+        {activeTab === "growth" && (
           <section className="platformWorkspace growthWorkspace">
             {youtubeGrowthLoading && !youtubeGrowthData && (
               <div className="youtubeComingSoon">
@@ -7771,7 +7582,282 @@ export default function Home() {
           </section>
         )}
 
-        {activeTab === "videos" && activePlatform === "youtube" && (
+        {activeTab === "providers" && (
+            <section className="platformWorkspace">
+              <div className="platformHero">
+                <div>
+                  <span className="cardEyebrow">
+                    AI PROVIDERS
+                  </span>
+
+                  <h2>
+                    Connect your own AI accounts
+                  </h2>
+
+                  <p>
+                    Brahma uses your connected providers for
+                    generation while keeping you in control
+                    of usage and billing.
+                  </p>
+                </div>
+
+                <div className="platformStatus">
+                  Provider Hub
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns:
+                    "repeat(auto-fit, minmax(260px, 1fr))",
+                  gap: "16px",
+                  marginTop: "18px",
+                }}
+              >
+                <div className="youtubeComingSoon">
+                  <span className="cardEyebrow">
+                    YOUTUBE
+                  </span>
+
+                  <h3>
+                    {connectedAccounts.some(
+                      (account) =>
+                        account.platform === "youtube"
+                    )
+                      ? "Connected ✓"
+                      : "Not connected"}
+                  </h3>
+
+                  <p>
+                    Publishing, analytics and channel data.
+                  </p>
+
+                  <a
+                    href="/api/connect/youtube"
+                    className="secondaryButton"
+                  >
+                    {connectedAccounts.some(
+                      (account) =>
+                        account.platform === "youtube"
+                    )
+                      ? "Reconnect YouTube"
+                      : "Connect YouTube"}
+                  </a>
+                </div>
+
+                <div className="youtubeComingSoon">
+                  <span className="cardEyebrow">
+                    GROQ
+                  </span>
+
+                  <h3>
+                    {groqProviderLoading
+                      ? "Checking connection..."
+                      : groqProvider?.connected
+                        ? "Connected ✓"
+                        : "Personal AI Key"}
+                  </h3>
+
+                  <p>
+                    Use your own Groq API key for scripts,
+                    metadata and AI reasoning.
+                  </p>
+
+                  {groqProvider?.connected &&
+                    groqProvider?.credential?.secret_preview && (
+                      <div
+                        style={{
+                          marginBottom: "14px",
+                          padding: "10px 12px",
+                          borderRadius: "10px",
+                          border:
+                            "1px solid rgba(255,255,255,0.10)",
+                          background:
+                            "rgba(255,255,255,0.04)",
+                        }}
+                      >
+                        <small
+                          style={{
+                            display: "block",
+                            opacity: 0.6,
+                            marginBottom: "4px",
+                          }}
+                        >
+                          Connected key
+                        </small>
+
+                        <strong>
+                          {
+                            groqProvider.credential
+                              .secret_preview
+                          }
+                        </strong>
+                      </div>
+                    )}
+
+                  {showGroqKeyForm && (
+                    <div
+                      style={{
+                        display: "grid",
+                        gap: "10px",
+                        marginBottom: "12px",
+                      }}
+                    >
+                      <input
+                        type="password"
+                        value={groqApiKeyInput}
+                        onChange={(event) =>
+                          setGroqApiKeyInput(
+                            event.target.value
+                          )
+                        }
+                        placeholder="Paste Groq API key"
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={groqProviderSaving}
+                        style={{
+                          width: "100%",
+                          padding: "11px 12px",
+                          borderRadius: "10px",
+                          border:
+                            "1px solid rgba(255,255,255,0.12)",
+                          background:
+                            "rgba(255,255,255,0.05)",
+                          color: "inherit",
+                        }}
+                      />
+
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="primaryButton"
+                          onClick={saveGroqProvider}
+                          disabled={
+                            groqProviderSaving ||
+                            !groqApiKeyInput.trim()
+                          }
+                        >
+                          {groqProviderSaving
+                            ? "Verifying..."
+                            : groqProvider?.connected
+                              ? "Verify & Replace"
+                              : "Verify & Connect"}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="secondaryButton"
+                          onClick={() => {
+                            setShowGroqKeyForm(false);
+                            setGroqApiKeyInput("");
+                            setGroqProviderError("");
+                          }}
+                          disabled={groqProviderSaving}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!showGroqKeyForm && (
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className={
+                          groqProvider?.connected
+                            ? "secondaryButton"
+                            : "primaryButton"
+                        }
+                        onClick={() => {
+                          setGroqProviderError("");
+                          setShowGroqKeyForm(true);
+                        }}
+                        disabled={groqProviderLoading}
+                      >
+                        {groqProvider?.connected
+                          ? "Replace Key"
+                          : "Add Groq Key"}
+                      </button>
+
+                      {groqProvider?.connected && (
+                        <button
+                          type="button"
+                          className="secondaryButton"
+                          onClick={removeGroqProvider}
+                          disabled={groqProviderRemoving}
+                        >
+                          {groqProviderRemoving
+                            ? "Removing..."
+                            : "Remove"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {groqProviderError && (
+                    <p
+                      style={{
+                        marginTop: "12px",
+                        marginBottom: 0,
+                        fontSize: "13px",
+                        color: "#fca5a5",
+                      }}
+                    >
+                      {groqProviderError}
+                    </p>
+                  )}
+
+                  <small
+                    style={{
+                      display: "block",
+                      marginTop: "12px",
+                      opacity: 0.55,
+                    }}
+                  >
+                    Your full key is never displayed after
+                    connection.
+                  </small>
+                </div>
+
+                <div className="youtubeComingSoon">
+                  <span className="cardEyebrow">
+                    POLLINATIONS
+                  </span>
+
+                  <h3>Personal Image Account</h3>
+
+                  <p>
+                    Connect your Pollinations account for
+                    thumbnails and image generation.
+                  </p>
+
+                  <button
+                    type="button"
+                    className="secondaryButton"
+                    disabled
+                  >
+                    Connect Pollinations
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+        {activeTab === "videos" && (
           <section className="platformWorkspace">
             {youtubeVideosLoading && !youtubeVideosData && (
               <div className="youtubeComingSoon">
@@ -10042,7 +10128,7 @@ export default function Home() {
           </section>
         )}
 
-        {activeTab === "overview" && activePlatform === "youtube" && (
+        {activeTab === "overview" && (
           <section className="platformWorkspace">
             <div className="platformHero">
               <div>
@@ -10074,331 +10160,7 @@ export default function Home() {
           </section>
         )}
 
-        {activeTab === "overview" &&
-          (activePlatform === "x" || activePlatform === "telegram") && (
-            <section className="platformWorkspace">
-              <div className="platformHero">
-                <div>
-                  <span className="cardEyebrow">
-                    {platformConfig[
-                      activePlatform as keyof typeof platformConfig
-                    ]?.label.toUpperCase()} WORKSPACE
-                  </span>
-
-                  <h2>
-                    {platformConfig[
-                      activePlatform as keyof typeof platformConfig
-                    ]?.label}
-                  </h2>
-
-                  <p>
-                    This platform is not connected yet. Connect the account to
-                    unlock its automation workspace.
-                  </p>
-                </div>
-
-                <div className="platformStatus">
-                  Setup required
-                </div>
-              </div>
-            </section>
-          )}
-
-        {activeTab === "overview" && activePlatform === "linkedin" && (
-          <>
-            <section className="reviewCard">
-              <div className="reviewCopy">
-                <span className="cardEyebrow">
-                  DAILY REVIEW
-                </span>
-
-                <h2>Your LinkedIn queue is ready.</h2>
-
-                <p>
-                  Review the strongest conversations discovered today,
-                  refine AI drafts, and approve only what you want to
-                  publish.
-                </p>
-
-                <div className="reviewActions">
-                  <button
-                    className="primaryButton"
-                    onClick={() => setActiveTab("posts")}
-                  >
-                    Review posts →
-                  </button>
-
-                  <button
-                    className="secondaryButton"
-                    onClick={() => setActiveTab("comments")}
-                  >
-                    Review drafts
-                  </button>
-                </div>
-              </div>
-
-              <div className="reviewVisual">
-                <div className="reviewCircle">
-                  <strong>{posts.length || 5}</strong>
-                  <span>posts</span>
-                </div>
-              </div>
-            </section>
-
-            <section className="workflowSection">
-              <div className="sectionHeading">
-                <div>
-                  <span className="cardEyebrow">
-                    WORKFLOW
-                  </span>
-                  <h2>From discovery to approval</h2>
-                </div>
-              </div>
-
-              <div className="workflow">
-                <div className="workflowStep complete">
-                  <span className="workflowNumber">01</span>
-                  <div>
-                    <strong>Discover</strong>
-                    <small>Find relevant conversations</small>
-                  </div>
-                </div>
-
-                <div className="workflowLine" />
-
-                <div className="workflowStep complete">
-                  <span className="workflowNumber">02</span>
-                  <div>
-                    <strong>Draft</strong>
-                    <small>Prepare contextual responses</small>
-                  </div>
-                </div>
-
-                <div className="workflowLine" />
-
-                <div className="workflowStep">
-                  <span className="workflowNumber">03</span>
-                  <div>
-                    <strong>Validate</strong>
-                    <small>Check length and quality</small>
-                  </div>
-                </div>
-
-                <div className="workflowLine" />
-
-                <div className="workflowStep">
-                  <span className="workflowNumber">04</span>
-                  <div>
-                    <strong>Approve</strong>
-                    <small>You make the final decision</small>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section className="statsGrid">
-              <div className="statCard">
-                <span>Posts discovered</span>
-                <strong>{posts.length || 0}</strong>
-                <small>Today</small>
-              </div>
-
-              <div className="statCard">
-                <span>Comments drafted</span>
-                <strong>2</strong>
-                <small>Awaiting review</small>
-              </div>
-
-              <div className="statCard">
-                <span>Publishing mode</span>
-                <strong>Manual</strong>
-                <small>Approval required</small>
-              </div>
-            </section>
-
-            <section className="contentSection">
-              <div className="sectionHeading">
-                <div>
-                  <span className="cardEyebrow">
-                    PRIORITY QUEUE
-                  </span>
-
-                  <h2>Best conversations today</h2>
-                </div>
-
-                <button
-                  className="textButton"
-                  onClick={() => setActiveTab("posts")}
-                >
-                  View all →
-                </button>
-              </div>
-
-              {loading ? (
-                <div className="emptyState">
-                  Loading today&apos;s queue...
-                </div>
-              ) : error ? (
-                <div className="emptyState errorState">
-                  {error}
-                </div>
-              ) : posts.length === 0 ? (
-                <div className="emptyState">
-                  No posts available right now.
-                </div>
-              ) : (
-                <div className="postList">
-                  {posts.slice(0, 4).map((post) => (
-                    <article
-                      className="postCard"
-                      key={`${post.author}-${post.url}-${post.relevance_score ?? 0}`}
-                    >
-                      <div className="postHeader">
-                        <div className="postAvatar">
-                          {post.author
-                            .charAt(0)
-                            .toUpperCase()}
-                        </div>
-
-                        <div>
-                          <strong>{post.author}</strong>
-                          <span>{post.role}</span>
-                        </div>
-
-                        <span className="scoreBadge">
-                          {Math.round(
-                            post.relevance_score ?? 0
-                          )}
-                        </span>
-                      </div>
-
-                      <div className="postTopic">
-                        {post.topic}
-                      </div>
-
-                      <p>{post.summary}</p>
-
-                      <div className="postMeta">
-                        <span>{post.engagement}</span>
-                      </div>
-
-                      <div className="postActions">
-                        <button
-                          className="secondaryButton"
-                          onClick={() =>
-                            openLinkedIn(post.url)
-                          }
-                        >
-                          Open LinkedIn
-                        </button>
-
-                        <button
-                          className="primaryButton"
-                          onClick={() =>
-                            copyText(
-                              post.url,
-                              post.author
-                            )
-                          }
-                        >
-                          {copied === post.author
-                            ? "Copied"
-                            : "Copy link"}
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
-          </>
-        )}
-
-        {activeTab === "posts" && (
-          <section className="contentSection">
-            <div className="pageIntro">
-              <span className="cardEyebrow">
-                DISCOVERY QUEUE
-              </span>
-              <h2>Today&apos;s LinkedIn posts</h2>
-              <p>
-                Ranked by relevance, discussion quality,
-                engagement and conversation potential.
-              </p>
-            </div>
-
-            {loading ? (
-              <div className="emptyState">
-                Loading posts...
-              </div>
-            ) : (
-              <div className="postList">
-                {posts.map((post) => (
-                  <article
-                    className="postCard"
-                    key={`${post.author}-${post.url}-${post.relevance_score ?? 0}`}
-                  >
-                    <div className="postHeader">
-                      <div className="postAvatar">
-                        {post.author
-                          .charAt(0)
-                          .toUpperCase()}
-                      </div>
-
-                      <div>
-                        <strong>{post.author}</strong>
-                        <span>{post.role}</span>
-                      </div>
-
-                      <span className="scoreBadge">
-                        {Math.round(
-                          post.relevance_score ?? 0
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="postTopic">
-                      {post.topic}
-                    </div>
-
-                    <p>{post.summary}</p>
-
-                    <div className="postMeta">
-                      <span>{post.engagement}</span>
-                    </div>
-
-                    <div className="postActions">
-                      <button
-                        className="secondaryButton"
-                        onClick={() =>
-                          openLinkedIn(post.url)
-                        }
-                      >
-                        Open LinkedIn
-                      </button>
-
-                      <button
-                        className="primaryButton"
-                        onClick={() =>
-                          copyText(
-                            post.url,
-                            post.author
-                          )
-                        }
-                      >
-                        {copied === post.author
-                          ? "Copied"
-                          : "Copy link"}
-                      </button>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-
-        {activeTab === "trends" && activePlatform === "youtube" && (
+        {activeTab === "trends" && (
           <section className="contentSection">
             <div className="pageIntro">
               <span className="cardEyebrow">GLOBAL TREND SCOUT</span>
@@ -11127,7 +10889,7 @@ export default function Home() {
           </section>
         )}
 
-        {activeTab === "ai-studio" && activePlatform === "youtube" && (
+        {activeTab === "ai-studio" && (
           <section className="contentSection">
             <div className="pageIntro">
               <span className="cardEyebrow">YOUTUBE AI STUDIO</span>
@@ -11649,7 +11411,7 @@ export default function Home() {
           </section>
         )}
 
-        {activeTab === "comments" && activePlatform === "youtube" && (
+        {activeTab === "comments" && (
           <section className="contentSection">
             <div className="pageIntro">
               <span className="cardEyebrow">YOUTUBE COMMENTS</span>
@@ -11669,224 +11431,6 @@ export default function Home() {
                 here using authenticated YouTube data.
               </p>
             </div>
-          </section>
-        )}
-
-        {activeTab === "comments" && activePlatform === "linkedin" && (
-          <section className="contentSection">
-            <div className="pageIntro">
-              <span className="cardEyebrow">
-                AI DRAFTS
-              </span>
-
-              <h2>Comments awaiting review</h2>
-
-              <p>
-                AI prepares the response. You decide
-                whether it should be used.
-              </p>
-            </div>
-
-            <div className="draftList">
-              {drafts
-                .filter(
-                  (draft) =>
-                    !skippedDrafts.includes(
-                      draft.author
-                    )
-                )
-                .map((draft) => (
-                  <article
-                    className="draftCard"
-                    key={draft.author}
-                  >
-                    <div className="draftHeader">
-                      <div>
-                        <strong>{draft.author}</strong>
-
-                        <div className="draftTags">
-                          <span>{draft.reaction}</span>
-                          <span>{draft.pattern}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {editingDraft === draft.author ? (
-                      <textarea
-                        id={`edit-${draft.author}`}
-                        defaultValue={draft.comment}
-                        className="draftTextarea"
-                      />
-                    ) : (
-                      <div className="commentBox">
-                        {draft.comment}
-                      </div>
-                    )}
-
-                    <div className="draftActions">
-                      {editingDraft === draft.author ? (
-                        <button
-                          className="primaryButton"
-                          onClick={() => {
-                            const textarea =
-                              document.getElementById(
-                                `edit-${draft.author}`
-                              ) as HTMLTextAreaElement;
-
-                            if (textarea) {
-                              draft.comment =
-                                textarea.value;
-                            }
-
-                            setEditingDraft(null);
-                          }}
-                        >
-                          Save
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            className="secondaryButton"
-                            onClick={() =>
-                              copyText(
-                                draft.comment,
-                                draft.author
-                              )
-                            }
-                          >
-                            {copied === draft.author
-                              ? "Copied"
-                              : "Copy comment"}
-                          </button>
-
-                          <button
-                            className="secondaryButton"
-                            onClick={() =>
-                              setEditingDraft(
-                                draft.author
-                              )
-                            }
-                          >
-                            Edit
-                          </button>
-
-                          <button
-                            className="dangerButton"
-                            onClick={() =>
-                              setSkippedDrafts([
-                                ...skippedDrafts,
-                                draft.author,
-                              ])
-                            }
-                          >
-                            Skip
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </article>
-                ))}
-            </div>
-          </section>
-        )}
-
-        {activeTab === "networking" && (
-          <section className="contentSection">
-            <div className="pageIntro">
-              <span className="cardEyebrow">
-                NETWORKING
-              </span>
-
-              <h2>Daily networking opportunities</h2>
-
-              <p>
-                Suggested people and connection notes.
-                You remain in control of every request.
-              </p>
-            </div>
-
-            <div className="networkList">
-              {networkingOpportunities.map(
-                (opportunity) => (
-                  <article
-                    className="networkCard"
-                    key={opportunity.title}
-                  >
-                    <div className="networkTop">
-                      <div className="networkAvatar">
-                        {opportunity.title
-                          .charAt(0)
-                          .toUpperCase()}
-                      </div>
-
-                      <div>
-                        <strong>
-                          {opportunity.title}
-                        </strong>
-
-                        <span>
-                          {opportunity.degree}
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="networkReason">
-                      {opportunity.reason}
-                    </p>
-
-                    <div className="commentBox">
-                      {opportunity.note}
-                    </div>
-
-                    <div className="draftActions">
-                      <button
-                        className="secondaryButton"
-                        onClick={() =>
-                          copyText(
-                            opportunity.note,
-                            opportunity.title
-                          )
-                        }
-                      >
-                        {copied ===
-                        opportunity.title
-                          ? "Copied"
-                          : "Copy note"}
-                      </button>
-
-                      <button
-                        className="primaryButton"
-                        onClick={() =>
-                          openLinkedIn(
-                            "https://www.linkedin.com/"
-                          )
-                        }
-                      >
-                        Open LinkedIn
-                      </button>
-                    </div>
-                  </article>
-                )
-              )}
-            </div>
-          </section>
-        )}
-
-        {activeTab === "messages" && (
-          <section className="comingSoon">
-            <div className="comingSoonIcon">✉</div>
-
-            <span className="cardEyebrow">
-              MESSAGES
-            </span>
-
-            <h2>Personalized messaging is coming.</h2>
-
-            <p>
-              The workspace will prepare personalized
-              messages while keeping sending under your
-              control.
-            </p>
           </section>
         )}
 

@@ -1,0 +1,359 @@
+import { NextResponse } from "next/server";
+
+import { createClient } from "@/lib/supabase/server";
+
+type GenerateMetadataRequest = {
+  projectId?: string;
+};
+
+const outputSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    title: {
+      type: "string",
+    },
+    description: {
+      type: "string",
+    },
+    tags: {
+      type: "array",
+      minItems: 3,
+      maxItems: 15,
+      items: {
+        type: "string",
+      },
+    },
+  },
+  required: [
+    "title",
+    "description",
+    "tags",
+  ],
+};
+
+export async function POST(request: Request) {
+  try {
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const apiKey = process.env.GROQ_API_KEY;
+
+    if (!apiKey) {
+      return NextResponse.json(
+        {
+          error:
+            "AI generation is not configured.",
+        },
+        { status: 503 }
+      );
+    }
+
+    const body =
+      (await request.json()) as GenerateMetadataRequest;
+
+    const projectId =
+      body.projectId?.trim() ?? "";
+
+    if (!projectId) {
+      return NextResponse.json(
+        {
+          error:
+            "Approved project ID is required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const {
+      data: project,
+      error: projectError,
+    } = await supabase
+      .from("youtube_ai_projects")
+      .select(`
+        id,
+        source_type,
+        source_video_title,
+        source_channel_title,
+        cluster_keywords,
+        recommended_angle,
+        why_this_angle,
+        generated_script,
+        status,
+        render_result
+      `)
+      .eq("id", projectId)
+      .eq("user_id", user.id)
+      .eq("status", "approved")
+      .maybeSingle();
+
+    if (projectError) {
+      throw projectError;
+    }
+
+    if (!project) {
+      return NextResponse.json(
+        {
+          error:
+            "Approved AI Studio project was not found.",
+        },
+        { status: 404 }
+      );
+    }
+
+    if (!project.generated_script) {
+      return NextResponse.json(
+        {
+          error:
+            "Generate or save the script before creating YouTube metadata.",
+        },
+        { status: 409 }
+      );
+    }
+
+    if (
+      !project.render_result ||
+      project.render_result.status !==
+        "render-ready"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Render the final video before creating publish metadata.",
+        },
+        { status: 409 }
+      );
+    }
+
+    const context = {
+      sourceType: project.source_type,
+
+      sourceReference: {
+        title:
+          project.source_video_title,
+        channel:
+          project.source_channel_title,
+      },
+
+      strategy: {
+        recommendedAngle:
+          project.recommended_angle,
+        whyThisAngle:
+          project.why_this_angle,
+        clusterKeywords:
+          project.cluster_keywords,
+      },
+
+      finalScript:
+        project.generated_script,
+    };
+
+    const response = await fetch(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+
+        headers: {
+          Authorization:
+            `Bearer ${apiKey}`,
+          "Content-Type":
+            "application/json",
+        },
+
+        body: JSON.stringify({
+          model:
+            "openai/gpt-oss-20b",
+
+          reasoning_effort: "low",
+
+          messages: [
+            {
+              role: "system",
+
+              content: `You are the YouTube Publishing Metadata Engine inside Automation Hub — Brahma.
+
+Your job is to prepare strong, accurate and natural YouTube metadata for a finished video.
+
+Rules:
+
+- Base the metadata on the final script and approved project context.
+- Do not copy the source/reference video's title.
+- Do not invent facts, achievements, statistics, quotes, dates or claims that are not supported by the supplied project/script.
+- Never claim the video contains footage, interviews, evidence or sources unless the supplied script actually supports that.
+- Keep the title natural and specific, not spammy.
+- Title must be 100 characters or fewer.
+- Description must accurately explain what the viewer will get from the video.
+- Description may include a natural call to action.
+- Avoid keyword stuffing.
+- Tags should be concise search terms directly relevant to the finished video.
+- Do not include hashtags inside the tags array.
+- Return 5 to 15 useful tags.
+- Nothing will be published automatically.
+- A human will review and may edit everything before publishing.`,
+            },
+
+            {
+              role: "user",
+
+              content: `Create publish-ready YouTube metadata for this finished Brahma video:
+
+${JSON.stringify(
+  context,
+  null,
+  2
+)}
+
+Return:
+
+- one final YouTube title
+- one complete YouTube description
+- 5 to 15 relevant tags
+
+The output must describe the actual finished video represented by the supplied script.`,
+            },
+          ],
+
+          response_format: {
+            type: "json_schema",
+
+            json_schema: {
+              name:
+                "youtube_publish_metadata",
+
+              strict: true,
+
+              schema:
+                outputSchema,
+            },
+          },
+        }),
+      }
+    );
+
+    const data =
+      await response.json();
+
+    if (!response.ok) {
+      console.error(
+        "[BRAHMA METADATA GROQ ERROR]",
+        response.status,
+        data
+      );
+
+      return NextResponse.json(
+        {
+          error:
+            "AI metadata generation failed.",
+          providerStatus:
+            response.status,
+        },
+        { status: 502 }
+      );
+    }
+
+    const outputText =
+      data.choices?.[0]?.message?.content;
+
+    if (!outputText) {
+      return NextResponse.json(
+        {
+          error:
+            "AI returned no usable metadata.",
+        },
+        { status: 502 }
+      );
+    }
+
+    let metadata: {
+      title: string;
+      description: string;
+      tags: string[];
+    };
+
+    try {
+      metadata =
+        JSON.parse(outputText);
+    } catch {
+      return NextResponse.json(
+        {
+          error:
+            "AI returned invalid structured metadata.",
+        },
+        { status: 502 }
+      );
+    }
+
+    metadata.title =
+      String(metadata.title ?? "")
+        .trim()
+        .slice(0, 100);
+
+    metadata.description =
+      String(
+        metadata.description ?? ""
+      )
+        .trim()
+        .slice(0, 5000);
+
+    metadata.tags =
+      Array.isArray(metadata.tags)
+        ? metadata.tags
+            .map((tag) =>
+              String(tag)
+                .replace(/^#+/, "")
+                .trim()
+            )
+            .filter(Boolean)
+            .slice(0, 15)
+        : [];
+
+    if (
+      !metadata.title ||
+      !metadata.description ||
+      metadata.tags.length === 0
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "AI returned incomplete metadata.",
+        },
+        { status: 502 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      model:
+        "openai/gpt-oss-20b",
+      generatedAt:
+        new Date().toISOString(),
+      metadata,
+    });
+  } catch (error) {
+    console.error(
+      "YouTube metadata generation error:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unexpected AI metadata generation error.",
+      },
+      { status: 500 }
+    );
+  }
+}
