@@ -1,6 +1,7 @@
 import {
   mkdir,
   readFile,
+  stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
@@ -215,6 +216,7 @@ export async function POST(
     }
 
     const {
+      project,
       jobDirectory,
       manifestPath,
       manifest,
@@ -224,9 +226,13 @@ export async function POST(
         user.id
       );
 
+    const projectRenderReady =
+      project.render_result?.status ===
+      "render-ready";
+
     if (
-      manifest.status !==
-      "render-ready"
+      manifest.status !== "render-ready" &&
+      !projectRenderReady
     ) {
       return NextResponse.json(
         {
@@ -390,6 +396,36 @@ export async function POST(
       "utf8"
     );
 
+    const existingRenderResult =
+      project.render_result &&
+      typeof project.render_result === "object"
+        ? project.render_result
+        : {};
+
+    const { error: thumbnailStateError } =
+      await supabase
+        .from("youtube_ai_projects")
+        .update({
+          render_result: {
+            ...existingRenderResult,
+            thumbnail: {
+              status: "ready",
+              provider: "creator-upload",
+              updatedAt: thumbnail.createdAt,
+            },
+          },
+          updated_at: thumbnail.createdAt,
+        })
+        .eq("id", project.id)
+        .eq("user_id", user.id);
+
+    if (thumbnailStateError) {
+      console.error(
+        "Thumbnail project-state persistence failed:",
+        thumbnailStateError
+      );
+    }
+
     return NextResponse.json({
       success: true,
       thumbnail: {
@@ -536,6 +572,13 @@ export async function GET(
         "thumbnail.jpg"
       );
 
+    if (url.searchParams.get("metadata") === "1") {
+      await stat(thumbnailPath);
+      return NextResponse.json({ available: true, thumbnail: manifest.thumbnail }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
     const buffer =
       await readFile(
         thumbnailPath
@@ -546,6 +589,10 @@ export async function GET(
       headers: {
         "Content-Type":
           "image/jpeg",
+
+        ...(url.searchParams.get("download") === "1"
+          ? { "Content-Disposition": 'attachment; filename="youtube-thumbnail.jpg"' }
+          : {}),
 
         "Content-Length":
           String(buffer.length),
@@ -623,6 +670,7 @@ export async function DELETE(
     }
 
     const {
+      project,
       jobDirectory,
       manifestPath,
       manifest,
@@ -661,6 +709,33 @@ export async function DELETE(
       ),
       "utf8"
     );
+
+    const renderResult =
+      project.render_result &&
+      typeof project.render_result === "object" &&
+      !Array.isArray(project.render_result)
+        ? project.render_result
+        : {};
+
+    const { error: projectUpdateError } =
+      await supabase
+        .from("youtube_ai_projects")
+        .update({
+          render_result: {
+            ...renderResult,
+            thumbnail: {
+              status: "removed",
+              removedAt: new Date().toISOString(),
+            },
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", project.id)
+        .eq("user_id", user.id);
+
+    if (projectUpdateError) {
+      throw projectUpdateError;
+    }
 
     return NextResponse.json({
       success: true,

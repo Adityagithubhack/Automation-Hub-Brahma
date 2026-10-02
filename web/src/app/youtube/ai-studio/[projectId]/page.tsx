@@ -77,6 +77,7 @@ type VoiceoverResult = {
     fileName: string;
     durationSeconds: number;
   }[];
+  requiresRegeneration?: boolean;
 };
 
 type VisualsResolveResult = {
@@ -118,6 +119,14 @@ type VideoRenderResult = {
   fileName: string;
   sceneCount: number;
   totalDurationSeconds: number;
+  renderedAt?: string;
+  renderVersion?: string;
+  rerendered?: boolean;
+
+  audioMix?: {
+    voicePercent: number;
+    musicPercent: number;
+  };
 
   publishedVideoId?: string;
   publishedAt?: string;
@@ -231,9 +240,99 @@ function formatMediaRemaining(
   return `${hours}h ${minutes}m`;
 }
 
+function toYouTubeHashtag(tag: string) {
+  const words =
+    tag
+      .replace(/^#+/, "")
+      .match(/[\p{L}\p{N}]+/gu) ?? [];
+
+  if (words.length === 0) {
+    return "";
+  }
+
+  return `#${words
+    .map(
+      (word) =>
+        word.charAt(0).toUpperCase() +
+        word.slice(1)
+    )
+    .join("")}`;
+}
+
+function appendYouTubeHashtags(
+  description: string,
+  tags: string[]
+) {
+  const cleanDescription = description
+    .split("\n")
+    .filter((line) => {
+      const trimmed = line.trim();
+
+      return !/^(?:#[\p{L}\p{N}_-]+\s*)+$/u.test(
+        trimmed
+      );
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  const uniqueHashtags = new Map<string, string>();
+
+  for (const tag of tags) {
+    const hashtag = toYouTubeHashtag(tag);
+
+    if (!hashtag) continue;
+
+    const normalized =
+      hashtag.toLocaleLowerCase();
+
+    if (!uniqueHashtags.has(normalized)) {
+      uniqueHashtags.set(
+        normalized,
+        hashtag
+      );
+    }
+
+    if (uniqueHashtags.size >= 15) {
+      break;
+    }
+  }
+
+  const hashtags = [
+    ...uniqueHashtags.values(),
+  ];
+
+  if (hashtags.length === 0) {
+    return cleanDescription.slice(0, 5000);
+  }
+
+  const suffix = hashtags.join(" ");
+  const availableDescriptionLength =
+    Math.max(0, 5000 - suffix.length - 2);
+
+  const baseDescription =
+    cleanDescription
+      .slice(
+        0,
+        availableDescriptionLength
+      )
+      .trim();
+
+  return baseDescription
+    ? `${baseDescription}\n\n${suffix}`
+    : suffix.slice(0, 5000);
+}
+
 export default function YouTubeAIStudioProjectPage() {
   const params = useParams<{ projectId: string }>();
   const router = useRouter();
+
+  useEffect(() => {
+    window.sessionStorage.setItem(
+      "brahma-last-project-editor",
+      window.location.pathname
+    );
+  }, []);
 
   const [project, setProject] = useState<Project | null>(null);
   const [mediaClockNow, setMediaClockNow] =
@@ -338,6 +437,11 @@ export default function YouTubeAIStudioProjectPage() {
   const [voiceoverResult, setVoiceoverResult] =
     useState<VoiceoverResult | null>(null);
 
+  const [
+    voiceRegenerationJobId,
+    setVoiceRegenerationJobId,
+  ] = useState<string | null>(null);
+
   const [visualsResolving, setVisualsResolving] =
     useState(false);
   const [visualsResolveError, setVisualsResolveError] =
@@ -363,6 +467,9 @@ export default function YouTubeAIStudioProjectPage() {
   const [bgmResult, setBgmResult] =
     useState<BgmResult | null>(null);
 
+  const [musicChoicesOpen, setMusicChoicesOpen] =
+    useState(false);
+
   const [musicMode, setMusicMode] = useState<
     "ai" | "upload" | "none"
   >("ai");
@@ -382,6 +489,26 @@ export default function YouTubeAIStudioProjectPage() {
   const [videoRenderResult, setVideoRenderResult] =
     useState<VideoRenderResult | null>(null);
 
+  /*
+   * Audio levels used by FFmpeg.
+   * Music defaults to Brahma's existing 8% mix.
+   */
+  const [
+    voiceMixPercent,
+    setVoiceMixPercent,
+  ] = useState(100);
+
+  const [
+    musicMixPercent,
+    setMusicMixPercent,
+  ] = useState(8);
+
+  const liveMixVideoRef =
+    useRef<HTMLVideoElement | null>(null);
+
+  const liveMixMusicRef =
+    useRef<HTMLAudioElement | null>(null);
+
   const [publishTitle, setPublishTitle] = useState("");
   const [publishDescription, setPublishDescription] =
     useState("");
@@ -399,6 +526,128 @@ export default function YouTubeAIStudioProjectPage() {
     useState(false);
   const [metadataError, setMetadataError] = useState("");
 
+  /*
+   * Restore the saved publish draft whenever the
+   * project/render state is loaded again.
+   */
+  useEffect(() => {
+    const savedMetadata =
+      videoRenderResult
+        ?.publishMetadata;
+
+    if (!savedMetadata) {
+      return;
+    }
+
+    const savedTags =
+      Array.isArray(
+        savedMetadata.tags
+      )
+        ? savedMetadata.tags
+            .map(
+              (tag) =>
+                String(tag).trim()
+            )
+            .filter(Boolean)
+        : [];
+
+    setPublishTitle(
+      String(
+        savedMetadata.title ?? ""
+      )
+    );
+
+    setPublishDescription(
+      appendYouTubeHashtags(
+        String(
+          savedMetadata.description ??
+            ""
+        ),
+        savedTags
+      )
+    );
+
+    setPublishTags(
+      savedTags.join(", ")
+    );
+
+    if (
+      savedMetadata.privacyStatus ===
+        "private" ||
+      savedMetadata.privacyStatus ===
+        "unlisted" ||
+      savedMetadata.privacyStatus ===
+        "public"
+    ) {
+      setPublishPrivacy(
+        savedMetadata.privacyStatus
+      );
+    }
+
+    if (
+      typeof savedMetadata
+        .madeForKids === "boolean"
+    ) {
+      setPublishMadeForKids(
+        savedMetadata.madeForKids
+      );
+    }
+  }, [
+    videoRenderResult
+      ?.publishMetadata,
+  ]);
+
+  /*
+   * A saved final render proves that every scene had
+   * a resolved visual. Reconstruct this UI state after
+   * refresh so music changes and re-rendering remain usable.
+   */
+  useEffect(() => {
+    if (
+      !videoRenderResult ||
+      !voiceoverResult ||
+      visualsResolveResult
+    ) {
+      return;
+    }
+
+    setVisualsResolveResult({
+      jobId:
+        videoRenderResult.jobId,
+      status: "visuals-ready",
+      sceneCount:
+        voiceoverResult.sceneCount,
+      resolvedCount:
+        voiceoverResult.sceneCount,
+      failedCount: 0,
+      failures: [],
+    });
+  }, [
+    videoRenderResult,
+    voiceoverResult,
+    visualsResolveResult,
+  ]);
+
+  /*
+   * No final render means every publish-stage
+   * artifact below it is stale.
+   */
+  useEffect(() => {
+    if (videoRenderResult) {
+      return;
+    }
+
+    setPublishTitle("");
+    setPublishDescription("");
+    setPublishTags("");
+    setPublishConfirmed(false);
+    setPublishResult(null);
+    setPublishError("");
+    setMetadataError("");
+    setThumbnailReady(false);
+    setThumbnailError("");
+  }, [videoRenderResult]);
+
   const [thumbnailUploading, setThumbnailUploading] =
     useState(false);
   const [thumbnailGenerating, setThumbnailGenerating] =
@@ -409,6 +658,32 @@ export default function YouTubeAIStudioProjectPage() {
     useState(false);
   const [thumbnailVersion, setThumbnailVersion] =
     useState(0);
+
+  // Restore from the owned job on refresh; never write the manifest or extend retention.
+  useEffect(() => {
+    const jobId = videoRenderResult?.jobId;
+    setThumbnailReady(false);
+    if (!jobId) return;
+    const controller = new AbortController();
+    async function restoreThumbnail() {
+      try {
+        const response = await fetch(
+          `/api/youtube/ai-studio/thumbnail?jobId=${encodeURIComponent(jobId!)}&metadata=1`,
+          { cache: "no-store", signal: controller.signal }
+        );
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted) {
+          setThumbnailReady(data.available === true);
+          setThumbnailVersion(Date.now());
+        }
+      } catch {
+        // Missing/cleaned-up media should not break the project editor.
+      }
+    }
+    void restoreThumbnail();
+    return () => controller.abort();
+  }, [videoRenderResult?.jobId]);
 
   const [publishResult, setPublishResult] = useState<{
     publishedVideoId: string;
@@ -493,9 +768,24 @@ export default function YouTubeAIStudioProjectPage() {
         }
 
         setScenePlan(loadedProject.scene_plan ?? null);
-        setVoiceoverResult(
-          loadedProject.voiceover_result ?? null
-        );
+        const loadedVoiceover =
+          loadedProject.voiceover_result;
+
+        if (
+          loadedVoiceover
+            ?.requiresRegeneration === true &&
+          loadedVoiceover.jobId
+        ) {
+          setVoiceRegenerationJobId(
+            loadedVoiceover.jobId
+          );
+          setVoiceoverResult(null);
+        } else {
+          setVoiceRegenerationJobId(null);
+          setVoiceoverResult(
+            loadedVoiceover ?? null
+          );
+        }
 
         setVisualOverrideScenes([]);
 
@@ -627,6 +917,40 @@ export default function YouTubeAIStudioProjectPage() {
           loadedProject.render_result ?? null
         );
 
+        const savedAudioMix =
+          loadedProject.render_result
+            ?.audioMix;
+
+        if (
+          typeof savedAudioMix
+            ?.voicePercent === "number"
+        ) {
+          setVoiceMixPercent(
+            Math.max(
+              0,
+              Math.min(
+                100,
+                savedAudioMix.voicePercent
+              )
+            )
+          );
+        }
+
+        if (
+          typeof savedAudioMix
+            ?.musicPercent === "number"
+        ) {
+          setMusicMixPercent(
+            Math.max(
+              0,
+              Math.min(
+                100,
+                savedAudioMix.musicPercent
+              )
+            )
+          );
+        }
+
         if (loadedProject.voice_settings?.voice) {
           if (
             loadedProject.voice_settings.voice ===
@@ -684,6 +1008,12 @@ export default function YouTubeAIStudioProjectPage() {
       return;
     }
 
+    const isRegeneration =
+      Boolean(script);
+
+    const regenerationId =
+      crypto.randomUUID();
+
     try {
       setScriptGenerating(true);
       setScriptError("");
@@ -698,7 +1028,13 @@ export default function YouTubeAIStudioProjectPage() {
           },
           body: JSON.stringify({
             projectId: project.id,
+            existingJobId:
+              voiceRegenerationJobId ??
+              undefined,
             targetVideoMinutes,
+            regenerate:
+              isRegeneration,
+            regenerationId,
           }),
         }
       );
@@ -725,12 +1061,25 @@ export default function YouTubeAIStudioProjectPage() {
         shorteningAttempts: data.shorteningAttempts,
       });
 
+      setScenePlan(null);
+      setScenePlanError("");
+      resetProductionAfterPlan();
+      setThumbnailReady(false);
+
       setProject((current) =>
         current
           ? {
               ...current,
-              generated_script: data.script,
-              target_video_minutes: targetVideoMinutes,
+              generated_script:
+                data.script,
+              target_video_minutes:
+                targetVideoMinutes,
+              scene_plan: null,
+              voice_settings: null,
+              voiceover_result: null,
+              music_settings: null,
+              bgm_result: null,
+              render_result: null,
             }
           : current
       );
@@ -1008,6 +1357,12 @@ export default function YouTubeAIStudioProjectPage() {
       return;
     }
 
+    const isRegeneration =
+      Boolean(scenePlan);
+
+    const regenerationId =
+      crypto.randomUUID();
+
     try {
       setScenePlanLoading(true);
       setScenePlanError("");
@@ -1023,6 +1378,9 @@ export default function YouTubeAIStudioProjectPage() {
             projectId: project.id,
             script,
             targetVideoMinutes,
+            regenerate:
+              isRegeneration,
+            regenerationId,
           }),
         }
       );
@@ -1038,11 +1396,20 @@ export default function YouTubeAIStudioProjectPage() {
 
       setScenePlan(data.scenePlan);
 
+      resetProductionAfterPlan();
+      setThumbnailReady(false);
+
       setProject((current) =>
         current
           ? {
               ...current,
-              scene_plan: data.scenePlan,
+              scene_plan:
+                data.scenePlan,
+              voice_settings: null,
+              voiceover_result: null,
+              music_settings: null,
+              bgm_result: null,
+              render_result: null,
             }
           : current
       );
@@ -1126,12 +1493,18 @@ export default function YouTubeAIStudioProjectPage() {
       setCustomVoiceFile(null);
       setCustomVoiceFileName("");
 
-      // New narration creates a new media job.
-      // Everything produced from the previous job is stale.
-      setVisualsResolveResult(null);
-      setVisualsResolveError("");
-      setVisualOverrideScenes([]);
-      setVisualRestorableScenes([]);
+      /*
+       * A normal voice generation starts fresh.
+       * After Replace Visual, preserve that visual
+       * by regenerating inside the same media job.
+       */
+      if (!voiceRegenerationJobId) {
+        setVisualsResolveResult(null);
+        setVisualsResolveError("");
+        setVisualOverrideScenes([]);
+        setVisualRestorableScenes([]);
+      }
+
       setBgmResult(null);
       setBgmError("");
       setVideoRenderResult(null);
@@ -1172,6 +1545,7 @@ export default function YouTubeAIStudioProjectPage() {
       }
 
       setVoiceoverResult(data);
+      setVoiceRegenerationJobId(null);
 
       setProject((current) =>
         current
@@ -1605,7 +1979,9 @@ export default function YouTubeAIStudioProjectPage() {
     }
   }
 
-  async function resolveVisuals() {
+  async function resolveVisuals(
+    regenerateAll = false
+  ) {
     if (
       !voiceoverResult ||
       visualsResolving ||
@@ -1633,7 +2009,11 @@ export default function YouTubeAIStudioProjectPage() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            jobId: voiceoverResult.jobId,
+            jobId:
+              voiceoverResult.jobId,
+            regenerateAll,
+            regenerationId:
+              crypto.randomUUID(),
           }),
         }
       );
@@ -1647,6 +2027,19 @@ export default function YouTubeAIStudioProjectPage() {
       }
 
       setVisualsResolveResult(data);
+
+      if (regenerateAll) {
+        setThumbnailReady(false);
+
+        setProject((current) =>
+          current
+            ? {
+                ...current,
+                render_result: null,
+              }
+            : current
+        );
+      }
     } catch (error) {
       setVisualsResolveError(
         error instanceof Error
@@ -1755,21 +2148,74 @@ export default function YouTubeAIStudioProjectPage() {
         );
       }
 
-      // Visual change invalidates the final render only.
+      /*
+       * A replaced visual changes the production.
+       * Keep the current narration job because the
+       * override lives inside it, but rebuild every
+       * downstream media step.
+       */
+      setBgmResult(null);
+      setBgmError("");
+      setMusicChoicesOpen(false);
+      setCustomMusicFile(null);
+      setCustomMusicFileName("");
+
       setVideoRenderResult(null);
       setVideoRenderError("");
+
+      setPublishTitle("");
+      setPublishDescription("");
+      setPublishTags("");
+      setMetadataError("");
+      setThumbnailReady(false);
+      setThumbnailError("");
+
+      const regenerationJobId =
+        voiceoverResult.jobId;
+
+      setVoiceRegenerationJobId(
+        regenerationJobId
+      );
+
+      /*
+       * Hide the old completed narration.
+       * The user must generate it again.
+       */
+      setVoiceoverResult(null);
+      setVoiceoverError("");
 
       setProject((current) =>
         current
           ? {
               ...current,
+              voiceover_result: {
+                ...voiceoverResult,
+                status:
+                  "regeneration-required",
+                requiresRegeneration:
+                  true,
+              },
+              bgm_result: null,
+              music_settings: null,
               render_result: null,
             }
           : current
       );
+
       refreshSceneVisualPreview(
         sceneNumber
       );
+
+      window.setTimeout(() => {
+        document
+          .getElementById(
+            "voice-studio"
+          )
+          ?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+      }, 120);
 
     } catch (error) {
       setVisualOverrideError(
@@ -1849,20 +2295,47 @@ export default function YouTubeAIStudioProjectPage() {
           : current
       );
 
+      setBgmResult(null);
+      setBgmError("");
+      setMusicChoicesOpen(false);
+      setCustomMusicFile(null);
+      setCustomMusicFileName("");
+
       setVideoRenderResult(null);
       setVideoRenderError("");
+
+      setPublishTitle("");
+      setPublishDescription("");
+      setPublishTags("");
+      setMetadataError("");
+      setThumbnailReady(false);
+      setThumbnailError("");
 
       setProject((current) =>
         current
           ? {
               ...current,
+              bgm_result: null,
+              music_settings: null,
               render_result: null,
             }
           : current
       );
+
       refreshSceneVisualPreview(
         sceneNumber
       );
+
+      window.setTimeout(() => {
+        document
+          .getElementById(
+            "voice-studio"
+          )
+          ?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+      }, 120);
 
     } catch (error) {
       setVisualOverrideError(
@@ -1880,8 +2353,14 @@ export default function YouTubeAIStudioProjectPage() {
   async function generateBgm() {
     if (
       !voiceoverResult ||
-      !visualsResolveResult ||
-      visualsResolveResult.failedCount > 0 ||
+      (
+        !visualsResolveResult &&
+        !videoRenderResult
+      ) ||
+      (
+        visualsResolveResult &&
+        visualsResolveResult.failedCount > 0
+      ) ||
       bgmGenerating ||
       videoRendering
     ) {
@@ -1907,7 +2386,12 @@ export default function YouTubeAIStudioProjectPage() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            jobId: voiceoverResult.jobId,
+            jobId:
+              voiceoverResult.jobId,
+            regenerate:
+              Boolean(bgmResult),
+            regenerationId:
+              crypto.randomUUID(),
           }),
         }
       );
@@ -1922,6 +2406,7 @@ export default function YouTubeAIStudioProjectPage() {
       }
 
       setBgmResult(data);
+      setMusicChoicesOpen(false);
     } catch (error) {
       setBgmError(
         error instanceof Error
@@ -1936,8 +2421,14 @@ export default function YouTubeAIStudioProjectPage() {
   async function uploadCustomMusic() {
     if (
       !voiceoverResult ||
-      !visualsResolveResult ||
-      visualsResolveResult.failedCount > 0 ||
+      (
+        !visualsResolveResult &&
+        !videoRenderResult
+      ) ||
+      (
+        visualsResolveResult &&
+        visualsResolveResult.failedCount > 0
+      ) ||
       !customMusicFile ||
       customMusicUploading ||
       videoRendering
@@ -1981,6 +2472,7 @@ export default function YouTubeAIStudioProjectPage() {
       }
 
       setBgmResult(data);
+      setMusicChoicesOpen(false);
       setCustomMusicFileName(
         customMusicFile.name
       );
@@ -1998,8 +2490,14 @@ export default function YouTubeAIStudioProjectPage() {
   async function chooseNoMusic() {
     if (
       !voiceoverResult ||
-      !visualsResolveResult ||
-      visualsResolveResult.failedCount > 0 ||
+      (
+        !visualsResolveResult &&
+        !videoRenderResult
+      ) ||
+      (
+        visualsResolveResult &&
+        visualsResolveResult.failedCount > 0
+      ) ||
       customMusicUploading ||
       bgmGenerating ||
       videoRendering
@@ -2042,6 +2540,7 @@ export default function YouTubeAIStudioProjectPage() {
       }
 
       setBgmResult(data);
+      setMusicChoicesOpen(false);
     } catch (error) {
       setBgmError(
         error instanceof Error
@@ -2054,6 +2553,8 @@ export default function YouTubeAIStudioProjectPage() {
   async function generateThumbnail() {
     if (
       !videoRenderResult?.jobId ||
+      !publishTitle.trim() ||
+      !publishDescription.trim() ||
       thumbnailUploading ||
       thumbnailGenerating
     ) {
@@ -2073,6 +2574,12 @@ export default function YouTubeAIStudioProjectPage() {
           },
           body: JSON.stringify({
             jobId: videoRenderResult.jobId,
+            title: publishTitle.trim(),
+            description: publishDescription.trim(),
+            tags: publishTags
+              .split(",")
+              .map((tag) => tag.trim())
+              .filter(Boolean),
           }),
         }
       );
@@ -2220,6 +2727,13 @@ export default function YouTubeAIStudioProjectPage() {
       return;
     }
 
+    const isMetadataRegeneration =
+      Boolean(
+        publishTitle.trim() ||
+        publishDescription.trim() ||
+        publishTags.trim()
+      );
+
     try {
       setMetadataGenerating(true);
       setMetadataError("");
@@ -2234,6 +2748,24 @@ export default function YouTubeAIStudioProjectPage() {
           },
           body: JSON.stringify({
             projectId: project.id,
+            regenerate:
+              isMetadataRegeneration,
+            regenerationId:
+              crypto.randomUUID(),
+            previousMetadata: {
+              title:
+                publishTitle.trim(),
+              description:
+                publishDescription.trim(),
+              tags:
+                publishTags
+                  .split(",")
+                  .map(
+                    (tag) =>
+                      tag.trim()
+                  )
+                  .filter(Boolean),
+            },
           }),
         }
       );
@@ -2247,21 +2779,145 @@ export default function YouTubeAIStudioProjectPage() {
         );
       }
 
+      /*
+       * A thumbnail is created from the previous title
+       * and description. Once fresh metadata succeeds,
+       * remove that stale thumbnail before showing the
+       * regenerated publishing draft.
+       */
+      if (
+        isMetadataRegeneration &&
+        videoRenderResult?.jobId
+      ) {
+        try {
+          const thumbnailResponse =
+            await fetch(
+              "/api/youtube/ai-studio/thumbnail",
+              {
+                method: "DELETE",
+                headers: {
+                  "Content-Type":
+                    "application/json",
+                },
+                body: JSON.stringify({
+                  jobId:
+                    videoRenderResult.jobId,
+                }),
+              }
+            );
+
+          if (
+            !thumbnailResponse.ok &&
+            thumbnailResponse.status !==
+              404
+          ) {
+            const thumbnailData =
+              await thumbnailResponse
+                .json()
+                .catch(() => null);
+
+            throw new Error(
+              thumbnailData?.error ||
+                "Old thumbnail could not be removed."
+            );
+          }
+
+          setThumbnailReady(false);
+          setThumbnailError("");
+          setThumbnailVersion(
+            (current) =>
+              current + 1
+          );
+        } catch (thumbnailRemovalError) {
+          console.error(
+            "Stale thumbnail removal failed:",
+            thumbnailRemovalError
+          );
+
+          setThumbnailReady(false);
+
+          setThumbnailError(
+            "Metadata was regenerated, but the previous thumbnail could not be removed. Remove it manually before publishing."
+          );
+        }
+      }
+
       const metadata = data?.metadata;
 
       setPublishTitle(
         String(metadata?.title ?? "")
       );
 
+      const metadataTags =
+        Array.isArray(metadata?.tags)
+          ? metadata.tags
+              .map((tag: unknown) =>
+                String(tag).trim()
+              )
+              .filter(Boolean)
+          : [];
+
       setPublishDescription(
-        String(metadata?.description ?? "")
+        appendYouTubeHashtags(
+          String(
+            metadata?.description ?? ""
+          ),
+          metadataTags
+        )
       );
 
       setPublishTags(
-        Array.isArray(metadata?.tags)
-          ? metadata.tags.join(", ")
-          : ""
+        metadataTags.join(", ")
       );
+
+      const savedMetadata = {
+        title:
+          String(
+            metadata?.title ?? ""
+          ),
+        description:
+          String(
+            metadata?.description ?? ""
+          ),
+        tags:
+          metadataTags,
+      };
+
+      setVideoRenderResult(
+        (current) =>
+          current
+            ? {
+                ...current,
+                publishMetadata: {
+                  ...current
+                    .publishMetadata,
+                  ...savedMetadata,
+                },
+              }
+            : current
+      );
+
+      setProject((current) => {
+        if (
+          !current ||
+          !current.render_result
+        ) {
+          return current;
+        }
+
+        return {
+          ...current,
+          render_result: {
+            ...current.render_result,
+            publishMetadata: {
+              ...current
+                .render_result
+                .publishMetadata,
+              ...savedMetadata,
+            },
+          },
+        };
+      });
     } catch (error) {
       setMetadataError(
         error instanceof Error
@@ -2270,6 +2926,213 @@ export default function YouTubeAIStudioProjectPage() {
       );
     } finally {
       setMetadataGenerating(false);
+    }
+  }
+
+
+  const [
+    learningMemorySaving,
+    setLearningMemorySaving,
+  ] = useState(false);
+
+  const [
+    learningMemorySaved,
+    setLearningMemorySaved,
+  ] = useState(false);
+
+  const [
+    learningMemoryError,
+    setLearningMemoryError,
+  ] = useState("");
+
+  const [
+    publishedVideoIdCopied,
+    setPublishedVideoIdCopied,
+  ] = useState(false);
+
+  useEffect(() => {
+    const publishedVideoId =
+      videoRenderResult?.publishedVideoId ||
+      project?.published_video_id;
+
+    if (
+      !project?.id ||
+      !publishedVideoId
+    ) {
+      setLearningMemorySaved(false);
+      return;
+    }
+
+    const controller =
+      new AbortController();
+
+    async function checkLearningMemory() {
+      try {
+        const response = await fetch(
+          `/api/youtube/ai-studio/learning-videos?projectId=${encodeURIComponent(
+            project!.id
+          )}`,
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+
+        const data =
+          await response.json();
+
+        if (!response.ok) {
+          return;
+        }
+
+        const alreadySaved =
+          Array.isArray(data?.videos) &&
+          data.videos.some(
+            (video: {
+              published_video_id?: string;
+            }) =>
+              video.published_video_id ===
+              publishedVideoId
+          );
+
+        if (!controller.signal.aborted) {
+          setLearningMemorySaved(
+            alreadySaved
+          );
+        }
+      } catch (error) {
+        if (
+          error instanceof DOMException &&
+          error.name === "AbortError"
+        ) {
+          return;
+        }
+      }
+    }
+
+    void checkLearningMemory();
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    project?.id,
+    project?.source_type,
+    videoRenderResult?.publishedVideoId,
+  ]);
+
+  async function copyPublishedVideoId() {
+    const publishedVideoId =
+      videoRenderResult?.publishedVideoId;
+
+    if (!publishedVideoId) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(
+        publishedVideoId
+      );
+
+      setPublishedVideoIdCopied(true);
+
+      window.setTimeout(() => {
+        setPublishedVideoIdCopied(false);
+      }, 1800);
+    } catch {
+      setLearningMemoryError(
+        "Video ID could not be copied."
+      );
+    }
+  }
+
+  async function addPublishedVideoToLearningMemory() {
+    const publishedVideoId =
+      videoRenderResult?.publishedVideoId;
+
+    if (
+      !project ||
+      !publishedVideoId ||
+      learningMemorySaving ||
+      learningMemorySaved
+    ) {
+      return;
+    }
+
+    try {
+      setLearningMemorySaving(true);
+      setLearningMemoryError("");
+
+      /*
+       * Check first so the same published
+       * video is never added twice.
+       */
+      const existingResponse =
+        await fetch(
+          `/api/youtube/ai-studio/learning-videos?projectId=${encodeURIComponent(
+            project.id
+          )}`,
+          {
+            cache: "no-store",
+          }
+        );
+
+      const existingData =
+        await existingResponse.json();
+
+      const alreadySaved =
+        existingResponse.ok &&
+        Array.isArray(
+          existingData?.videos
+        ) &&
+        existingData.videos.some(
+          (video: {
+            published_video_id?: string;
+          }) =>
+            video.published_video_id ===
+            publishedVideoId
+        );
+
+      if (alreadySaved) {
+        setLearningMemorySaved(true);
+        return;
+      }
+
+      const response = await fetch(
+        "/api/youtube/ai-studio/learning-videos",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            projectId: project.id,
+            publishedVideo:
+              publishedVideoId,
+          }),
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            "Video could not be saved to Learning Memory."
+        );
+      }
+
+      setLearningMemorySaved(true);
+    } catch (error) {
+      setLearningMemoryError(
+        error instanceof Error
+          ? error.message
+          : "Video could not be saved to Learning Memory."
+      );
+    } finally {
+      setLearningMemorySaving(false);
     }
   }
 
@@ -2301,6 +3164,22 @@ export default function YouTubeAIStudioProjectPage() {
       setPublishError("");
       setPublishResult(null);
 
+      const publishTagList =
+        publishTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter(Boolean);
+
+      const finalPublishDescription =
+        appendYouTubeHashtags(
+          publishDescription,
+          publishTagList
+        );
+
+      setPublishDescription(
+        finalPublishDescription
+      );
+
       const response = await fetch(
         "/api/youtube/ai-studio/publish",
         {
@@ -2312,11 +3191,10 @@ export default function YouTubeAIStudioProjectPage() {
             projectId: project.id,
             jobId: videoRenderResult.jobId,
             title: publishTitle.trim(),
-            description: publishDescription.trim(),
-            tags: publishTags
-              .split(",")
-              .map((tag) => tag.trim())
-              .filter(Boolean),
+            description:
+              finalPublishDescription,
+            tags:
+              publishTagList,
             privacyStatus: publishPrivacy,
             madeForKids: publishMadeForKids,
             confirmPublish: true,
@@ -2360,11 +3238,9 @@ export default function YouTubeAIStudioProjectPage() {
                 title:
                   publishTitle.trim(),
                 description:
-                  publishDescription.trim(),
-                tags: publishTags
-                  .split(",")
-                  .map((tag) => tag.trim())
-                  .filter(Boolean),
+                  finalPublishDescription,
+                tags:
+                  publishTagList,
                 privacyStatus:
                   publishPrivacy,
                 madeForKids:
@@ -2400,6 +3276,96 @@ export default function YouTubeAIStudioProjectPage() {
     }
   }
 
+  function syncLiveMixMusic(
+    force = false
+  ) {
+    const video =
+      liveMixVideoRef.current;
+
+    const music =
+      liveMixMusicRef.current;
+
+    if (!video || !music) {
+      return;
+    }
+
+    const musicDuration =
+      Number.isFinite(music.duration) &&
+      music.duration > 0
+        ? music.duration
+        : 0;
+
+    const targetTime =
+      musicDuration > 0
+        ? video.currentTime %
+          musicDuration
+        : video.currentTime;
+
+    if (
+      force ||
+      Math.abs(
+        music.currentTime -
+          targetTime
+      ) > 0.35
+    ) {
+      try {
+        music.currentTime =
+          targetTime;
+      } catch {
+        // The music metadata may still be loading.
+      }
+    }
+
+    music.playbackRate =
+      video.playbackRate;
+
+    music.volume = Math.max(
+      0,
+      Math.min(
+        1,
+        musicMixPercent / 100
+      )
+    );
+  }
+
+  function handleLiveMixPlay() {
+    const music =
+      liveMixMusicRef.current;
+
+    syncLiveMixMusic(true);
+
+    if (!music) {
+      return;
+    }
+
+    void music
+      .play()
+      .catch(() => {
+        // Browser autoplay rules can require another user gesture.
+      });
+  }
+
+  function handleLiveMixPause() {
+    liveMixMusicRef.current?.pause();
+  }
+
+  function handleLiveMixEnded() {
+    const music =
+      liveMixMusicRef.current;
+
+    if (!music) {
+      return;
+    }
+
+    music.pause();
+
+    try {
+      music.currentTime = 0;
+    } catch {
+      // Ignore media reset failures.
+    }
+  }
+
   async function renderVideo() {
     if (
       !project ||
@@ -2425,7 +3391,21 @@ export default function YouTubeAIStudioProjectPage() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            jobId: voiceoverResult.jobId,
+            jobId:
+              voiceoverResult.jobId,
+            forceRerender:
+              Boolean(
+                videoRenderResult
+              ),
+            renderRequestId:
+              crypto.randomUUID(),
+            voiceVolumePercent:
+              voiceMixPercent,
+            musicVolumePercent:
+              bgmResult?.bgm.enabled ===
+              false
+                ? 0
+                : musicMixPercent,
           }),
         }
       );
@@ -2459,6 +3439,333 @@ export default function YouTubeAIStudioProjectPage() {
     }
   }
 
+  const savedVoiceMixPercent =
+    videoRenderResult?.audioMix
+      ?.voicePercent ?? 100;
+
+  const savedMusicMixPercent =
+    videoRenderResult?.audioMix
+      ?.musicPercent ?? 0;
+
+  const liveAudioMixDirty =
+    Boolean(videoRenderResult) &&
+    (
+      savedVoiceMixPercent !==
+        voiceMixPercent ||
+      savedMusicMixPercent !==
+        (
+          bgmResult?.bgm.enabled ===
+          false
+            ? 0
+            : musicMixPercent
+        )
+    );
+
+
+  // brahma-published-project-only-view
+  const completedPublishedVideoId =
+    videoRenderResult?.publishedVideoId ||
+    project?.published_video_id ||
+    null;
+
+  if (project && completedPublishedVideoId) {
+    const completedYoutubeUrl =
+      videoRenderResult?.youtubeUrl ||
+      `https://youtu.be/${completedPublishedVideoId}`;
+
+    return (
+      <main
+        style={{
+          maxWidth: "980px",
+          margin: "0 auto",
+          padding: "32px",
+        }}
+      >
+        <button
+          type="button"
+          className="secondaryButton"
+          onClick={() => {
+            window.sessionStorage.removeItem(
+              "brahma-last-project-editor"
+            );
+
+            window.location.href =
+              "/?platform=youtube&tab=ai-studio";
+          }}
+        >
+          ← Back to AI Studio
+        </button>
+
+        <section
+          className="contentSection"
+          style={{
+            marginTop: "24px",
+            display: "grid",
+            gap: "18px",
+          }}
+        >
+          <section
+            style={{
+              padding: "26px",
+              borderRadius: "22px",
+              border:
+                "1px solid rgba(16,185,129,0.32)",
+              background:
+                "linear-gradient(135deg, rgba(16,185,129,0.14), rgba(5,150,105,0.045))",
+              boxShadow:
+                "0 18px 46px rgba(5,150,105,0.11)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "16px",
+              }}
+            >
+              <div
+                aria-hidden="true"
+                style={{
+                  width: "48px",
+                  height: "48px",
+                  flexShrink: 0,
+                  display: "grid",
+                  placeItems: "center",
+                  borderRadius: "15px",
+                  color: "#ffffff",
+                  background:
+                    "linear-gradient(135deg, #10b981, #059669)",
+                  boxShadow:
+                    "0 10px 26px rgba(5,150,105,0.24)",
+                  fontSize: "22px",
+                  fontWeight: 900,
+                }}
+              >
+                ✓
+              </div>
+
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <span className="cardEyebrow">
+                  PUBLISHED TO YOUTUBE
+                </span>
+
+                <h1
+                  style={{
+                    marginTop: "8px",
+                    marginBottom: 0,
+                    fontSize: "28px",
+                    lineHeight: 1.2,
+                  }}
+                >
+                  Your video is live on YouTube
+                </h1>
+
+                <p
+                  style={{
+                    marginTop: "9px",
+                    marginBottom: 0,
+                    opacity: 0.72,
+                    lineHeight: 1.65,
+                  }}
+                >
+                  Publishing is complete. Your final video is
+                  now available on the connected YouTube
+                  channel.
+                </p>
+
+                <div
+                  style={{
+                    marginTop: "20px",
+                    padding: "14px 16px",
+                    borderRadius: "14px",
+                    border:
+                      "1px solid rgba(15,23,42,0.1)",
+                    background: "rgba(255,255,255,0.72)",
+                  }}
+                >
+                  <span
+                    style={{
+                      display: "block",
+                      fontSize: "10px",
+                      fontWeight: 900,
+                      letterSpacing: "0.13em",
+                      opacity: 0.58,
+                    }}
+                  >
+                    YOUTUBE VIDEO ID
+                  </span>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      flexWrap: "wrap",
+                      marginTop: "7px",
+                    }}
+                  >
+                    <code
+                      style={{
+                        fontSize: "14px",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {completedPublishedVideoId}
+                    </code>
+
+                    <button
+                      type="button"
+                      className="secondaryButton"
+                      onClick={() =>
+                        void navigator.clipboard.writeText(
+                          completedPublishedVideoId
+                        )
+                      }
+                    >
+                      Copy ID
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  className="draftActions"
+                  style={{ marginTop: "16px" }}
+                >
+                  <a
+                    className="primaryButton"
+                    href={completedYoutubeUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Watch on YouTube ↗
+                  </a>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            style={{
+              padding: "24px",
+              borderRadius: "22px",
+              border: learningMemorySaved
+                ? "1px solid rgba(16,185,129,0.28)"
+                : "1px solid rgba(59,130,246,0.24)",
+              background: learningMemorySaved
+                ? "linear-gradient(135deg, rgba(16,185,129,0.1), rgba(255,255,255,0.7))"
+                : "linear-gradient(135deg, rgba(59,130,246,0.09), rgba(124,58,237,0.045))",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "15px",
+              }}
+            >
+              <div
+                aria-hidden="true"
+                style={{
+                  width: "44px",
+                  height: "44px",
+                  flexShrink: 0,
+                  display: "grid",
+                  placeItems: "center",
+                  borderRadius: "14px",
+                  color: learningMemorySaved
+                    ? "#047857"
+                    : "#2563eb",
+                  background: learningMemorySaved
+                    ? "rgba(34,197,94,0.13)"
+                    : "rgba(59,130,246,0.12)",
+                  fontSize: "19px",
+                  fontWeight: 900,
+                }}
+              >
+                {learningMemorySaved ? "✓" : "↗"}
+              </div>
+
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <span className="cardEyebrow">
+                  LEARNING MEMORY
+                </span>
+
+                <h2
+                  style={{
+                    marginTop: "8px",
+                    marginBottom: 0,
+                    fontSize: "21px",
+                  }}
+                >
+                  {learningMemorySaved
+                    ? "Your video is saved in Learning Memory"
+                    : "Add this video to Learning Memory"}
+                </h2>
+
+                <p
+                  style={{
+                    marginTop: "7px",
+                    marginBottom: 0,
+                    opacity: 0.72,
+                    lineHeight: 1.6,
+                  }}
+                >
+                  {learningMemorySaved
+                    ? "Brahma will track its performance and use real results to improve future content decisions."
+                    : "Save this published video so Brahma can track its real performance and learn from the results."}
+                </p>
+
+                {learningMemoryError && (
+                  <p
+                    className="errorText"
+                    style={{
+                      marginTop: "10px",
+                      marginBottom: 0,
+                    }}
+                  >
+                    {learningMemoryError}
+                  </p>
+                )}
+
+                <div
+                  className="draftActions"
+                  style={{ marginTop: "16px" }}
+                >
+                  {!learningMemorySaved ? (
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      disabled={learningMemorySaving}
+                      onClick={() =>
+                        void addPublishedVideoToLearningMemory()
+                      }
+                    >
+                      {learningMemorySaving
+                        ? "Saving..."
+                        : "Add to Learning Memory"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      onClick={() => {
+                        window.location.href =
+                          "/?platform=youtube&tab=growth&view=learning#learning-memory";
+                      }}
+                    >
+                      Open Learning Memory →
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main
       style={{
@@ -2471,6 +3778,9 @@ export default function YouTubeAIStudioProjectPage() {
         type="button"
         className="secondaryButton"
         onClick={() => {
+          window.sessionStorage.removeItem(
+            "brahma-last-project-editor"
+          );
           window.location.href =
             "/?platform=youtube&tab=ai-studio";
         }}
@@ -2526,30 +3836,288 @@ export default function YouTubeAIStudioProjectPage() {
             </p>
           </div>
 
+          {Boolean(
+            project.published_video_id ||
+            videoRenderResult?.publishedVideoId
+          ) && (
+            <div
+              style={{
+                marginBottom: "18px",
+                padding: "18px 20px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "16px",
+                flexWrap: "wrap",
+                borderRadius: "18px",
+                border:
+                  "1px solid rgba(16,185,129,0.34)",
+                background:
+                  "linear-gradient(135deg, rgba(16,185,129,0.14), rgba(5,150,105,0.055))",
+                boxShadow:
+                  "0 14px 36px rgba(5,150,105,0.1)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "14px",
+                }}
+              >
+                <div
+                  style={{
+                    width: "44px",
+                    height: "44px",
+                    flex: "0 0 44px",
+                    display: "grid",
+                    placeItems: "center",
+                    borderRadius: "999px",
+                    color: "#ffffff",
+                    background:
+                      "linear-gradient(135deg, #10b981, #059669)",
+                    boxShadow:
+                      "0 8px 20px rgba(5,150,105,0.28)",
+                    fontSize: "21px",
+                    fontWeight: 900,
+                  }}
+                >
+                  ✓
+                </div>
+
+                <div>
+                  <span
+                    style={{
+                      display: "block",
+                      color: "#047857",
+                      fontSize: "12px",
+                      fontWeight: 800,
+                      letterSpacing: "0.08em",
+                    }}
+                  >
+                    PUBLISHED TO YOUTUBE
+                  </span>
+
+                  <strong
+                    style={{
+                      display: "block",
+                      marginTop: "3px",
+                      fontSize: "17px",
+                    }}
+                  >
+                    All production steps complete
+                  </strong>
+
+                  <span
+                    style={{
+                      display: "block",
+                      marginTop: "3px",
+                      fontSize: "13px",
+                      opacity: 0.68,
+                    }}
+                  >
+                    This video has been successfully posted to
+                    the connected YouTube channel.
+                  </span>
+                </div>
+              </div>
+
+              <a
+                className="secondaryButton"
+                href={
+                  videoRenderResult?.youtubeUrl ||
+                  "https://youtu.be/" +
+                    (
+                      project.published_video_id ||
+                      videoRenderResult?.publishedVideoId ||
+                      ""
+                    )
+                }
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  border:
+                    "1px solid rgba(16,185,129,0.32)",
+                  color: "#047857",
+                  fontWeight: 700,
+                  background:
+                    "rgba(255,255,255,0.72)",
+                }}
+              >
+                View on YouTube ↗
+              </a>
+            </div>
+          )}
+
           <div className="commentBox">
             <span className="cardEyebrow">
               PRODUCTION PROGRESS
             </span>
 
+            <h3 style={{ marginTop: "8px" }}>
+              Your production workflow
+            </h3>
+
             <div
-              className="draftTags"
-              style={{ marginTop: "14px" }}
+              style={{
+                display: "grid",
+                gridTemplateColumns:
+                  "repeat(auto-fit, minmax(112px, 1fr))",
+                gap: "10px",
+                marginTop: "16px",
+              }}
             >
-              <span>
-                {project.source_type === "manual"
-                  ? "Project ✓"
-                  : "Concept ✓"}
-              </span>
-              <span>Script {script ? "✓" : "○"}</span>
-              <span>
-                Scenes {scenePlan ? "✓" : "○"}
-              </span>
-              <span>
-                Voice {voiceoverResult ? "✓" : "○"}
-              </span>
-              <span>
-                Video {videoRenderResult ? "✓" : "○"}
-              </span>
+              {[
+                {
+                  label:
+                    project.source_type === "manual"
+                      ? "Project"
+                      : "Concept",
+                  done: true,
+                  current: false,
+                },
+                {
+                  label: "Script",
+                  done: Boolean(script),
+                  current: !script,
+                },
+                {
+                  label: "Scenes",
+                  done: Boolean(scenePlan),
+                  current:
+                    Boolean(script) &&
+                    !scenePlan,
+                },
+                {
+                  label: "Voice",
+                  done: Boolean(voiceoverResult),
+                  current:
+                    Boolean(scenePlan) &&
+                    !voiceoverResult,
+                },
+                {
+                  label: "Visuals",
+                  done: Boolean(
+                    videoRenderResult ||
+                    (visualsResolveResult &&
+                      visualsResolveResult.failedCount === 0)
+                  ),
+                  current:
+                    Boolean(voiceoverResult) &&
+                    !videoRenderResult &&
+                    !visualsResolveResult,
+                },
+                {
+                  label: "Music",
+                  done: Boolean(
+                    bgmResult ||
+                    videoRenderResult
+                  ),
+                  current:
+                    Boolean(
+                      visualsResolveResult &&
+                      visualsResolveResult.failedCount === 0
+                    ) &&
+                    !bgmResult &&
+                    !videoRenderResult,
+                },
+                {
+                  label: "Render",
+                  done: Boolean(videoRenderResult),
+                  current:
+                    Boolean(bgmResult) &&
+                    !videoRenderResult,
+                },
+                {
+                  label: "Thumbnail",
+                  done: thumbnailReady,
+                  current:
+                    Boolean(videoRenderResult) &&
+                    !thumbnailReady,
+                },
+                {
+                  label: "Publish",
+                  done: Boolean(
+                    project.published_video_id ||
+                    videoRenderResult?.publishedVideoId
+                  ),
+                  current:
+                    Boolean(videoRenderResult) &&
+                    thumbnailReady &&
+                    !project.published_video_id &&
+                    !videoRenderResult?.publishedVideoId,
+                },
+              ].map((step, index) => (
+                <div
+                  key={step.label}
+                  style={{
+                    minHeight: "auto",
+                    padding: "12px",
+                    borderRadius: "14px",
+                    border: step.done
+                      ? "1px solid rgba(16,185,129,0.34)"
+                      : step.current
+                        ? "1px solid rgba(37,99,235,0.38)"
+                        : "1px solid rgba(148,163,184,0.2)",
+                    background: step.done
+                      ? "rgba(16,185,129,0.08)"
+                      : step.current
+                        ? "rgba(37,99,235,0.08)"
+                        : "rgba(148,163,184,0.045)",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: "26px",
+                      height: "26px",
+                      display: "grid",
+                      placeItems: "center",
+                      borderRadius: "999px",
+                      marginBottom: "9px",
+                      color: step.done
+                        ? "#047857"
+                        : step.current
+                          ? "#1d4ed8"
+                          : "rgba(100,116,139,0.8)",
+                      background: step.done
+                        ? "rgba(16,185,129,0.15)"
+                        : step.current
+                          ? "rgba(37,99,235,0.14)"
+                          : "rgba(148,163,184,0.12)",
+                      fontWeight: 800,
+                      fontSize: "12px",
+                    }}
+                  >
+                    {step.done ? "✓" : index + 1}
+                  </div>
+
+                  <strong
+                    style={{
+                      display: "block",
+                      fontSize: "13px",
+                    }}
+                  >
+                    {step.label}
+                  </strong>
+
+                  <span
+                    style={{
+                      display: "block",
+                      marginTop: "3px",
+                      fontSize: "11px",
+                      opacity: 0.66,
+                    }}
+                  >
+                    {step.done
+                      ? step.label === "Publish"
+                        ? "Posted"
+                        : "Complete"
+                      : step.current
+                        ? "Current step"
+                        : "Pending"}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -2574,6 +4142,7 @@ export default function YouTubeAIStudioProjectPage() {
                 className="emptyState"
                 style={{
                   textAlign: "left",
+                  order: 1,
                   padding: "14px",
                 }}
               >
@@ -2618,6 +4187,7 @@ export default function YouTubeAIStudioProjectPage() {
                 className="emptyState"
                 style={{
                   textAlign: "left",
+                  order: 3,
                   padding: "14px",
                 }}
               >
@@ -2659,6 +4229,7 @@ export default function YouTubeAIStudioProjectPage() {
                 className="emptyState"
                 style={{
                   textAlign: "left",
+                  order: 2,
                   padding: "14px",
                 }}
               >
@@ -2673,11 +4244,13 @@ export default function YouTubeAIStudioProjectPage() {
                 </div>
 
                 <strong>
-                  {visualsResolveResult
-                    ? visualsResolveResult.failedCount === 0
-                      ? "Ready ✓"
-                      : "Needs attention"
-                    : "Not resolved"}
+                  {videoRenderResult
+                    ? "Rendered ✓"
+                    : visualsResolveResult
+                      ? visualsResolveResult.failedCount === 0
+                        ? "Ready ✓"
+                        : "Needs attention"
+                      : "Not resolved"}
                 </strong>
 
                 <div
@@ -2687,9 +4260,11 @@ export default function YouTubeAIStudioProjectPage() {
                     opacity: 0.65,
                   }}
                 >
-                  {visualsResolveResult
-                    ? `${visualsResolveResult.resolvedCount} / ${visualsResolveResult.sceneCount} scenes resolved`
-                    : "Resolve scene visuals before rendering"}
+                  {videoRenderResult
+                    ? `${videoRenderResult.sceneCount} scenes included in final video`
+                    : visualsResolveResult
+                      ? `${visualsResolveResult.resolvedCount} / ${visualsResolveResult.sceneCount} scenes resolved`
+                      : "Resolve scene visuals before rendering"}
                 </div>
               </div>
 
@@ -2697,6 +4272,80 @@ export default function YouTubeAIStudioProjectPage() {
                 className="emptyState"
                 style={{
                   textAlign: "left",
+                  order: 5,
+                  padding: "14px",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "12px",
+                    opacity: 0.6,
+                    marginBottom: "6px",
+                  }}
+                >
+                  THUMBNAIL
+                </div>
+
+                <strong>
+                  {thumbnailReady ? "Ready ✓" : "Not generated"}
+                </strong>
+
+                <div
+                  style={{
+                    marginTop: "5px",
+                    fontSize: "12px",
+                    opacity: 0.65,
+                  }}
+                >
+                  {thumbnailReady
+                    ? "Ready for YouTube publishing"
+                    : "Generate or upload after rendering"}
+                </div>
+
+                {thumbnailReady &&
+                  project.media_available &&
+                  project.media_expires_at && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        opacity: 0.85,
+                      }}
+                    >
+                      {formatMediaRemaining(
+                        project.media_expires_at,
+                        mediaClockNow
+                      ) === "Expired"
+                        ? "Thumbnail expired · cleanup pending"
+                        : `Available for ${formatMediaRemaining(
+                            project.media_expires_at,
+                            mediaClockNow
+                          )}`}
+                    </div>
+                  )}
+
+                {!project.media_available &&
+                  thumbnailReady && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        opacity: 0.75,
+                      }}
+                    >
+                      Thumbnail media expired · regenerate to continue
+                    </div>
+                  )}
+              </div>
+
+              <div
+                className="emptyState"
+                style={{
+                  textAlign: "left",
+                  order: 4,
                   padding: "14px",
                 }}
               >
@@ -3319,7 +4968,18 @@ export default function YouTubeAIStudioProjectPage() {
                       )}
                     </div>
 
-                    {voiceoverResult?.jobId && (
+                    {!videoRenderResult && (
+                      <div
+                        className="emptyState"
+                        style={{ marginTop: "14px" }}
+                      >
+                        Visual previews will be available after
+                        rendering the full video.
+                      </div>
+                    )}
+
+                    {videoRenderResult &&
+                      voiceoverResult?.jobId && (
                       <div
                         style={{
                           marginTop: "14px",
@@ -3588,8 +5248,12 @@ export default function YouTubeAIStudioProjectPage() {
 
           {scenePlan && (
             <div
+              id="voice-studio"
               className="commentBox"
-              style={{ marginTop: "22px" }}
+              style={{
+                marginTop: "22px",
+                scrollMarginTop: "24px",
+              }}
             >
               <span className="cardEyebrow">
                 VOICE STUDIO
@@ -4346,16 +6010,6 @@ export default function YouTubeAIStudioProjectPage() {
                 >
                   Duration target reached ✓
                 </div>
-              ) : voiceoverResult.durationDiagnostics
-                  .durationDifferenceSeconds < 0 ? (
-                <div
-                  className="emptyState errorState"
-                  style={{ marginTop: "14px" }}
-                >
-                  Narration is shorter than the selected
-                  target. Script expansion is recommended
-                  before final render.
-                </div>
               ) : null}
             </div>
           )}
@@ -4370,15 +6024,130 @@ export default function YouTubeAIStudioProjectPage() {
               </span>
 
               <h3 style={{ marginTop: "10px" }}>
-                Visuals, music & final render
+                Visuals & background music
               </h3>
 
               <p>
-                Brahma will resolve scene visuals, generate
-                background music and assemble the final video.
+                Review the visuals and soundtrack included in your final video.
               </p>
 
-              {!visualsResolveResult && (
+              {videoRenderResult && (
+                <div
+                  style={{
+                    display: "grid",
+                    gap: "12px",
+                    marginTop: "16px",
+                  }}
+                >
+                  <div
+                    className="emptyState"
+                    style={{
+                      minHeight: "auto",
+                      textAlign: "left",
+                      padding: "14px 16px",
+                      border:
+                        "1px solid rgba(16,185,129,0.24)",
+                      background:
+                        "rgba(16,185,129,0.055)",
+                    }}
+                  >
+                    <strong>
+                      VISUALS READY ✓
+                    </strong>
+
+                    <div style={{ marginTop: "6px" }}>
+                      {voiceoverResult.sceneCount} scenes
+                      included in final video
+                    </div>
+
+                    {!videoRenderResult.publishedVideoId &&
+                      !project.published_video_id && (
+                        <button
+                          type="button"
+                          className="secondaryButton"
+                          disabled={
+                            visualsResolving ||
+                            videoRendering
+                          }
+                          onClick={() =>
+                            resolveVisuals(true)
+                          }
+                          style={{
+                            marginTop: "12px",
+                          }}
+                        >
+                          {visualsResolving
+                            ? "Regenerating All Visuals..."
+                            : "Regenerate All Visuals ↻"}
+                        </button>
+                      )}
+                  </div>
+
+                  <div
+                    className="emptyState"
+                    style={{
+                      minHeight: "auto",
+                      textAlign: "left",
+                      padding: "14px 16px",
+                      border:
+                        "1px solid rgba(16,185,129,0.24)",
+                      background:
+                        "rgba(16,185,129,0.055)",
+                    }}
+                  >
+                    <strong>
+                      {bgmResult?.bgm.enabled === false
+                        ? "NO BACKGROUND MUSIC ✓"
+                        : bgmResult?.bgm.provider ===
+                            "creator-upload"
+                          ? "YOUR MUSIC READY ✓"
+                          : "AI MUSIC READY ✓"}
+                    </strong>
+
+                    <div style={{ marginTop: "6px" }}>
+                      {bgmResult?.bgm.enabled === false
+                        ? "Final video uses narration without background music."
+                        : bgmResult?.bgm.provider ===
+                            "creator-upload"
+                          ? (customMusicFileName || "Creator audio") +
+                            " · " +
+                            bgmResult.bgm.durationSeconds +
+                            "s"
+                          : bgmResult
+                            ? bgmResult.bgm.durationSeconds +
+                              "s · " +
+                              bgmResult.bgm.model
+                            : "Soundtrack included in final video"}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="secondaryButton"
+                      disabled={
+                        bgmGenerating ||
+                        customMusicUploading ||
+                        videoRendering
+                      }
+                      onClick={() =>
+                        setMusicChoicesOpen(
+                          (current) => !current
+                        )
+                      }
+                      style={{ marginTop: "12px" }}
+                    >
+                      {musicChoicesOpen
+                        ? "Close Music Options ↑"
+                        : "Change Music ♪"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!videoRenderResult &&
+                (
+                  !visualsResolveResult ||
+                  visualsResolveResult.failedCount > 0
+                ) && (
                 <div
                   className="draftActions"
                   style={{ marginTop: "22px" }}
@@ -4389,12 +6158,33 @@ export default function YouTubeAIStudioProjectPage() {
                       visualsResolving ||
                       videoRendering
                     }
-                    onClick={resolveVisuals}
+                    onClick={() =>
+                      resolveVisuals(false)
+                    }
                   >
                     {visualsResolving
                       ? "Resolving visuals..."
-                      : "Resolve Visuals 🎞️"}
+                      : visualsResolveResult?.failedCount
+                        ? `Retry ${visualsResolveResult.failedCount} Missing Visuals ↻`
+                        : "Resolve Visuals 🎞️"}
                   </button>
+
+                  {visualsResolveResult &&
+                    visualsResolveResult.failedCount === 0 && (
+                      <button
+                        type="button"
+                        className="secondaryButton"
+                        disabled={
+                          visualsResolving ||
+                          videoRendering
+                        }
+                        onClick={() =>
+                          resolveVisuals(true)
+                        }
+                      >
+                        Regenerate All Visuals ↻
+                      </button>
+                    )}
                 </div>
               )}
 
@@ -4407,54 +6197,79 @@ export default function YouTubeAIStudioProjectPage() {
                 </div>
               )}
 
-              {visualsResolveResult && (
+              {!videoRenderResult && visualsResolveResult && (
                 <div
                   className="emptyState"
                   style={{
                     marginTop: "14px",
                     marginBottom: "14px",
+                    minHeight: "auto",
+                    textAlign: "left",
+                    padding: "16px",
+                    border:
+                      visualsResolveResult.failedCount === 0
+                        ? "1px solid rgba(16,185,129,0.24)"
+                        : "1px solid rgba(245,158,11,0.3)",
+                    background:
+                      visualsResolveResult.failedCount === 0
+                        ? "rgba(16,185,129,0.055)"
+                        : "rgba(245,158,11,0.06)",
                   }}
                 >
-                  <strong>VISUALS READY ✓</strong>
+                  <strong>
+                    {visualsResolveResult.failedCount === 0
+                      ? "VISUALS READY ✓"
+                      : "VISUALS NEED ATTENTION"}
+                  </strong>
 
                   <div style={{ marginTop: "6px" }}>
-                    {visualsResolveResult.resolvedCount}
-                    {" / "}
-                    {visualsResolveResult.sceneCount}
-                    {" scenes resolved"}
-
-                    {visualsResolveResult.failedCount > 0 &&
-                      ` · ${visualsResolveResult.failedCount} failed`}
+                    {visualsResolveResult.resolvedCount} /{" "}
+                    {visualsResolveResult.sceneCount} scenes resolved
                   </div>
+
+                  {visualsResolveResult.failedCount > 0 && (
+                    <>
+                      <p
+                        style={{
+                          margin: "8px 0 0",
+                          opacity: 0.72,
+                          lineHeight: 1.5,
+                        }}
+                      >
+                        {visualsResolveResult.failedCount} scenes are
+                        missing because the footage provider was
+                        temporarily unavailable. Existing visuals will
+                        remain safe when you retry.
+                      </p>
+
+                      <div
+                        style={{
+                          marginTop: "8px",
+                          fontSize: "12px",
+                          opacity: 0.62,
+                        }}
+                      >
+                        Missing scenes:{" "}
+                        {visualsResolveResult.failures
+                          .map((failure) => failure.sceneNumber)
+                          .join(", ")}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
-              {visualsResolveResult &&
-                visualsResolveResult.failedCount > 0 && (
-                  <div
-                    className="emptyState errorState"
-                    style={{ marginBottom: "14px" }}
-                  >
-                    <strong>
-                      Some visuals could not be resolved.
-                    </strong>
-
-                    {visualsResolveResult.failures.map(
-                      (failure) => (
-                        <div
-                          key={failure.sceneNumber}
-                          style={{ marginTop: "6px" }}
-                        >
-                          Scene {failure.sceneNumber}:{" "}
-                          {failure.reason}
-                        </div>
-                      )
-                    )}
-                  </div>
-                )}
-
-              {visualsResolveResult &&
-                visualsResolveResult.failedCount === 0 && (
+              {(
+                  (
+                    visualsResolveResult &&
+                    visualsResolveResult.failedCount === 0
+                  ) ||
+                  Boolean(videoRenderResult)
+                ) &&
+                (
+                  !bgmResult ||
+                  musicChoicesOpen
+                ) && (
                   <div
                     style={{
                       marginTop: "22px",
@@ -4509,13 +6324,10 @@ export default function YouTubeAIStudioProjectPage() {
                           setMusicMode("ai");
                           setCustomMusicFile(null);
                           setCustomMusicFileName("");
-                          setBgmResult(null);
                           setBgmError("");
-                          setVideoRenderResult(null);
-                          setVideoRenderError("");
                         }}
                       >
-                        AI Music ✦
+                        Generate New AI Music ✦
                       </button>
 
                       <button
@@ -4532,10 +6344,7 @@ export default function YouTubeAIStudioProjectPage() {
                         }
                         onClick={() => {
                           setMusicMode("upload");
-                          setBgmResult(null);
                           setBgmError("");
-                          setVideoRenderResult(null);
-                          setVideoRenderError("");
                         }}
                       >
                         Upload My Music
@@ -4559,28 +6368,42 @@ export default function YouTubeAIStudioProjectPage() {
                       </button>
                     </div>
 
-                    {musicMode === "ai" &&
-                      !bgmResult && (
-                        <div
-                          className="draftActions"
-                          style={{ marginTop: "14px" }}
+                    {musicMode === "ai" && (
+                      <div
+                        className="draftActions"
+                        style={{ marginTop: "14px" }}
+                      >
+                        <button
+                          type="button"
+                          className="primaryButton"
+                          disabled={
+                            bgmGenerating ||
+                            customMusicUploading ||
+                            videoRendering
+                          }
+                          onClick={generateBgm}
                         >
-                          <button
-                            type="button"
-                            className="primaryButton"
-                            disabled={
-                              bgmGenerating ||
-                              customMusicUploading ||
-                              videoRendering
-                            }
-                            onClick={generateBgm}
-                          >
-                            {bgmGenerating
-                              ? "Generating AI Music..."
+                          {bgmGenerating
+                            ? "Generating Fresh AI Music..."
+                            : bgmResult
+                              ? "Regenerate AI Music ↻"
                               : "Generate AI Music 🎵"}
-                          </button>
-                        </div>
-                      )}
+                        </button>
+
+                        {bgmResult && (
+                          <span
+                            style={{
+                              fontSize: "12px",
+                              opacity: 0.65,
+                              alignSelf: "center",
+                            }}
+                          >
+                            A new soundtrack will replace the
+                            current one.
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {musicMode === "upload" && (
                       <div
@@ -4657,13 +6480,19 @@ export default function YouTubeAIStudioProjectPage() {
                 </div>
               )}
 
-              {bgmResult && (
+              {!videoRenderResult && bgmResult && (
                 <div
                   className="emptyState"
                   style={{
                     marginTop: "14px",
-                    marginBottom: "14px",
+                    marginBottom: "12px",
+                    minHeight: "auto",
                     textAlign: "left",
+                    padding: "14px 16px",
+                    border:
+                      "1px solid rgba(16,185,129,0.24)",
+                    background:
+                      "rgba(16,185,129,0.055)",
                   }}
                 >
                   <strong>
@@ -4756,9 +6585,43 @@ export default function YouTubeAIStudioProjectPage() {
               </p>
 
               <video
-                key={videoRenderResult.jobId}
+                ref={liveMixVideoRef}
+                key={
+                  videoRenderResult
+                    .renderVersion ??
+                  videoRenderResult
+                    .renderedAt ??
+                  videoRenderResult.jobId
+                }
                 controls
                 preload="metadata"
+                onLoadedMetadata={(event) => {
+                  event.currentTarget.volume =
+                    Math.max(
+                      0,
+                      Math.min(
+                        1,
+                        voiceMixPercent / 100
+                      )
+                    );
+
+                  syncLiveMixMusic(true);
+                }}
+                onPlay={handleLiveMixPlay}
+                onPause={handleLiveMixPause}
+                onSeeking={() =>
+                  syncLiveMixMusic(true)
+                }
+                onSeeked={() =>
+                  syncLiveMixMusic(true)
+                }
+                onTimeUpdate={() =>
+                  syncLiveMixMusic(false)
+                }
+                onRateChange={() =>
+                  syncLiveMixMusic(true)
+                }
+                onEnded={handleLiveMixEnded}
                 style={{
                   width: "100%",
                   marginTop: "16px",
@@ -4767,10 +6630,318 @@ export default function YouTubeAIStudioProjectPage() {
                 }}
                 src={`/api/youtube/ai-studio/video-file?jobId=${encodeURIComponent(
                   videoRenderResult.jobId
+                )}&stem=voice&v=${encodeURIComponent(
+                  videoRenderResult.renderVersion ??
+                    videoRenderResult.renderedAt ??
+                    videoRenderResult.jobId
                 )}`}
               >
                 Your browser does not support video playback.
               </video>
+
+              {bgmResult?.bgm.enabled !== false && (
+                <audio
+                  ref={liveMixMusicRef}
+                  preload="metadata"
+                  loop
+                  src={`/api/youtube/ai-studio/video-file?jobId=${encodeURIComponent(
+                    videoRenderResult.jobId
+                  )}&stem=music&v=${encodeURIComponent(
+                    videoRenderResult.renderVersion ??
+                      videoRenderResult.renderedAt ??
+                      videoRenderResult.jobId
+                  )}`}
+                />
+              )}
+
+              {!videoRenderResult.publishedVideoId &&
+                !project.published_video_id && (
+                  <div
+                    style={{
+                      marginTop: "18px",
+                      padding: "18px",
+                      borderRadius: "16px",
+                      border:
+                        "1px solid rgba(37,99,235,0.2)",
+                      background:
+                        "linear-gradient(135deg, rgba(37,99,235,0.07), rgba(124,58,237,0.05))",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent:
+                          "space-between",
+                        alignItems:
+                          "flex-start",
+                        gap: "14px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div>
+                        <span className="cardEyebrow">
+                          LIVE AUDIO PREVIEW
+                        </span>
+
+                        <h4
+                          style={{
+                            marginTop: "7px",
+                            marginBottom: 0,
+                          }}
+                        >
+                          Balance voice and music
+                        </h4>
+
+                        <p
+                          style={{
+                            marginTop: "6px",
+                            marginBottom: 0,
+                            opacity: 0.72,
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          Play the video and move the
+                          sliders. You will hear every
+                          change instantly without
+                          re-rendering.
+                        </p>
+                      </div>
+
+                      <span
+                        style={{
+                          padding: "7px 11px",
+                          borderRadius: "999px",
+                          color: "#047857",
+                          background:
+                            "rgba(16,185,129,0.11)",
+                          border:
+                            "1px solid rgba(16,185,129,0.2)",
+                          fontSize: "11px",
+                          fontWeight: 800,
+                        }}
+                      >
+                        ● LIVE MIXER
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(240px, 1fr))",
+                        gap: "14px",
+                        marginTop: "16px",
+                      }}
+                    >
+                      <label
+                        style={{
+                          display: "block",
+                          padding: "16px",
+                          borderRadius: "14px",
+                          background:
+                            "rgba(255,255,255,0.76)",
+                          border:
+                            "1px solid rgba(37,99,235,0.12)",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "flex",
+                            justifyContent:
+                              "space-between",
+                            gap: "12px",
+                            fontWeight: 800,
+                          }}
+                        >
+                          <span>Voice volume</span>
+                          <span>
+                            {voiceMixPercent}%
+                          </span>
+                        </span>
+
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value={voiceMixPercent}
+                          onChange={(event) => {
+                            const nextValue =
+                              Number(
+                                event.target.value
+                              );
+
+                            setVoiceMixPercent(
+                              nextValue
+                            );
+
+                            if (
+                              liveMixVideoRef.current
+                            ) {
+                              liveMixVideoRef.current.volume =
+                                nextValue / 100;
+                            }
+                          }}
+                          style={{
+                            width: "100%",
+                            marginTop: "14px",
+                            accentColor: "#2563eb",
+                          }}
+                        />
+
+                        <small
+                          style={{
+                            display: "block",
+                            marginTop: "8px",
+                            opacity: 0.62,
+                          }}
+                        >
+                          Narration and creator voice
+                        </small>
+                      </label>
+
+                      <label
+                        style={{
+                          display: "block",
+                          padding: "16px",
+                          borderRadius: "14px",
+                          background:
+                            "rgba(255,255,255,0.76)",
+                          border:
+                            "1px solid rgba(124,58,237,0.12)",
+                          opacity:
+                            bgmResult?.bgm.enabled ===
+                            false
+                              ? 0.55
+                              : 1,
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "flex",
+                            justifyContent:
+                              "space-between",
+                            gap: "12px",
+                            fontWeight: 800,
+                          }}
+                        >
+                          <span>Music volume</span>
+                          <span>
+                            {bgmResult?.bgm.enabled ===
+                            false
+                              ? 0
+                              : musicMixPercent}
+                            %
+                          </span>
+                        </span>
+
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          step="1"
+                          disabled={
+                            bgmResult?.bgm.enabled ===
+                            false
+                          }
+                          value={
+                            bgmResult?.bgm.enabled ===
+                            false
+                              ? 0
+                              : musicMixPercent
+                          }
+                          onChange={(event) => {
+                            const nextValue =
+                              Number(
+                                event.target.value
+                              );
+
+                            setMusicMixPercent(
+                              nextValue
+                            );
+
+                            if (
+                              liveMixMusicRef.current
+                            ) {
+                              liveMixMusicRef.current.volume =
+                                nextValue / 100;
+                            }
+                          }}
+                          style={{
+                            width: "100%",
+                            marginTop: "14px",
+                            accentColor: "#7c3aed",
+                          }}
+                        />
+
+                        <small
+                          style={{
+                            display: "block",
+                            marginTop: "8px",
+                            opacity: 0.62,
+                          }}
+                        >
+                          {bgmResult?.bgm.enabled ===
+                          false
+                            ? "Background music is disabled"
+                            : "Background soundtrack"}
+                        </small>
+                      </label>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent:
+                          "space-between",
+                        gap: "14px",
+                        flexWrap: "wrap",
+                        marginTop: "16px",
+                        paddingTop: "16px",
+                        borderTop:
+                          "1px solid rgba(148,163,184,0.18)",
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: "12px",
+                          opacity: 0.7,
+                          lineHeight: 1.5,
+                        }}
+                      >
+                        {liveAudioMixDirty
+                          ? "Preview changed · save these levels for the final YouTube file."
+                          : "The player is using your saved final audio levels."}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="primaryButton"
+                        disabled={
+                          videoRendering ||
+                          visualsResolveResult
+                            ?.failedCount !== 0
+                        }
+                        onClick={renderVideo}
+                        style={{
+                          minWidth: "190px",
+                          minHeight: "44px",
+                          boxShadow:
+                            "0 10px 24px rgba(37,99,235,0.2)",
+                        }}
+                      >
+                        {videoRendering
+                          ? liveAudioMixDirty
+                            ? "Saving final mix..."
+                            : "Re-rendering video..."
+                          : liveAudioMixDirty
+                            ? "Save Final Mix 🎚️"
+                            : "Re-render Final Video ↻"}
+                      </button>
+                    </div>
+                  </div>
+                )}
             </div>
           )}
           {videoRenderResult &&
@@ -4877,6 +7048,7 @@ export default function YouTubeAIStudioProjectPage() {
                       videoRenderResult.jobId
                     )}&v=${thumbnailVersion}`}
                     alt="YouTube thumbnail preview"
+                    onError={() => setThumbnailReady(false)}
                     style={{
                       width: "100%",
                       maxWidth: "640px",
@@ -4889,6 +7061,41 @@ export default function YouTubeAIStudioProjectPage() {
                   />
                 )}
 
+                {(
+                  !publishTitle.trim() ||
+                  !publishDescription.trim()
+                ) && (
+                  <div
+                    className="emptyState"
+                    style={{
+                      marginTop: "14px",
+                      minHeight: "auto",
+                      padding: "14px 16px",
+                      textAlign: "left",
+                      border:
+                        "1px solid rgba(245,158,11,0.28)",
+                      background:
+                        "rgba(245,158,11,0.06)",
+                    }}
+                  >
+                    <strong>
+                      Generate title and description first
+                    </strong>
+
+                    <div
+                      style={{
+                        marginTop: "5px",
+                        fontSize: "13px",
+                        opacity: 0.72,
+                      }}
+                    >
+                      Brahma uses the final metadata to plan a
+                      relevant thumbnail headline, visual concept
+                      and composition.
+                    </div>
+                  </div>
+                )}
+
                 <div
                   className="draftActions"
                   style={{
@@ -4898,6 +7105,8 @@ export default function YouTubeAIStudioProjectPage() {
                     flexWrap: "wrap",
                   }}
                 >
+                  {publishTitle.trim() &&
+                    publishDescription.trim() && (
                   <button
                     type="button"
                     className="secondaryButton"
@@ -4925,6 +7134,7 @@ export default function YouTubeAIStudioProjectPage() {
                         ? "Regenerate AI Thumbnail ✦"
                         : "AI Thumbnail ✦"}
                   </button>
+                  )}
 
                   <label
                     className="secondaryButton"
@@ -4964,6 +7174,16 @@ export default function YouTubeAIStudioProjectPage() {
                       }}
                     />
                   </label>
+
+                  {thumbnailReady && (
+                    <a
+                      className="secondaryButton"
+                      href={`/api/youtube/ai-studio/thumbnail?jobId=${encodeURIComponent(videoRenderResult.jobId)}&download=1`}
+                      download="youtube-thumbnail.jpg"
+                    >
+                      Download thumbnail
+                    </a>
+                  )}
 
                   {thumbnailReady && (
                     <button
@@ -5298,85 +7518,342 @@ export default function YouTubeAIStudioProjectPage() {
           )}
 
           {videoRenderResult?.publishedVideoId && (
-            <div
-              className="commentBox"
-              style={{ marginTop: "18px" }}
-            >
-              <span className="cardEyebrow">
-                PUBLISHED ✓
-              </span>
-
-              <h3 style={{ marginTop: "10px" }}>
-                This render is published
-              </h3>
-
-              <p
+            <>
+              <div
+                className="commentBox"
                 style={{
-                  marginTop: "8px",
-                  opacity: 0.72,
+                  position: "relative",
+                  overflow: "hidden",
+                  marginTop: "18px",
+                  padding: "24px",
+                  border:
+                    "1px solid rgba(34,197,94,0.3)",
+                  background:
+                    "linear-gradient(135deg, rgba(240,253,244,0.98), rgba(236,253,245,0.9) 55%, rgba(255,255,255,0.98))",
+                  boxShadow:
+                    "0 18px 50px rgba(22,163,74,0.1)",
                 }}
               >
-                YouTube video{" "}
-                <strong>
-                  {videoRenderResult.publishedVideoId}
-                </strong>
-              </p>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    width: "190px",
+                    height: "190px",
+                    borderRadius: "999px",
+                    right: "-72px",
+                    top: "-92px",
+                    background:
+                      "radial-gradient(circle, rgba(34,197,94,0.2), rgba(34,197,94,0))",
+                    pointerEvents: "none",
+                  }}
+                />
 
-              <a
-                href={
-                  videoRenderResult.youtubeUrl ||
-                  `https://youtu.be/${videoRenderResult.publishedVideoId}`
-                }
-                target="_blank"
-                rel="noreferrer"
-                style={{
-                  display: "inline-block",
-                  marginTop: "10px",
-                }}
-              >
-                Open on YouTube ↗
-              </a>
-            </div>
-          )}
+                <div
+                  style={{
+                    position: "relative",
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "16px",
+                  }}
+                >
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      width: "48px",
+                      height: "48px",
+                      flex: "0 0 48px",
+                      display: "grid",
+                      placeItems: "center",
+                      borderRadius: "15px",
+                      color: "#ffffff",
+                      background:
+                        "linear-gradient(135deg, #22c55e, #15803d)",
+                      boxShadow:
+                        "0 10px 25px rgba(22,163,74,0.25)",
+                      fontSize: "24px",
+                      fontWeight: 900,
+                    }}
+                  >
+                    ✓
+                  </div>
 
-          {project.source_type === "growth" && (
-            <div
-              className="commentBox"
-              style={{
-                marginTop: "18px",
-                padding: "16px",
-              }}
-            >
-              <span className="cardEyebrow">
-                LEARNING MEMORY
-              </span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "7px",
+                        padding: "5px 9px",
+                        borderRadius: "999px",
+                        color: "#166534",
+                        background:
+                          "rgba(34,197,94,0.12)",
+                        border:
+                          "1px solid rgba(34,197,94,0.2)",
+                        fontSize: "10px",
+                        fontWeight: 900,
+                        letterSpacing: "0.1em",
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: "7px",
+                          height: "7px",
+                          borderRadius: "999px",
+                          background: "#22c55e",
+                          boxShadow:
+                            "0 0 0 4px rgba(34,197,94,0.12)",
+                        }}
+                      />
+                      PUBLISHED TO YOUTUBE
+                    </span>
 
-              <p
-                style={{
-                  marginTop: "8px",
-                  marginBottom: 0,
-                  opacity: 0.72,
-                  lineHeight: 1.6,
-                }}
-              >
-                Published video results for Growth projects are now
-                managed centrally in Growth → Learning Memory.
-              </p>
+                    <h3
+                      style={{
+                        marginTop: "12px",
+                        marginBottom: 0,
+                        fontSize: "22px",
+                        lineHeight: 1.25,
+                        color: "#14532d",
+                        letterSpacing: "-0.02em",
+                      }}
+                    >
+                      Your video is live on YouTube
+                    </h3>
 
-              <button
-                type="button"
-                className="secondaryButton"
-                style={{
-                  marginTop: "12px",
-                }}
-                onClick={() => {
-                  window.location.href =
-                    "/?platform=youtube&tab=growth";
-                }}
-              >
-                Open Learning Memory
-              </button>
-            </div>
+                    <p
+                      style={{
+                        marginTop: "8px",
+                        marginBottom: 0,
+                        maxWidth: "650px",
+                        color: "rgba(20,83,45,0.76)",
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      Publishing is complete. Your final render
+                      is now available on the connected YouTube
+                      channel.
+                    </p>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        flexWrap: "wrap",
+                        marginTop: "18px",
+                        padding: "12px 14px",
+                        borderRadius: "12px",
+                        border:
+                          "1px solid rgba(34,197,94,0.2)",
+                        background:
+                          "rgba(255,255,255,0.72)",
+                      }}
+                    >
+                      <div>
+                        <div
+                          style={{
+                            color:
+                              "rgba(20,83,45,0.58)",
+                            fontSize: "10px",
+                            fontWeight: 900,
+                            letterSpacing: "0.1em",
+                          }}
+                        >
+                          YOUTUBE VIDEO ID
+                        </div>
+
+                        <code
+                          style={{
+                            display: "block",
+                            marginTop: "5px",
+                            color: "#14532d",
+                            fontSize: "14px",
+                            fontWeight: 800,
+                            letterSpacing: "0.04em",
+                          }}
+                        >
+                          {
+                            videoRenderResult
+                              .publishedVideoId
+                          }
+                        </code>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="secondaryButton"
+                        onClick={() =>
+                          void copyPublishedVideoId()
+                        }
+                        style={{
+                          minWidth: "100px",
+                        }}
+                      >
+                        {publishedVideoIdCopied
+                          ? "Copied ✓"
+                          : "Copy ID"}
+                      </button>
+                    </div>
+
+                    <div
+                      className="draftActions"
+                      style={{
+                        marginTop: "16px",
+                      }}
+                    >
+                      <a
+                        className="primaryButton"
+                        href={
+                          videoRenderResult.youtubeUrl ||
+                          `https://youtu.be/${videoRenderResult.publishedVideoId}`
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          textDecoration: "none",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        Watch on YouTube ↗
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {(
+                <div
+                  className="commentBox"
+                  style={{
+                    marginTop: "18px",
+                    padding: "20px",
+                    border:
+                      learningMemorySaved
+                        ? "1px solid rgba(34,197,94,0.24)"
+                        : "1px solid rgba(59,130,246,0.2)",
+                    background:
+                      learningMemorySaved
+                        ? "linear-gradient(135deg, rgba(240,253,244,0.92), rgba(255,255,255,0.98))"
+                        : "linear-gradient(135deg, rgba(239,246,255,0.96), rgba(255,255,255,0.98))",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "13px",
+                    }}
+                  >
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        width: "40px",
+                        height: "40px",
+                        flex: "0 0 40px",
+                        display: "grid",
+                        placeItems: "center",
+                        borderRadius: "12px",
+                        color:
+                          learningMemorySaved
+                            ? "#166534"
+                            : "#1d4ed8",
+                        background:
+                          learningMemorySaved
+                            ? "rgba(34,197,94,0.13)"
+                            : "rgba(59,130,246,0.12)",
+                        fontSize: "19px",
+                      }}
+                    >
+                      {learningMemorySaved
+                        ? "✓"
+                        : "↗"}
+                    </div>
+
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <span className="cardEyebrow">
+                        LEARNING MEMORY
+                      </span>
+
+                      <h3
+                        style={{
+                          marginTop: "8px",
+                          marginBottom: 0,
+                        }}
+                      >
+                        {learningMemorySaved
+                          ? "Your video is saved in Learning Memory"
+                          : "Add this video to Learning Memory"}
+                      </h3>
+
+                      <p
+                        style={{
+                          marginTop: "7px",
+                          marginBottom: 0,
+                          opacity: 0.72,
+                          lineHeight: 1.6,
+                        }}
+                      >
+                        {learningMemorySaved
+                          ? "Brahma will track this video's performance and use the results to improve future scripts, titles, thumbnails and channel recommendations."
+                          : "Add this published video with one click. Brahma will verify the connected channel and begin tracking its real performance."}
+                      </p>
+
+                      {learningMemoryError && (
+                        <p
+                          className="errorText"
+                          style={{
+                            marginTop: "10px",
+                            marginBottom: 0,
+                          }}
+                        >
+                          {learningMemoryError}
+                        </p>
+                      )}
+
+                      <div
+                        className="draftActions"
+                        style={{
+                          marginTop: "15px",
+                        }}
+                      >
+                        {!learningMemorySaved ? (
+                          <button
+                            type="button"
+                            className="primaryButton"
+                            disabled={
+                              learningMemorySaving
+                            }
+                            onClick={() =>
+                              void addPublishedVideoToLearningMemory()
+                            }
+                          >
+                            {learningMemorySaving
+                              ? "Verifying and saving..."
+                              : "Add to Learning Memory"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="primaryButton"
+                            onClick={() => {
+                              window.location.href =
+                                "/?platform=youtube&tab=growth#learning-memory";
+                            }}
+                          >
+                            Open Learning Memory →
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
 

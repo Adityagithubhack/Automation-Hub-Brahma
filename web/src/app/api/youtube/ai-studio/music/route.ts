@@ -17,7 +17,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 const execFileAsync = promisify(execFile);
 
@@ -30,7 +30,7 @@ type JobManifest = {
   [key: string]: unknown;
 };
 
-const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 150 * 1024 * 1024;
 
 const ALLOWED_AUDIO_TYPES = new Set([
   "audio/mpeg",
@@ -263,7 +263,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Music file is too large. Maximum size is 50 MB.",
+            "Music file is too large. Maximum size is 150 MB.",
         },
         { status: 400 }
       );

@@ -155,7 +155,7 @@ async function loadOwnedYouTubeVideo(
   };
 }
 
-async function loadGrowthProject(
+async function loadLearningProject(
   supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
   projectId: string
@@ -176,11 +176,6 @@ async function loadGrowthProject(
     throw new Error("Project not found.");
   }
 
-  if (project.source_type !== "growth") {
-    throw new Error(
-      "Learning Memory is only available for Growth projects."
-    );
-  }
 
   return project;
 }
@@ -206,8 +201,29 @@ export async function GET(request: Request) {
         .get("projectId")
         ?.trim() ?? "";
 
+    const {
+      data: activeYoutubeAccount,
+      error: activeAccountError,
+    } = await supabase
+      .from("connected_accounts")
+      .select("platform_user_id")
+      .eq("user_id", user.id)
+      .eq("platform", "youtube")
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (activeAccountError) {
+      throw activeAccountError;
+    }
+
+    const activeYoutubeChannelId =
+      typeof activeYoutubeAccount?.platform_user_id ===
+        "string"
+        ? activeYoutubeAccount.platform_user_id.trim()
+        : "";
+
     if (projectId) {
-      await loadGrowthProject(
+      await loadLearningProject(
         supabase,
         user.id,
         projectId
@@ -233,13 +249,22 @@ export async function GET(request: Request) {
     }
 
     const { data, error } =
-      await supabase
-        .from("youtube_learning_videos")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("linked_at", {
-          ascending: false,
-        });
+      activeYoutubeChannelId
+        ? await supabase
+            .from("youtube_learning_videos")
+            .select("*")
+            .eq("user_id", user.id)
+            .eq(
+              "youtube_channel_id",
+              activeYoutubeChannelId
+            )
+            .order("linked_at", {
+              ascending: false,
+            })
+        : {
+            data: [],
+            error: null,
+          };
 
     if (error) {
       throw error;
@@ -284,7 +309,7 @@ export async function POST(request: Request) {
 
     const body = await request.json();
 
-    const projectId =
+    const requestedProjectId =
       String(body?.projectId ?? "").trim();
 
     const publishedVideo =
@@ -292,21 +317,15 @@ export async function POST(request: Request) {
         body?.publishedVideo ?? ""
       ).trim();
 
-    if (!projectId || !publishedVideo) {
+    if (!publishedVideo) {
       return NextResponse.json(
         {
           error:
-            "projectId and publishedVideo are required.",
+            "Paste a YouTube video link or 11-character video ID.",
         },
         { status: 400 }
       );
     }
-
-    await loadGrowthProject(
-      supabase,
-      user.id,
-      projectId
-    );
 
     const videoId =
       extractYouTubeVideoId(
@@ -330,18 +349,154 @@ export async function POST(request: Request) {
         videoId
       );
 
+    /*
+     * A project selected from Brahma is used directly.
+     * A manually pasted owned YouTube video receives a
+     * lightweight linked project so the existing learning,
+     * checkpoint and recommendation engine remains intact.
+     */
+    let resolvedProjectId =
+      requestedProjectId;
+
+    if (resolvedProjectId) {
+      await loadLearningProject(
+        supabase,
+        user.id,
+        resolvedProjectId
+      );
+    } else {
+      const {
+        data: existingProject,
+        error: existingProjectError,
+      } = await supabase
+        .from("youtube_ai_projects")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq(
+          "published_video_id",
+          ownedVideo.videoId
+        )
+        .limit(1)
+        .maybeSingle();
+
+      if (existingProjectError) {
+        throw existingProjectError;
+      }
+
+      if (existingProject?.id) {
+        resolvedProjectId =
+          existingProject.id;
+      } else {
+        const importedTitle =
+          ownedVideo.title ||
+          "Published YouTube video";
+
+        const {
+          data: importedProject,
+          error: importedProjectError,
+        } = await supabase
+          .from("youtube_ai_projects")
+          .insert({
+            user_id: user.id,
+
+            source_type: "manual",
+            source_video_id:
+              ownedVideo.videoId,
+            source_video_title:
+              importedTitle,
+            source_channel_title:
+              "Connected YouTube channel",
+
+            trend_score: 0,
+            momentum: null,
+            freshness: null,
+            opportunity: null,
+            saturation: null,
+            cluster_keywords: [],
+
+            recommended_angle:
+              importedTitle,
+            why_this_angle:
+              "Imported directly into Brahma Learning Memory.",
+
+            titles: [importedTitle],
+            hooks: [],
+            video_angles: [],
+            outline: [],
+
+            status: "approved",
+
+            youtube_channel_id:
+              ownedVideo.channelId,
+            published_video_id:
+              ownedVideo.videoId,
+            published_at:
+              ownedVideo.publishedAt,
+
+            learning_status:
+              "published",
+          })
+          .select("id")
+          .single();
+
+        if (
+          importedProjectError ||
+          !importedProject
+        ) {
+          throw (
+            importedProjectError ??
+            new Error(
+              "Could not create the Learning Memory project."
+            )
+          );
+        }
+
+        resolvedProjectId =
+          importedProject.id;
+      }
+    }
+
+    const {
+      data: existingMemoryVideo,
+      error: duplicateLookupError,
+    } = await supabase
+      .from("youtube_learning_videos")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq(
+        "published_video_id",
+        ownedVideo.videoId
+      )
+      .limit(1)
+      .maybeSingle();
+
+    if (duplicateLookupError) {
+      throw duplicateLookupError;
+    }
+
+    if (existingMemoryVideo) {
+      return NextResponse.json(
+        {
+          error:
+            "This YouTube video is already saved in Learning Memory.",
+        },
+        { status: 409 }
+      );
+    }
+
     const { data, error } =
       await supabase
         .from("youtube_learning_videos")
         .insert({
-          project_id: projectId,
+          project_id:
+            resolvedProjectId,
           user_id: user.id,
 
           published_video_id:
             ownedVideo.videoId,
 
           published_video_url:
-            publishedVideo,
+            `https://youtu.be/${ownedVideo.videoId}`,
 
           youtube_title:
             ownedVideo.title,
@@ -363,7 +518,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error:
-              "This YouTube video is already in Learning Memory.",
+              "This YouTube video is already saved in Learning Memory.",
           },
           { status: 409 }
         );
@@ -376,6 +531,8 @@ export async function POST(request: Request) {
       {
         success: true,
         video: data,
+        projectId:
+          resolvedProjectId,
       },
       { status: 201 }
     );
@@ -460,7 +617,7 @@ export async function PATCH(request: Request) {
       );
     }
 
-    await loadGrowthProject(
+    await loadLearningProject(
       supabase,
       user.id,
       existing.project_id

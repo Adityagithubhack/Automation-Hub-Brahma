@@ -7,9 +7,14 @@ import {
   type GroqCredentialSource,
 } from "@/lib/ai-providers/groq-runtime";
 
+export const runtime = "nodejs";
+export const maxDuration = 600;
+
 type GenerateScriptRequest = {
   projectId: string;
   targetVideoMinutes?: number;
+  regenerate?: boolean;
+  regenerationId?: string;
 };
 
 const outputSchema = {
@@ -139,7 +144,8 @@ export async function POST(request: Request) {
             video_angles,
             outline,
             status,
-            approved_at
+            approved_at,
+            generated_script
           `
         )
         .eq("id", body.projectId)
@@ -180,6 +186,43 @@ export async function POST(request: Request) {
       },
     };
 
+    const regenerationId =
+      body.regenerationId?.trim() ||
+      crypto.randomUUID();
+
+    const previousScript =
+      project.generated_script &&
+      typeof project.generated_script === "object"
+        ? project.generated_script as {
+            title?: string;
+            hook?: string;
+            sections?: Array<{
+              heading?: string;
+            }>;
+          }
+        : null;
+
+    const previousCreativeShape =
+      body.regenerate && previousScript
+        ? {
+            title:
+              previousScript.title ?? "",
+            hook:
+              previousScript.hook ?? "",
+            sectionHeadings:
+              Array.isArray(
+                previousScript.sections
+              )
+                ? previousScript.sections
+                    .map(
+                      (section) =>
+                        section.heading ?? ""
+                    )
+                    .filter(Boolean)
+                : [],
+          }
+        : null;
+
     let response: Response | null = null;
     let data: any = null;
 
@@ -192,6 +235,14 @@ export async function POST(request: Request) {
     let groqSource: GroqCredentialSource = "personal";
 
     const maxInitialGenerationAttempts = 3;
+
+    const maxCompletionTokens = Math.min(
+      12000,
+      Math.max(
+        4096,
+        Math.ceil(maximumWordCount * 2.6)
+      )
+    );
 
     for (
       let initialGenerationAttempt = 1;
@@ -206,8 +257,9 @@ export async function POST(request: Request) {
         },
         body: JSON.stringify({
           model: "openai/gpt-oss-20b",
-      providerSource: groqSource,
           reasoning_effort: "low",
+          max_completion_tokens:
+            maxCompletionTokens,
 
           messages: [
             {
@@ -226,11 +278,18 @@ Rules:
 - Write naturally for spoken YouTube delivery.
 - Keep pacing strong and useful.
 - Match the requested video duration as closely as possible.
+- Always complete every required JSON field, including outro and callToAction, before adding extra detail.
+- Never continue expanding sections if doing so could omit the outro or callToAction.
+- Do not invent surveys, percentages, submissions, downloadable resources, deadlines, personal experiences or named participant stories.
 - Brahma will provide the target duration dynamically.
 - Duration must come from useful substance, not filler or repetition.
 - Each section must include narration and concise visual/B-roll guidance.
 - Choose the strongest title and hook from the approved strategy, or refine them while preserving the approved concept.
 - The final script must remain original.
+- When regeneration mode is active, create a genuinely fresh creative execution.
+- Do not reuse the previous title, opening hook, section order, examples, transitions, phrasing, or conclusion structure.
+- Preserve the approved topic and factual direction, but approach it from a new narrative route.
+- A regeneration identifier is supplied only to force creative variation; never mention it in the script.
 - Nothing will be published automatically.
 - Human approval remains required.`,
             },
@@ -240,6 +299,17 @@ Rules:
               content: `Create a complete YouTube script from this approved project:
 
 ${JSON.stringify(context, null, 2)}
+
+REGENERATION MODE:
+${body.regenerate ? "ACTIVE" : "INACTIVE"}
+
+REGENERATION IDENTIFIER:
+${regenerationId}
+
+PREVIOUS CREATIVE SHAPE TO AVOID:
+${previousCreativeShape
+  ? JSON.stringify(previousCreativeShape, null, 2)
+  : "No previous script exists."}
 
 Produce:
 
@@ -263,6 +333,9 @@ VIDEO DURATION REQUIREMENT:
 - Target approximately ${targetWordCount} spoken words.
 - Acceptable minimum: approximately ${minimumWordCount} spoken words.
 - Preferred upper range: approximately ${maximumWordCount} spoken words.
+- The completed output must stay between ${minimumWordCount} and ${maximumWordCount} spoken words.
+- Reserve enough output space to finish the outro and callToAction.
+- Complete the JSON document before approaching the output-token limit.
 - The hook, intro, sections, outro, and CTA all count toward spoken narration.
 - Write enough complete narration to genuinely approach the requested duration.
 - For shorter videos, keep the structure compact.
@@ -375,11 +448,139 @@ VIDEO DURATION REQUIREMENT:
         .filter(Boolean).length;
     };
 
-    // Duration repair is intentionally disabled.
-    // Brahma accepts the first valid generated script to conserve AI tokens.
-    // Word-count and duration diagnostics are still calculated below.
-    const expansionAttempts = 0;
-    const shorteningAttempts = 0;
+    let expansionAttempts = 0;
+    let shorteningAttempts = 0;
+
+    const initialSpokenWordCount =
+      countSpokenWords(script);
+
+    if (
+      initialSpokenWordCount < minimumWordCount ||
+      initialSpokenWordCount > maximumWordCount
+    ) {
+      const needsExpansion =
+        initialSpokenWordCount < minimumWordCount;
+
+      if (needsExpansion) {
+        expansionAttempts = 1;
+      } else {
+        shorteningAttempts = 1;
+      }
+
+      try {
+        const repairResult =
+          await groq.request(
+            "https://api.groq.com/openai/v1/chat/completions",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type":
+                  "application/json",
+              },
+              body: JSON.stringify({
+                model:
+                  "openai/gpt-oss-20b",
+                reasoning_effort:
+                  "low",
+                max_completion_tokens:
+                  maxCompletionTokens,
+                messages: [
+                  {
+                    role: "system",
+                    content:
+                      "You repair a structured YouTube script while preserving its approved concept. Return the complete required JSON document. Never invent facts, statistics, resources, deadlines, participants or personal experiences.",
+                  },
+                  {
+                    role: "user",
+                    content: `Rewrite this script so its total spoken narration is between ${minimumWordCount} and ${maximumWordCount} words, ideally close to ${targetWordCount} words.
+
+Count only hook, intro, section narration, outro and callToAction.
+
+The current script contains ${initialSpokenWordCount} spoken words and must be ${needsExpansion ? "expanded with useful supported explanation" : "shortened without losing the core value"}.
+
+Requirements:
+- Preserve the approved topic and original useful ideas.
+- Keep visualNotes concise.
+- Return every required field.
+- Do not omit outro or callToAction.
+- Do not add unsupported factual claims.
+- Do not include commentary outside JSON.
+
+Current script:
+${JSON.stringify(script)}`,
+                  },
+                ],
+                response_format: {
+                  type: "json_schema",
+                  json_schema: {
+                    name:
+                      "youtube_full_script_repair",
+                    strict: true,
+                    schema:
+                      outputSchema,
+                  },
+                },
+              }),
+            }
+          );
+
+        const repairResponse =
+          repairResult.response;
+
+        const repairData =
+          await repairResponse.json();
+
+        if (repairResponse.ok) {
+          const repairedOutput =
+            repairData.choices?.[0]
+              ?.message?.content;
+
+          if (repairedOutput) {
+            const repairedScript =
+              JSON.parse(
+                repairedOutput
+              );
+
+            const repairedWordCount =
+              countSpokenWords(
+                repairedScript
+              );
+
+            const oldDifference =
+              Math.abs(
+                initialSpokenWordCount -
+                targetWordCount
+              );
+
+            const repairedDifference =
+              Math.abs(
+                repairedWordCount -
+                targetWordCount
+              );
+
+            if (
+              repairedDifference <
+              oldDifference
+            ) {
+              script = repairedScript;
+              groqSource =
+                repairResult.source;
+            }
+          }
+        } else {
+          console.warn(
+            "[BRAHMA SCRIPT REPAIR FAILED]",
+            repairResponse.status,
+            repairData
+          );
+        }
+      } catch (repairError) {
+        console.warn(
+          "[BRAHMA SCRIPT REPAIR ERROR]",
+          repairError
+        );
+      }
+    }
 
     const spokenText = [
       script.hook,
@@ -412,6 +613,13 @@ VIDEO DURATION REQUIREMENT:
       .update({
         generated_script: script,
         target_video_minutes: targetVideoMinutes,
+        scene_plan: null,
+        voice_settings: null,
+        voiceover_job_id: null,
+        voiceover_result: null,
+        music_settings: null,
+        bgm_result: null,
+        render_result: null,
         updated_at: generatedAt,
       })
       .eq("id", project.id)
@@ -447,6 +655,9 @@ VIDEO DURATION REQUIREMENT:
         wordCount <= maximumWordCount,
       expansionAttempts,
       shorteningAttempts,
+      regenerationId,
+      regenerated:
+        body.regenerate === true,
       script,
     });
   } catch (error) {

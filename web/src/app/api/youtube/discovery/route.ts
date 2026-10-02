@@ -12,6 +12,7 @@ import {
 } from "@/lib/youtube/trend-ranking";
 
 type YouTubeAccount = {
+  platform_user_id: string;
   access_token: string | null;
   refresh_token: string | null;
   token_expires_at: string | null;
@@ -324,7 +325,7 @@ export async function GET(
           "connected_accounts"
         )
         .select(
-          "access_token, refresh_token, token_expires_at"
+          "platform_user_id, access_token, refresh_token, token_expires_at"
         )
         .eq(
           "user_id",
@@ -334,6 +335,7 @@ export async function GET(
           "platform",
           "youtube"
         )
+      .eq("is_active", true)
         .maybeSingle();
 
     if (accountError) {
@@ -435,7 +437,8 @@ export async function GET(
           .eq(
             "platform",
             "youtube"
-          );
+          )
+      .eq("platform_user_id", account!.platform_user_id);
 
       if (updateError) {
         console.error(

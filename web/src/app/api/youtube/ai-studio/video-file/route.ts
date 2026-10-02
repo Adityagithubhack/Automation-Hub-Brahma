@@ -19,6 +19,10 @@ type VoiceManifest = {
     fileName?: string;
     relativePath?: string;
   };
+  bgm?: {
+    enabled?: boolean;
+    relativePath?: string;
+  };
 };
 
 export async function GET(request: NextRequest) {
@@ -93,24 +97,81 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const safeFileName = path.basename(
-      manifest.render.fileName
-    );
+    const requestedStem =
+      request.nextUrl.searchParams
+        .get("stem")
+        ?.trim();
 
-    if (safeFileName !== "final-video.mp4") {
-      return NextResponse.json(
-        { error: "Invalid rendered video file." },
-        { status: 400 }
+    let mediaPath: string;
+    let contentType: string;
+    let downloadName: string;
+
+    if (requestedStem === "voice") {
+      mediaPath = path.join(
+        jobDirectory,
+        "render",
+        "concatenated-video.mp4"
       );
+
+      contentType = "video/mp4";
+      downloadName =
+        "brahma-live-voice-preview.mp4";
+    } else if (
+      requestedStem === "music"
+    ) {
+      if (!manifest.bgm?.enabled) {
+        return NextResponse.json(
+          {
+            error:
+              "Background music is not enabled.",
+          },
+          { status: 404 }
+        );
+      }
+
+      mediaPath = path.join(
+        jobDirectory,
+        "bgm",
+        "background.wav"
+      );
+
+      contentType = "audio/wav";
+      downloadName =
+        "brahma-live-music-preview.wav";
+    } else {
+      const safeFileName =
+        path.basename(
+          manifest.render.fileName
+        );
+
+      if (
+        safeFileName !==
+        "final-video.mp4"
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Invalid rendered video file.",
+          },
+          { status: 400 }
+        );
+      }
+
+      mediaPath = path.join(
+        jobDirectory,
+        "final-video.mp4"
+      );
+
+      contentType = "video/mp4";
+      downloadName =
+        "final-video.mp4";
     }
 
-    const videoPath = path.join(
-      jobDirectory,
-      "final-video.mp4"
-    );
+    const fileStats =
+      await stat(/* turbopackIgnore: true */ mediaPath);
 
-    const fileStats = await stat(videoPath);
-    const fileSize = fileStats.size;
+    const fileSize =
+      fileStats.size;
 
     const range = request.headers.get("range");
 
@@ -123,7 +184,7 @@ export async function GET(request: NextRequest) {
     };
 
     if (!range) {
-      const video = await readFile(videoPath);
+      const video = await readFile(/* turbopackIgnore: true */ mediaPath);
 
       return new NextResponse(video, {
         status: 200,
@@ -196,7 +257,7 @@ export async function GET(request: NextRequest) {
 
     const chunkSize = end - start + 1;
 
-    const file = await open(videoPath, "r");
+    const file = await open(/* turbopackIgnore: true */ mediaPath, "r");
 
     try {
       const buffer = Buffer.alloc(chunkSize);

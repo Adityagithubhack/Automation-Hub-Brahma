@@ -16,7 +16,7 @@ import {
 } from "@/lib/ai-providers/pixabay-runtime";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 type ManifestScene = {
   sceneNumber: number;
@@ -98,6 +98,14 @@ function chooseVideoFile(video: PexelsVideo) {
   return candidates[0] ?? null;
 }
 
+function sleep(
+  milliseconds: number
+) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+}
+
 async function searchPexelsVideo(
   pexels: Awaited<
     ReturnType<
@@ -105,80 +113,192 @@ async function searchPexelsVideo(
     >
   >,
   query: string,
-  userId: string
+  userId: string,
+  excludedVideoIds:
+    Set<number>,
+  variationOffset: number
 ) {
-  const params =
-    new URLSearchParams({
-      query,
-      orientation:
-        "landscape",
-      per_page: "5",
-    });
+  const simplifiedQuery = query
+    .replace(/[^\w\s-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(" ");
 
-  const {
-    response,
-    source,
-  } = await pexels.request(
-    `https://api.pexels.com/v1/videos/search?${params.toString()}`,
-    {
-      method: "GET",
-      headers: {
-        Accept:
-          "application/json",
-      },
-    }
+  const searchQueries = Array.from(
+    new Set(
+      [
+        query.trim(),
+        simplifiedQuery,
+      ].filter(Boolean)
+    )
   );
 
+  let lastStatus: number | null = null;
+  let lastTransportError:
+    string | null = null;
+
+  const retryDelays = [
+    1500,
+    3000,
+    6000,
+  ];
+
+  for (
+    let attempt = 0;
+    attempt < 4;
+    attempt += 1
+  ) {
+    const searchQuery =
+      searchQueries[
+        Math.min(
+          attempt,
+          searchQueries.length - 1
+        )
+      ];
+
+    const params =
+      new URLSearchParams({
+        query: searchQuery,
+        orientation: "landscape",
+        size: "medium",
+        per_page: "12",
+        page: String(
+          1 +
+          (
+            variationOffset +
+            attempt
+          ) %
+            3
+        ),
+      });
+
+    let runtimeResult:
+      Awaited<
+        ReturnType<
+          typeof pexels.request
+        >
+      >;
+
+    try {
+      runtimeResult =
+        await pexels.request(
+          `https://api.pexels.com/v1/videos/search?${params.toString()}`,
+          {
+            method: "GET",
+            headers: {
+              Accept:
+                "application/json",
+            },
+          }
+        );
+    } catch (error) {
+      lastTransportError =
+        error instanceof Error
+          ? error.message
+          : "Pexels request failed.";
+
+      if (attempt < 3) {
+        await sleep(
+          retryDelays[attempt]
+        );
+        continue;
+      }
+
+      break;
+    }
+
+    const {
+      response,
+      source,
+    } = runtimeResult;
+
+    if (
+      response.status === 401 ||
+      response.status === 403
+    ) {
+      throw new Error(
+        "Pexels rejected the connected API key. Reconnect Pexels in AI Providers."
+      );
+    }
+
+    if (response.ok) {
+      const data =
+        await response.json() as {
+          videos?:
+            PexelsVideo[];
+        };
+
+      for (
+        const video of
+          data.videos ?? []
+      ) {
+        if (
+          excludedVideoIds.has(
+            video.id
+          )
+        ) {
+          continue;
+        }
+
+        const file =
+          chooseVideoFile(video);
+
+        if (file) {
+          return {
+            provider:
+              "pexels" as const,
+            video,
+            file,
+            source,
+          };
+        }
+      }
+
+      break;
+    }
+
+    lastStatus = response.status;
+
+    const retryable =
+      response.status === 429 ||
+      response.status >= 500;
+
+    if (
+      !retryable ||
+      attempt === 3
+    ) {
+      break;
+    }
+
+    await sleep(
+      retryDelays[attempt]
+    );
+  }
+
+  try {
+    const pixabay =
+      await searchPixabayVideoForUser(
+        userId,
+        simplifiedQuery || query
+      );
+
+    if (pixabay) {
+      return pixabay;
+    }
+  } catch (error) {
+    console.warn(
+      "Pixabay visual fallback failed:",
+      error
+    );
+  }
+
   if (
-    response.status === 401 ||
-    response.status === 403
+    lastStatus !== null ||
+    lastTransportError
   ) {
     throw new Error(
-      "Pexels rejected the connected API key. Reconnect Pexels in AI Providers."
-    );
-  }
-
-  if (response.ok) {
-    const data =
-      await response.json() as {
-        videos?:
-          PexelsVideo[];
-      };
-
-    for (
-      const video of
-        data.videos ?? []
-    ) {
-      const file =
-        chooseVideoFile(
-          video
-        );
-
-      if (file) {
-        return {
-          provider:
-            "pexels" as const,
-          video,
-          file,
-          source,
-        };
-      }
-    }
-  }
-
-  const pixabay =
-    await searchPixabayVideoForUser(
-      userId,
-      query
-    );
-
-  if (pixabay) {
-    return pixabay;
-  }
-
-  if (!response.ok) {
-    throw new Error(
-      `Pexels search failed with HTTP ${response.status}, and Pixabay fallback was unavailable.`
+      "Stock footage provider is temporarily unavailable. Retry the missing visuals."
     );
   }
 
@@ -212,6 +332,8 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json()) as {
       jobId?: string;
+      regenerateAll?: boolean;
+      regenerationId?: string;
     };
 
     const jobId = body.jobId?.trim();
@@ -276,6 +398,43 @@ export async function POST(request: NextRequest) {
       recursive: true,
     });
 
+    const regenerateAll =
+      body.regenerateAll === true;
+
+    const regenerationId =
+      body.regenerationId?.trim() ||
+      crypto.randomUUID();
+
+    let variationHash = 0;
+
+    for (const character of regenerationId) {
+      variationHash =
+        (
+          variationHash * 31 +
+          character.charCodeAt(0)
+        ) >>> 0;
+    }
+
+    const excludedVideoIds =
+      new Set<number>();
+
+    for (const scene of manifest.scenes) {
+      const previousId =
+        scene.visualAsset
+          ?.pexelsVideoId ??
+        scene.visualAsset
+          ?.pixabayVideoId;
+
+      if (
+        typeof previousId ===
+          "number"
+      ) {
+        excludedVideoIds.add(
+          previousId
+        );
+      }
+    }
+
     let resolvedCount = 0;
     let failedCount = 0;
 
@@ -288,6 +447,29 @@ export async function POST(request: NextRequest) {
     }[] = [];
 
     for (const scene of manifest.scenes) {
+      /*
+       * Keep scenes that were already resolved.
+       * A retry now processes only missing visuals.
+       */
+      if (
+        scene.visualAsset &&
+        !regenerateAll
+      ) {
+        resolvedCount += 1;
+
+        credentialSources.add(
+          scene.visualAsset.provider
+        );
+
+        continue;
+      }
+
+      /*
+       * Avoid sending a large burst of requests
+       * for long videos.
+       */
+      await sleep(700);
+
       const query =
         scene.visualQuery?.trim() ||
         scene.narration
@@ -311,7 +493,10 @@ export async function POST(request: NextRequest) {
           await searchPexelsVideo(
             pexels,
             query,
-            user.id
+            user.id,
+            excludedVideoIds,
+            variationHash +
+              scene.sceneNumber
           );
 
         if (!result) {
@@ -334,6 +519,10 @@ export async function POST(request: NextRequest) {
 
         credentialSources.add(
           credentialSource
+        );
+
+        excludedVideoIds.add(
+          video.id
         );
 
         const downloadResponse = await fetch(file.link, {
@@ -415,6 +604,13 @@ export async function POST(request: NextRequest) {
         resolvedCount > 0
           ? "visuals-ready"
           : manifest.status,
+
+      ...(regenerateAll
+        ? {
+            render: undefined,
+            thumbnail: undefined,
+          }
+        : {}),
       visualResolution: {
         provider:
           "pexels-with-pixabay-fallback",
@@ -436,6 +632,30 @@ export async function POST(request: NextRequest) {
       "utf8"
     );
 
+    if (regenerateAll) {
+      const {
+        error:
+          projectUpdateError,
+      } = await supabase
+        .from(
+          "youtube_ai_projects"
+        )
+        .update({
+          // Visuals are upstream of music and render.
+          music_settings: null,
+          bgm_result: null,
+          render_result: null,
+          updated_at:
+            new Date().toISOString(),
+        })
+        .eq("id", project.id)
+        .eq("user_id", user.id);
+
+      if (projectUpdateError) {
+        throw projectUpdateError;
+      }
+    }
+
     return NextResponse.json({
       jobId,
       status: updatedManifest.status,
@@ -447,6 +667,9 @@ export async function POST(request: NextRequest) {
           credentialSources
         ),
       failures,
+      regenerated:
+        regenerateAll,
+      regenerationId,
     });
   } catch (error) {
     if (

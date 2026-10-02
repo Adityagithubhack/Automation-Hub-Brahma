@@ -1,6 +1,7 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 
 type YouTubeAccount = {
+  platform_user_id: string;
   access_token: string | null;
   refresh_token: string | null;
   token_expires_at: string | null;
@@ -71,14 +72,19 @@ async function refreshAccessToken(refreshToken: string) {
 
 export async function createAuthenticatedYouTubeClient(
   supabase: SupabaseClient,
-  userId: string
+  userId: string,
+  channelId?: string
 ) {
-  const { data: account, error } = await supabase
+  let accountQuery = supabase
     .from("connected_accounts")
-    .select("access_token, refresh_token, token_expires_at")
+    .select("platform_user_id, access_token, refresh_token, token_expires_at")
     .eq("user_id", userId)
     .eq("platform", "youtube")
-    .single<YouTubeAccount>();
+    ;
+  accountQuery = channelId
+    ? accountQuery.eq("platform_user_id", channelId)
+    : accountQuery.eq("is_active", true);
+  const { data: account, error } = await accountQuery.single<YouTubeAccount>();
 
   if (error || !account?.access_token) {
     throw new YouTubeClientError(
@@ -118,7 +124,8 @@ export async function createAuthenticatedYouTubeClient(
         updated_at: new Date().toISOString(),
       })
       .eq("user_id", userId)
-      .eq("platform", "youtube");
+      .eq("platform", "youtube")
+      .eq("platform_user_id", account!.platform_user_id);
 
     if (updateError) {
       console.error(
@@ -175,5 +182,6 @@ export async function createAuthenticatedYouTubeClient(
 
   return {
     request,
+    channelId: youtubeAccount.platform_user_id,
   };
 }

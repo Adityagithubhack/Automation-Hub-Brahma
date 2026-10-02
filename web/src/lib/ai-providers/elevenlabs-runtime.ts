@@ -26,6 +26,8 @@ type ElevenLabsCredentialRow = {
   encryption_iv: string;
   encryption_tag: string;
   status: string;
+  is_enabled: boolean;
+  consecutive_failures: number;
 };
 
 type ElevenLabsVoice = {
@@ -65,7 +67,9 @@ export async function getOptionalElevenLabsRuntimeForUser(
       encrypted_secret,
       encryption_iv,
       encryption_tag,
-      status
+      status,
+      is_enabled,
+      consecutive_failures
     `)
     .eq(
       "user_id",
@@ -96,10 +100,13 @@ export async function getOptionalElevenLabsRuntimeForUser(
    */
   if (
     !row ||
-    row.status !== "connected"
+    row.status !== "connected" ||
+    row.is_enabled === false
   ) {
     return null;
   }
+
+  const connectedRow = row;
 
   let apiKey: string;
 
@@ -152,6 +159,53 @@ export async function getOptionalElevenLabsRuntimeForUser(
         updateError
       );
     }
+  }
+
+  async function recordFailure(
+    errorCode: string
+  ) {
+    const now =
+      new Date().toISOString();
+
+    await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        last_error_code:
+          errorCode,
+        last_error_at: now,
+        consecutive_failures:
+          (connectedRow.consecutive_failures ?? 0) + 1,
+        updated_at: now,
+      })
+      .eq("user_id", userId)
+      .eq(
+        "provider",
+        "elevenlabs"
+      );
+  }
+
+  async function recordSuccess() {
+    const now =
+      new Date().toISOString();
+
+    await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        last_used_at: now,
+        last_error_code: null,
+        last_error_at: null,
+        consecutive_failures: 0,
+        updated_at: now,
+      })
+      .eq("user_id", userId)
+      .eq(
+        "provider",
+        "elevenlabs"
+      );
   }
 
   let cachedVoices:
@@ -317,6 +371,9 @@ export async function getOptionalElevenLabsRuntimeForUser(
       response.status === 402 ||
       response.status === 429
     ) {
+      await recordFailure(
+        `HTTP_${response.status}`
+      );
       throw new ElevenLabsRuntimeError(
         "ELEVENLABS_QUOTA",
         "ElevenLabs credits or request limit reached.",
@@ -325,6 +382,10 @@ export async function getOptionalElevenLabsRuntimeForUser(
     }
 
     if (!response.ok) {
+      await recordFailure(
+        `HTTP_${response.status}`
+      );
+
       const message =
         (
           await response
@@ -388,6 +449,8 @@ export async function getOptionalElevenLabsRuntimeForUser(
         usageError
       );
     }
+
+    await recordSuccess();
 
     return {
       audioBuffer,
@@ -454,6 +517,9 @@ export async function getOptionalElevenLabsRuntimeForUser(
       response.status === 402 ||
       response.status === 429
     ) {
+      await recordFailure(
+        `HTTP_${response.status}`
+      );
       throw new ElevenLabsRuntimeError(
         "ELEVENLABS_MUSIC_QUOTA",
         "ElevenLabs Music requires available paid credits.",
@@ -462,6 +528,10 @@ export async function getOptionalElevenLabsRuntimeForUser(
     }
 
     if (!response.ok) {
+      await recordFailure(
+        `HTTP_${response.status}`
+      );
+
       const message = (
         await response.text().catch(() => "")
       )
@@ -510,6 +580,8 @@ export async function getOptionalElevenLabsRuntimeForUser(
         usageError
       );
     }
+
+    await recordSuccess();
 
     return {
       audioBuffer,

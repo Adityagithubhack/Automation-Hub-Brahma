@@ -1,0 +1,161 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import "./provider-hub.css";
+
+const catalog = [
+  { id: "groq", name: "Groq", mark: "G", category: "Text", required: true, tasks: ["Scripts", "Titles & descriptions", "Video insights", "Scene queries"], url: "https://console.groq.com/keys" },
+  { id: "pollinations", name: "Pollinations", mark: "P", category: "Images", required: true, tasks: ["YouTube thumbnails"], url: "" },
+  { id: "pexels", name: "Pexels", mark: "Px", category: "Footage", required: true, tasks: ["Stock video footage"], url: "https://www.pexels.com/api/" },
+  ...[
+    ["gemini", "Gemini", "https://aistudio.google.com/app/apikey"],
+    ["openai", "OpenAI", "https://platform.openai.com/api-keys"],
+    ["anthropic", "Anthropic", "https://console.anthropic.com/"],
+    ["openrouter", "OpenRouter", "https://openrouter.ai/keys"],
+    ["mistral", "Mistral", "https://console.mistral.ai/"],
+    ["deepseek", "DeepSeek", "https://platform.deepseek.com/"],
+    ["together", "Together AI", "https://api.together.ai/"],
+    ["xai", "xAI", "https://console.x.ai/"],
+    ["fireworks", "Fireworks AI", "https://fireworks.ai/"],
+  ].map(([id, name, url]) => ({ id, name, url, mark: name.slice(0, 2), category: "Text", required: false, tasks: ["Script fallback", "Metadata fallback", "Insights", "Scene queries"] })),
+  { id: "elevenlabs", name: "ElevenLabs", mark: "Ⅱ", category: "Audio", required: false, tasks: ["Voiceovers", "Background music"], url: "https://elevenlabs.io/app/settings/api-keys" },
+  { id: "stability", name: "Stability AI", mark: "S", category: "Images", required: false, tasks: ["Thumbnail fallback"], url: "https://platform.stability.ai/account/keys" },
+  { id: "replicate", name: "Replicate", mark: "R", category: "Images", required: false, tasks: ["Thumbnail fallback"], url: "https://replicate.com/account/api-tokens" },
+  { id: "pixabay", name: "Pixabay", mark: "Pi", category: "Footage", required: false, tasks: ["Stock video fallback"], url: "https://pixabay.com/api/docs/" },
+];
+
+type Connection = { provider: string; connected: boolean; status: string; secretPreview?: string; accountLabel?: string; isEnabled?: boolean };
+
+export default function ProviderHub({ onChange, onControls }: { onChange: () => void; onControls: () => void }) {
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [remove, setRemove] = useState<string | null>(null);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/ai-providers/summary", { cache: "no-store", signal });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.providers)) throw new Error(data.error || "Could not load providers.");
+      if (!signal?.aborted) { setConnections(data.providers); setError(""); }
+    } catch (error) {
+      if (!signal?.aborted) setError(error instanceof Error ? error.message : "Could not load providers.");
+    } finally { if (!signal?.aborted) setLoading(false); }
+  }, []);
+
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
+
+  async function mutate(id: string, method: "POST" | "DELETE") {
+    if (busy) return;
+    setBusy(id); setError("");
+    try {
+      const response = await fetch(`/api/ai-providers/${id}`, {
+        method, headers: { "Content-Type": "application/json" },
+        ...(method === "POST" ? { body: JSON.stringify({ apiKey: key.trim() }) } : {}),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not update connection.");
+      setEditing(null); setKey(""); setRemove(null);
+      await load(); onChange();
+    } catch (error) { setError(error instanceof Error ? error.message : "Connection failed."); }
+    finally { setBusy(null); }
+  }
+
+  const requiredCount = catalog.filter(p => p.required && connections.some(c => c.provider === p.id && c.connected)).length;
+  const missingRequiredProviders =
+    catalog.filter(
+      provider =>
+        provider.required &&
+        !connections.some(
+          connection =>
+            connection.provider === provider.id &&
+            connection.connected
+        )
+    );
+  const visible = catalog.filter(p => (filter === "All" || p.category === filter) && `${p.name} ${p.tasks.join(" ")}`.toLowerCase().includes(search.toLowerCase()));
+  return <section className="providerHub" aria-label="AI provider connections">
+    <div className="phHero">
+      <div><span className="phEyebrow">BRAHMA PROVIDER HUB</span><h2>AI Providers</h2><p>Connect the tools behind your YouTube workflow. Your keys stay private to your workspace.</p></div>
+      <div className="phHeroStatus"><span className={requiredCount === 3 ? "phDot" : "phDot phAmber"} /><strong>{loading ? "Checking setup…" : `${requiredCount} of 3 ready`}</strong><small>Groq · Pollinations · Pexels</small><button className="phButton phHeroButton" onClick={onControls}>Usage & controls <span>↗</span></button></div>
+    </div>
+
+    {!loading && missingRequiredProviders.length > 0 && (
+      <section
+        className="phSetupNotice"
+        aria-label="Required provider setup"
+        role="status"
+      >
+        <div className="phSetupCopy">
+          <span className="phSetupEyebrow">
+            SETUP REQUIRED · ${requiredCount} OF 3 CONNECTED
+          </span>
+
+          <strong>Unlock your Brahma workspace</strong>
+
+          <p>
+            Connect Groq for AI writing, Pollinations for thumbnails,
+            and Pexels for stock footage. Trends, AI Studio and Growth
+            unlock after all three are ready.
+          </p>
+        </div>
+
+        <div className="phSetupActions">
+          {missingRequiredProviders.map(provider =>
+            provider.id === "pollinations" ? (
+              <a
+                key={provider.id}
+                className="phSetupAction"
+                href="/api/connect/pollinations"
+              >
+                Connect Pollinations →
+              </a>
+            ) : (
+              <button
+                key={provider.id}
+                type="button"
+                className="phSetupAction"
+                onClick={() => {
+                  setFilter("All");
+                  setSearch("");
+                  setEditing(provider.id);
+                  setKey("");
+                  setRemove(null);
+                }}
+              >
+                Add {provider.name} key →
+              </button>
+            )
+          )}
+        </div>
+      </section>
+    )}
+
+    <div className="phToolbar"><div className="phFilters" aria-label="Filter providers">{["All", "Text", "Images", "Audio", "Footage"].map(category => <button key={category} aria-pressed={filter === category} className={filter === category ? "selected" : ""} onClick={() => setFilter(category)}>{category}</button>)}</div><input aria-label="Search providers or capabilities" placeholder="Search providers or tasks…" value={search} onChange={e => setSearch(e.target.value)} /></div>
+    {error && <div role="alert" className="phError">{error} <button onClick={() => void load()}>Retry loading</button></div>}
+    {!visible.length && <p>No providers match this search.</p>}
+    {[true, false].map(required => {
+      const rows = visible.filter(p => p.required === required);
+      if (!rows.length) return null;
+      return <section key={String(required)}><div className="phSectionHeading"><h3>{required ? "Workspace essentials" : "Extend your toolkit"}</h3><span>{required ? "Required to unlock Trends, AI Studio and Growth" : "Optional · Your own keys only"}</span></div>
+        <div className="phGrid">{rows.map(p => {
+          const connection = connections.find(c => c.provider === p.id);
+          const connected = connection?.connected;
+          const status = loading ? "Checking" : connected ? connection.isEnabled === false && !p.required ? "Paused" : "Connected" : connection?.status === "invalid" || connection?.status === "expired" ? "Reconnect" : "Not connected";
+          return <article className="phCard" key={p.id}>
+            <div className="phCardHeader"><div className={`phMark phMark-${p.category.toLowerCase()}`} aria-hidden="true">{p.mark}</div><div className="phIdentity"><h4>{p.name}</h4><span>{p.required ? "Required" : p.category}</span></div><span className={`phBadge ${status === "Connected" ? "phConnected" : ""}`}>{status === "Connected" && <span className="phDot" />}{status}</span></div>
+            <div className="phTasks">{p.tasks.map(task => <span key={task}>{task}</span>)}</div>
+            <p className="phAccount">{connection?.accountLabel || connection?.secretPreview || (p.id === "pollinations" ? "Connect your personal account" : "Connect with your personal API key")}</p>
+            {editing === p.id ? <form className="phKeyForm" onSubmit={e => { e.preventDefault(); void mutate(p.id, "POST"); }}><label htmlFor={`key-${p.id}`}>{p.name} API key</label><input autoFocus id={`key-${p.id}`} type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} required disabled={!!busy} /><div className="phActions"><button className="phButton" disabled={!!busy || !key.trim()}>{busy ? "Verifying…" : "Save connection"}</button><button className="phButton phSecondary" type="button" disabled={!!busy} onClick={() => { setEditing(null); setKey(""); }}>Cancel</button></div></form> : <div className="phActions">{p.id === "pollinations" ? <a className="phButton" href="/api/connect/pollinations">{connected ? "Reconnect" : "Connect account"}</a> : <button className="phButton" disabled={loading || !!busy} onClick={() => { setEditing(p.id); setKey(""); setRemove(null); }}>{connected ? "Replace key" : "Connect"}</button>}{connected && <button className="phIconButton" disabled={!!busy} aria-label={`Disconnect ${p.name}`} onClick={() => setRemove(p.id)}>Disconnect</button>}{p.url && !connected && <a className="phLink" href={p.url} target="_blank" rel="noreferrer">Get API key ↗</a>}</div>}
+            {remove === p.id && <div className="phConfirm" role="alert"><p>Disconnect {p.name}? {p.required ? "This will lock Trends, AI Studio and Growth." : "It will no longer be used for generation."}</p><button disabled={!!busy} className="phButton phDanger" onClick={() => void mutate(p.id, "DELETE")}>{busy ? "Disconnecting…" : "Disconnect"}</button><button disabled={!!busy} className="phIconButton" onClick={() => setRemove(null)}>Cancel</button></div>}
+          </article>;
+        })}</div></section>;
+    })}
+    <p className="phFootnote">Provider capabilities shown here are connected in Brahma. Optional tools do not replace the required setup. Provider billing and plan restrictions still apply.</p>
+  </section>;
+}

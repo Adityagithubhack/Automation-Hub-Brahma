@@ -34,10 +34,15 @@ async function loadDueVideo(
   supabase: SupabaseClient,
   item: DueProject
 ) {
+  const { data: channelProject, error: channelError } = await supabase
+    .from("youtube_ai_projects").select("youtube_channel_id")
+    .eq("id", item.projectId).eq("user_id", item.userId).single();
+  if (channelError || !channelProject?.youtube_channel_id) throw new Error("Project channel unavailable");
   const youtube =
     await createAuthenticatedYouTubeClient(
       supabase,
-      item.userId
+      item.userId,
+      channelProject.youtube_channel_id
     );
 
   const channelUrl = new URL(
@@ -138,6 +143,28 @@ async function syncDueProject(
       item
     );
 
+  const {
+    data: learningProjectChannel,
+    error: learningProjectChannelError,
+  } = await supabase
+    .from("youtube_ai_projects")
+    .select("youtube_channel_id")
+    .eq("id", item.projectId)
+    .eq("user_id", item.userId)
+    .maybeSingle();
+
+  if (
+    learningProjectChannelError ||
+    !learningProjectChannel?.youtube_channel_id
+  ) {
+    throw new Error(
+      `Project channel unavailable for ${item.projectId}.`
+    );
+  }
+
+  const learningChannelId =
+    learningProjectChannel.youtube_channel_id;
+
   let history: any[] = [];
 
   if (item.memoryVideoId) {
@@ -156,6 +183,7 @@ async function syncDueProject(
         recovery_age_hours
       `)
       .eq("user_id", item.userId)
+      .eq("youtube_channel_id", learningChannelId)
       .eq("learning_status", "learned")
       .neq("id", item.memoryVideoId);
 
@@ -180,7 +208,7 @@ async function syncDueProject(
         recovery_age_hours
       `)
       .eq("user_id", item.userId)
-      .eq("source_type", "growth")
+      .eq("youtube_channel_id", learningChannelId)
       .eq("learning_status", "learned")
       .neq("id", item.projectId);
 

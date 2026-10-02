@@ -1,0 +1,43 @@
+"use client";
+import { useEffect, useState } from "react";
+type Channel = { platform_user_id: string; platform_username: string; is_active: boolean };
+export default function YouTubeChannelMenu() {
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/youtube/channels", { cache: "no-store", signal: controller.signal })
+      .then(async response => { const data = await response.json(); if (!response.ok) throw Error(data.error); setChannels(data.channels || []); })
+      .catch(error => { if (!controller.signal.aborted) setError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
+  async function change(channelId: string, method: "PATCH" | "DELETE") {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/youtube/channels", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channelId }) });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error);
+      // Discard all in-memory channel data before displaying the selected account.
+      window.location.reload();
+    } catch (error) { setError(error instanceof Error ? error.message : "Channel update failed"); setBusy(false); }
+  }
+  return <div className="channelMenuSection">
+    <div className="accountMenuLabel">CHANNEL SWITCHER</div>
+    {loading && <p className="channelMenuHint">Loading channels…</p>}
+    {error && <p className="channelMenuError" role="alert">{error}</p>}
+    {!loading && !error && !channels.length && <p className="channelMenuHint">No channel connected.</p>}
+    <div className="channelMenuList">{channels.map(channel => <div key={channel.platform_user_id} className="channelMenuRow">
+      <button className="accountMenuItem" disabled={busy || channel.is_active} onClick={() => void change(channel.platform_user_id, "PATCH")}>
+        <span className="accountMenuIcon">▶</span><span><strong>{channel.platform_username || "YouTube channel"}</strong><small>{channel.is_active ? "Currently active" : "Switch to channel"}</small></span>{channel.is_active && <span className="channelActiveDot" />}
+      </button>
+      <button className="channelDisconnect" disabled={busy} onClick={() => setConfirm(channel.platform_user_id)}>Disconnect</button>
+      {confirm === channel.platform_user_id && <div className="channelConfirm"><p>Disconnect from Brahma? Saved projects stay, but publishing and analytics need reconnection. This does not sign out of Google.</p><button disabled={busy} onClick={() => void change(channel.platform_user_id, "DELETE")}>Disconnect channel</button><button disabled={busy} onClick={() => setConfirm(null)}>Cancel</button></div>}
+    </div>)}</div>
+    <a className="accountMenuItem channelAdd" href="/api/connect/youtube"><span>＋</span><strong>Add YouTube channel</strong></a>
+  </div>;
+}

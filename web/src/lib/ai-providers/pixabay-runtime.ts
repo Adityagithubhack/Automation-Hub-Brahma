@@ -8,6 +8,8 @@ type PixabayCredential = {
   encryption_iv: string;
   encryption_tag: string;
   status: string;
+  is_enabled: boolean;
+  consecutive_failures: number;
 };
 
 type PixabayVideoFile = {
@@ -49,7 +51,9 @@ export async function searchPixabayVideoForUser(
       encrypted_secret,
       encryption_iv,
       encryption_tag,
-      status
+      status,
+      is_enabled,
+      consecutive_failures
     `)
     .eq("user_id", userId)
     .eq("provider", "pixabay")
@@ -64,7 +68,9 @@ export async function searchPixabayVideoForUser(
 
   if (
     credential.status !==
-      "connected"
+      "connected" ||
+    credential.is_enabled ===
+      false
   ) {
     return null;
   }
@@ -90,6 +96,49 @@ export async function searchPixabayVideoForUser(
 
   if (!apiKey) {
     return null;
+  }
+
+  async function recordFailure(
+    errorCode: string
+  ) {
+    const now =
+      new Date().toISOString();
+
+    await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        last_error_code:
+          errorCode,
+        last_error_at: now,
+        consecutive_failures:
+          (credential
+            .consecutive_failures ??
+            0) + 1,
+        updated_at: now,
+      })
+      .eq("user_id", userId)
+      .eq("provider", "pixabay");
+  }
+
+  async function recordSuccess() {
+    const now =
+      new Date().toISOString();
+
+    await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        last_used_at: now,
+        last_error_code: null,
+        last_error_at: null,
+        consecutive_failures: 0,
+        updated_at: now,
+      })
+      .eq("user_id", userId)
+      .eq("provider", "pixabay");
   }
 
   const url = new URL(
@@ -156,6 +205,10 @@ export async function searchPixabayVideoForUser(
   }
 
   if (!response.ok) {
+    await recordFailure(
+      `HTTP_${response.status}`
+    );
+
     return null;
   }
 
@@ -232,6 +285,8 @@ export async function searchPixabayVideoForUser(
         usageError
       );
     }
+
+    await recordSuccess();
 
     return {
       provider:

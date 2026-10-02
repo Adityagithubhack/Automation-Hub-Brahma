@@ -1,8 +1,19 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { cookies } from "next/headers";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.redirect(`${origin}/login`);
+  const cookieStore = await cookies();
+  const savedState = cookieStore.get("brahma_youtube_oauth")?.value;
+  const state = searchParams.get("state");
+  cookieStore.set("brahma_youtube_oauth", "", { maxAge: 0, path: "/api/connect/youtube/callback" });
+  if (!state || savedState !== `${user.id}:${state}`) {
+    return NextResponse.redirect(`${origin}/?youtube_error=invalid_oauth_state`);
+  }
 
   const code = searchParams.get("code");
   const oauthError = searchParams.get("error");
@@ -78,15 +89,7 @@ export async function GET(request: Request) {
 
     const channel = channelData.items?.[0];
 
-    const supabase = await createClient();
-
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.redirect(`${origin}/login`);
-    }
+    if (!channel?.id) return NextResponse.redirect(`${origin}/?youtube_error=no_channel`);
 
     const expiresAt = tokenData.expires_in
       ? new Date(Date.now() + tokenData.expires_in * 1000).toISOString()
@@ -97,9 +100,10 @@ export async function GET(request: Request) {
       error: existingAccountError,
     } = await supabase
       .from("connected_accounts")
-      .select("refresh_token")
+      .select("refresh_token, is_active")
       .eq("user_id", user.id)
       .eq("platform", "youtube")
+      .eq("platform_user_id", channel.id)
       .maybeSingle();
 
     if (existingAccountError) {
@@ -125,6 +129,7 @@ export async function GET(request: Request) {
           user_id: user.id,
           platform: "youtube",
           platform_user_id: channel?.id ?? null,
+          is_active: existingAccount?.is_active ?? false,
           platform_username: channel?.snippet?.title ?? "YouTube",
           access_token: tokenData.access_token,
           refresh_token: refreshToken,
@@ -132,7 +137,7 @@ export async function GET(request: Request) {
           updated_at: new Date().toISOString(),
         },
         {
-          onConflict: "user_id,platform",
+          onConflict: "user_id,platform,platform_user_id",
         }
       );
 
@@ -144,7 +149,9 @@ export async function GET(request: Request) {
       );
     }
 
-    return NextResponse.redirect(`${origin}/?youtube_connected=1`);
+    const { error: activateError } = await supabase.rpc("activate_youtube_channel", { channel_id: channel.id });
+    if (activateError) return NextResponse.redirect(`${origin}/?youtube_error=channel_saved_select_manually`);
+    return NextResponse.redirect(`${origin}/?platform=youtube&tab=overview&youtube_connected=1`);
   } catch (error) {
     console.error("YouTube callback error:", error);
 

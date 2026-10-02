@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
+import { randomBytes } from "node:crypto";
+import { createClient } from "@/lib/supabase/server";
 
 export async function GET() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const clientId = process.env.GOOGLE_YOUTUBE_CLIENT_ID;
   const redirectUri = `${process.env.NEXT_PUBLIC_APP_URL}/api/connect/youtube/callback`;
 
@@ -28,7 +33,14 @@ export async function GET() {
   authUrl.searchParams.set("scope", scope);
   authUrl.searchParams.set("access_type", "offline");
   authUrl.searchParams.set("include_granted_scopes", "true");
-  authUrl.searchParams.set("prompt", "consent");
+  authUrl.searchParams.set("prompt", "consent select_account");
+  const state = randomBytes(32).toString("hex");
+  authUrl.searchParams.set("state", state);
 
-  return NextResponse.redirect(authUrl.toString());
+  const response = NextResponse.redirect(authUrl.toString());
+  response.cookies.set("brahma_youtube_oauth", `${user.id}:${state}`, {
+    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production",
+    maxAge: 600, path: "/api/connect/youtube/callback",
+  });
+  return response;
 }

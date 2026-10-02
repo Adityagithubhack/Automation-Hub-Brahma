@@ -15,7 +15,7 @@ import {
 } from "@/lib/youtube/client";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 type PublishBody = {
   projectId?: string;
@@ -204,6 +204,7 @@ export async function POST(request: Request) {
         user_id,
         status,
         source_type,
+        youtube_channel_id,
         published_video_id,
         render_result
       `)
@@ -334,6 +335,10 @@ export async function POST(request: Request) {
         supabase,
         user.id
       );
+
+    if (!project.youtube_channel_id || project.youtube_channel_id !== youtube.channelId) {
+      return NextResponse.json({ error: "Switch to this project's original YouTube channel before publishing. Projects without a channel must be recreated after connecting one." }, { status: 409 });
+    }
 
     const sessionUrl = new URL(
       "https://www.googleapis.com/upload/youtube/v3/videos"
@@ -473,6 +478,115 @@ export async function POST(request: Request) {
       );
     }
 
+    // brahma-youtube-thumbnail-upload
+    let thumbnailUploaded = false;
+    let thumbnailUploadWarning:
+      string | null = null;
+
+    const thumbnailPath =
+      path.join(
+        jobDirectory,
+        "thumbnail",
+        "thumbnail.jpg"
+      );
+
+    try {
+      const thumbnailStats =
+        await stat(thumbnailPath);
+
+      if (
+        thumbnailStats.isFile() &&
+        thumbnailStats.size > 0
+      ) {
+        const thumbnailBuffer =
+          await readFile(
+            thumbnailPath
+          );
+
+        const thumbnailUrl =
+          new URL(
+            "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
+          );
+
+        thumbnailUrl.searchParams.set(
+          "videoId",
+          publishedVideoId
+        );
+
+        thumbnailUrl.searchParams.set(
+          "uploadType",
+          "media"
+        );
+
+        const thumbnailResponse =
+          await youtube.request(
+            thumbnailUrl,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type":
+                  "image/jpeg",
+                "Content-Length":
+                  String(
+                    thumbnailBuffer.length
+                  ),
+              },
+              body:
+                new Uint8Array(
+                  thumbnailBuffer
+                ),
+            }
+          );
+
+        if (thumbnailResponse.ok) {
+          thumbnailUploaded = true;
+        } else {
+          const thumbnailErrorText =
+            await thumbnailResponse.text();
+
+          thumbnailUploadWarning =
+            `Video was published, but YouTube rejected the thumbnail: ${thumbnailErrorText.slice(
+              0,
+              700
+            )}`;
+
+          console.warn(
+            "YouTube thumbnail upload failed:",
+            thumbnailResponse.status,
+            thumbnailErrorText
+          );
+        }
+      } else {
+        thumbnailUploadWarning =
+          "Video was published, but the thumbnail file was empty.";
+      }
+    } catch (thumbnailError) {
+      const errorCode =
+        thumbnailError &&
+        typeof thumbnailError ===
+          "object" &&
+        "code" in thumbnailError
+          ? String(
+              thumbnailError.code
+            )
+          : "";
+
+      if (errorCode !== "ENOENT") {
+        thumbnailUploadWarning =
+          thumbnailError instanceof Error
+            ? `Video was published, but its thumbnail could not be uploaded: ${thumbnailError.message}`
+            : "Video was published, but its thumbnail could not be uploaded.";
+
+        console.warn(
+          "YouTube thumbnail upload error:",
+          thumbnailError
+        );
+      } else {
+        thumbnailUploadWarning =
+          "Video was published without a thumbnail because no thumbnail file was found.";
+      }
+    }
+
     const publishedAt =
       uploadedVideo?.snippet
         ?.publishedAt ??
@@ -497,6 +611,13 @@ export async function POST(request: Request) {
             privacyStatus,
             madeForKids:
               body.madeForKids,
+            thumbnailUploaded,
+            ...(thumbnailUploadWarning
+              ? {
+                  thumbnailWarning:
+                    thumbnailUploadWarning,
+                }
+              : {}),
           },
         },
 
@@ -582,6 +703,11 @@ export async function POST(request: Request) {
         privacyStatus,
 
       publishedAt,
+
+      thumbnailUploaded,
+
+      thumbnailWarning:
+        thumbnailUploadWarning,
     });
   } catch (error) {
     console.error(

@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getGroqRuntimeForUser } from "@/lib/ai-providers/groq-runtime";
 
+export const runtime = "nodejs";
+export const maxDuration = 900;
+
 type ScriptSection = {
   heading: string;
   narration: string;
@@ -11,6 +14,8 @@ type ScriptSection = {
 type ScenePlanRequest = {
   projectId: string;
   targetVideoMinutes?: number;
+  regenerate?: boolean;
+  regenerationId?: string;
   script: {
     title: string;
     hook: string;
@@ -37,7 +42,11 @@ function countWords(text: string) {
     .filter(Boolean).length;
 }
 
-function splitIntoScenes(text: string) {
+function splitIntoScenes(
+  text: string,
+  targetWordsPerScene =
+    TARGET_WORDS_PER_SCENE
+) {
   const clean = text.trim();
 
   if (!clean) return [];
@@ -55,7 +64,8 @@ function splitIntoScenes(text: string) {
 
     if (
       current &&
-      countWords(candidate) > TARGET_WORDS_PER_SCENE
+      countWords(candidate) >
+        targetWordsPerScene
     ) {
       chunks.push(current.trim());
       current = sentence.trim();
@@ -175,7 +185,10 @@ function getGroqRetryDelayMs(
 
 async function improveVisualQueries(
   scenes: SemanticVisualScene[],
-  userId: string
+  userId: string,
+  variationId: string,
+  previousQueries:
+    Map<number, string>
 ): Promise<SemanticVisualScene[]> {
   if (scenes.length === 0) {
     return scenes;
@@ -189,7 +202,7 @@ async function improveVisualQueries(
     }
   );
 
-  const BATCH_SIZE = 5;
+  const BATCH_SIZE = 10;
   const queryBySceneNumber = new Map<number, string>();
 
   for (
@@ -274,7 +287,10 @@ Rules:
 - For named people, songs, brands, or fictional concepts unlikely to exist in the stock library, convert the idea into a generic visually searchable concept.
 - Do not invent factual claims.
 - Do not rewrite the narration.
-- Queries are intended for Pexels stock-video search.`,
+- Queries are intended for Pexels stock-video search.
+- Create a visibly different search direction when a previous query exists.
+- Do not return the exact previous query for that scene.
+- Use the variation identifier only for diversity and never include it in a query.`,
               },
               {
                 role: "user",
@@ -284,6 +300,23 @@ The only valid scene numbers are:
 ${allowedSceneNumbers.join(", ")}
 
 Return every one exactly once.
+
+Variation identifier:
+${variationId}
+
+Previous queries to avoid:
+${JSON.stringify(
+  batch.map((scene) => ({
+    sceneNumber:
+      scene.sceneNumber,
+    previousQuery:
+      previousQueries.get(
+        scene.sceneNumber
+      ) ?? null,
+  })),
+  null,
+  2
+)}
 
 ${JSON.stringify(context, null, 2)}`,
               },
@@ -382,9 +415,53 @@ ${JSON.stringify(context, null, 2)}`,
 
         seenNumbers.add(item.sceneNumber);
 
+        const previousQuery =
+          previousQueries
+            .get(item.sceneNumber)
+            ?.trim()
+            .toLowerCase();
+
+        let freshQuery =
+          cleanedQuery;
+
+        if (
+          previousQuery &&
+          freshQuery.toLowerCase() ===
+            previousQuery
+        ) {
+          const variationTerms = [
+            "close up",
+            "wide angle",
+            "real people",
+            "cinematic",
+            "workplace",
+            "outdoor",
+          ];
+
+          const variationIndex =
+            (
+              item.sceneNumber +
+              variationId.length
+            ) %
+            variationTerms.length;
+
+          freshQuery = [
+            ...freshQuery
+              .split(/\s+/)
+              .slice(0, 5),
+            variationTerms[
+              variationIndex
+            ],
+          ]
+            .join(" ")
+            .split(/\s+/)
+            .slice(0, 7)
+            .join(" ");
+        }
+
         queryBySceneNumber.set(
           item.sceneNumber,
-          cleanedQuery
+          freshQuery
         );
       }
 
@@ -392,7 +469,7 @@ ${JSON.stringify(context, null, 2)}`,
         start + BATCH_SIZE < scenes.length;
 
       if (hasMoreBatches) {
-        await sleep(8000);
+        await sleep(2500);
       }
     } catch (error) {
       console.error(
@@ -428,6 +505,25 @@ export async function POST(request: Request) {
 
     const body =
       (await request.json()) as ScenePlanRequest;
+
+    const regenerationId =
+      body.regenerationId?.trim() ||
+      crypto.randomUUID();
+
+    let variationHash = 0;
+
+    for (const character of regenerationId) {
+      variationHash =
+        (
+          variationHash * 31 +
+          character.charCodeAt(0)
+        ) >>> 0;
+    }
+
+    const targetWordsPerScene =
+      body.regenerate
+        ? 29 + (variationHash % 15)
+        : TARGET_WORDS_PER_SCENE;
 
     const requestedVideoMinutes =
       Number(body.targetVideoMinutes ?? 10);
@@ -467,7 +563,7 @@ export async function POST(request: Request) {
     const { data: project, error: projectError } =
       await supabase
         .from("youtube_ai_projects")
-        .select("id, status")
+        .select("id, status, scene_plan")
         .eq("id", body.projectId)
         .eq("user_id", user.id)
         .eq("status", "approved")
@@ -543,7 +639,8 @@ export async function POST(request: Request) {
 
     for (const segment of segments) {
       const chunks = splitIntoScenes(
-        segment.narration
+        segment.narration,
+        targetWordsPerScene
       );
 
       for (const chunk of chunks) {
@@ -581,10 +678,54 @@ export async function POST(request: Request) {
       }
     }
 
-    const improvedScenes = await improveVisualQueries(
-      scenes,
-      user.id
-    );
+    const previousQueries =
+      new Map<number, string>();
+
+    if (
+      body.regenerate &&
+      project.scene_plan &&
+      typeof project.scene_plan ===
+        "object" &&
+      Array.isArray(
+        (
+          project.scene_plan as {
+            scenes?: unknown;
+          }
+        ).scenes
+      )
+    ) {
+      const oldScenes =
+        (
+          project.scene_plan as {
+            scenes: Array<{
+              sceneNumber?: unknown;
+              visualQuery?: unknown;
+            }>;
+          }
+        ).scenes;
+
+      for (const oldScene of oldScenes) {
+        if (
+          typeof oldScene.sceneNumber ===
+            "number" &&
+          typeof oldScene.visualQuery ===
+            "string"
+        ) {
+          previousQueries.set(
+            oldScene.sceneNumber,
+            oldScene.visualQuery
+          );
+        }
+      }
+    }
+
+    const improvedScenes =
+      await improveVisualQueries(
+        scenes,
+        user.id,
+        regenerationId,
+        previousQueries
+      );
 
     const totalWords = improvedScenes.reduce(
       (sum, scene) =>
@@ -611,6 +752,8 @@ export async function POST(request: Request) {
     const generatedAt = new Date().toISOString();
 
     const scenePlan = {
+      generationId:
+        regenerationId,
       videoTitle: body.script.title,
       targetVideoMinutes,
       targetDurationSeconds,
@@ -622,6 +765,12 @@ export async function POST(request: Request) {
       .from("youtube_ai_projects")
       .update({
         scene_plan: scenePlan,
+        voice_settings: null,
+        voiceover_job_id: null,
+        voiceover_result: null,
+        music_settings: null,
+        bgm_result: null,
+        render_result: null,
         updated_at: generatedAt,
       })
       .eq("id", project.id)
@@ -646,6 +795,9 @@ export async function POST(request: Request) {
       generatedAt,
       model: "script-preserving-semantic-visuals-v3",
       projectId: project.id,
+      regenerationId,
+      regenerated:
+        body.regenerate === true,
       scenePlan,
       diagnostics: {
         totalWords,

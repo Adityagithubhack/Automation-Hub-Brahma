@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -34,6 +38,9 @@ const ALLOWED_VOICES = new Set([
   "en-US-AnaNeural",
 ]);
 
+export const runtime = "nodejs";
+export const maxDuration = 1800;
+
 type Scene = {
   sceneNumber: number;
   narration: string;
@@ -45,11 +52,25 @@ type Scene = {
 
 type GenerateVoiceoverRequest = {
   projectId: string;
+  existingJobId?: string;
   targetVideoMinutes?: number;
   scenes: Scene[];
   voice?: string;
   rate?: number;
   pitch?: number;
+};
+
+type ExistingVoiceManifest = {
+  jobId: string;
+  userId: string;
+  projectId: string;
+  createdAt?: string;
+  scenes?: Array<{
+    sceneNumber: number;
+    visualAsset?: Record<string, unknown>;
+    originalVisualAsset?: Record<string, unknown>;
+    originalVisualBackupRelativePath?: string;
+  }>;
 };
 
 function normalizeTtsText(value: string) {
@@ -141,10 +162,10 @@ export async function POST(request: Request) {
     if (
       !Array.isArray(body.scenes) ||
       body.scenes.length === 0 ||
-      body.scenes.length > 50
+      body.scenes.length > 180
     ) {
       return NextResponse.json(
-        { error: "A valid scene list is required." },
+        { error: "A valid scene list containing 1 to 180 scenes is required." },
         { status: 400 }
       );
     }
@@ -246,9 +267,75 @@ export async function POST(request: Request) {
           : "ffprobe"
       );
 
-    const jobId = randomUUID();
+    const requestedExistingJobId =
+      body.existingJobId?.trim() ?? "";
 
-    const jobDirectory = getVideoJobDirectory(jobId);
+    if (
+      requestedExistingJobId &&
+      !/^[0-9a-f-]{36}$/i.test(
+        requestedExistingJobId
+      )
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Invalid existing voiceover job ID.",
+        },
+        { status: 400 }
+      );
+    }
+
+    let existingManifest:
+      ExistingVoiceManifest | null = null;
+
+    if (requestedExistingJobId) {
+      try {
+        existingManifest =
+          JSON.parse(
+            await readFile(
+              path.join(
+                getVideoJobDirectory(
+                  requestedExistingJobId
+                ),
+                "manifest.json"
+              ),
+              "utf8"
+            )
+          ) as ExistingVoiceManifest;
+      } catch {
+        return NextResponse.json(
+          {
+            error:
+              "The visual replacement media job is no longer available.",
+          },
+          { status: 404 }
+        );
+      }
+
+      if (
+        existingManifest.jobId !==
+          requestedExistingJobId ||
+        existingManifest.userId !==
+          user.id ||
+        existingManifest.projectId !==
+          project.id
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "This media job does not belong to the current project.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
+    const jobId =
+      requestedExistingJobId ||
+      randomUUID();
+
+    const jobDirectory =
+      getVideoJobDirectory(jobId);
 
     const audioDirectory = path.join(jobDirectory, "audio");
 
@@ -352,15 +439,28 @@ export async function POST(request: Request) {
         }
       }
 
+      const maxEdgeTtsAttempts = 6;
+
+      const edgeRetryDelaysMs = [
+        5000,
+        10000,
+        20000,
+        40000,
+        60000,
+      ];
+
       for (
         let attempt = 1;
-        attempt <= 3 &&
+        attempt <= maxEdgeTtsAttempts &&
         !ttsSucceeded;
         attempt++
       ) {
         try {
           const narrationForAttempt =
-            narrationCandidates[attempt - 1];
+            attempt <= 2
+              ? normalizedNarration
+              : simplifiedNarration ||
+                normalizedNarration;
 
           await execFileAsync(edgeTtsPath, [
             "--voice",
@@ -389,29 +489,68 @@ export async function POST(request: Request) {
           lastTtsError = error;
 
           console.warn(
-            `Edge TTS failed for scene ${scene.sceneNumber} (attempt ${attempt}/3).`
+            `Edge TTS failed for scene ${scene.sceneNumber} (attempt ${attempt}/${maxEdgeTtsAttempts}).`,
+            error instanceof Error
+              ? error.message
+              : error
           );
 
-          if (attempt < 3) {
-            const waitMs = 2000 * attempt;
+          if (
+            attempt <
+            maxEdgeTtsAttempts
+          ) {
+            const waitMs =
+              edgeRetryDelaysMs[
+                Math.min(
+                  attempt - 1,
+                  edgeRetryDelaysMs.length - 1
+                )
+              ];
 
             console.warn(
-              `Retrying scene ${scene.sceneNumber} in ${waitMs / 1000}s...`
+              `Cooling down before retrying scene ${scene.sceneNumber} in ${Math.ceil(
+                waitMs / 1000
+              )}s...`
             );
 
-            await new Promise<void>((resolve) =>
-              setTimeout(resolve, waitMs)
+            await new Promise<void>(
+              (resolve) =>
+                setTimeout(
+                  resolve,
+                  waitMs
+                )
             );
           }
         }
       }
 
       if (!ttsSucceeded) {
-        throw lastTtsError instanceof Error
-          ? lastTtsError
-          : new Error(
-              `Edge TTS failed for scene ${scene.sceneNumber} after 3 attempts.`
-            );
+        const providerMessage =
+          lastTtsError instanceof Error
+            ? lastTtsError.message
+            : "";
+
+        console.error(
+          `Edge TTS exhausted all retries for scene ${scene.sceneNumber}:`,
+          lastTtsError
+        );
+
+        if (
+          providerMessage.includes(
+            "NoAudioReceived"
+          ) ||
+          providerMessage.includes(
+            "No audio was received"
+          )
+        ) {
+          throw new Error(
+            `Voice provider temporarily returned no audio for scene ${scene.sceneNumber} after ${maxEdgeTtsAttempts} attempts. Please wait briefly and retry the voiceover job.`
+          );
+        }
+
+        throw new Error(
+          `Voice generation failed for scene ${scene.sceneNumber} after ${maxEdgeTtsAttempts} attempts.`
+        );
       }
 
       usedVoiceProviders.add(
@@ -440,6 +579,24 @@ export async function POST(request: Request) {
         providerVoiceId,
         providerModel,
       });
+
+      /*
+       * Edge TTS is a shared online service.
+       * A short gap prevents long jobs from
+       * overwhelming it with consecutive calls.
+       */
+      if (
+        voiceProvider ===
+        "edge-tts"
+      ) {
+        await new Promise<void>(
+          (resolve) =>
+            setTimeout(
+              resolve,
+              2000
+            )
+        );
+      }
     }
 
     const totalDurationSeconds = Number(
@@ -501,6 +658,58 @@ export async function POST(request: Request) {
       effectiveWpm,
     };
 
+    const previousScenesByNumber =
+      new Map(
+        (
+          existingManifest
+            ?.scenes ?? []
+        ).map((scene) => [
+          scene.sceneNumber,
+          scene,
+        ])
+      );
+
+    const manifestScenes =
+      generatedScenes.map(
+        (generatedScene) => {
+          const previousScene =
+            previousScenesByNumber.get(
+              generatedScene.sceneNumber
+            );
+
+          return {
+            ...generatedScene,
+
+            ...(previousScene
+              ?.visualAsset
+              ? {
+                  visualAsset:
+                    previousScene
+                      .visualAsset,
+                }
+              : {}),
+
+            ...(previousScene
+              ?.originalVisualAsset
+              ? {
+                  originalVisualAsset:
+                    previousScene
+                      .originalVisualAsset,
+                }
+              : {}),
+
+            ...(previousScene
+              ?.originalVisualBackupRelativePath
+              ? {
+                  originalVisualBackupRelativePath:
+                    previousScene
+                      .originalVisualBackupRelativePath,
+                }
+              : {}),
+          };
+        }
+      );
+
     const manifest = {
       jobId,
       userId: user.id,
@@ -518,8 +727,14 @@ export async function POST(request: Request) {
       audioDirectory: "audio",
       totalDurationSeconds,
       durationDiagnostics,
-      scenes: generatedScenes,
-      createdAt: new Date().toISOString(),
+      scenes: manifestScenes,
+      createdAt:
+        existingManifest?.createdAt ??
+        new Date().toISOString(),
+      regeneratedAt:
+        existingManifest
+          ? new Date().toISOString()
+          : undefined,
     };
 
     await writeFile(
@@ -556,6 +771,13 @@ export async function POST(request: Request) {
         },
         voiceover_job_id: jobId,
         voiceover_result: voiceoverResult,
+
+        // Voice is upstream of visuals, music,
+        // rendering and publishing.
+        music_settings: null,
+        bgm_result: null,
+        render_result: null,
+
         updated_at: new Date().toISOString(),
       })
       .eq("id", project.id)

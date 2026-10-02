@@ -12,7 +12,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 type VoiceManifest = {
   jobId: string;
@@ -185,9 +185,51 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json()) as {
       jobId?: string;
+      forceRerender?: boolean;
+      renderRequestId?: string;
+      voiceVolumePercent?: number;
+      musicVolumePercent?: number;
     };
 
     const jobId = body.jobId?.trim();
+
+    const clampPercent = (
+      value: unknown,
+      fallback: number
+    ) => {
+      if (
+        typeof value !== "number" ||
+        !Number.isFinite(value)
+      ) {
+        return fallback;
+      }
+
+      return Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(value)
+        )
+      );
+    };
+
+    const voiceVolumePercent =
+      clampPercent(
+        body.voiceVolumePercent,
+        100
+      );
+
+    const musicVolumePercent =
+      clampPercent(
+        body.musicVolumePercent,
+        8
+      );
+
+    const voiceGain =
+      voiceVolumePercent / 100;
+
+    const musicGain =
+      musicVolumePercent / 100;
 
     if (
       !jobId ||
@@ -349,11 +391,11 @@ export async function POST(request: NextRequest) {
         "-i",
         audioPath,
         "-filter_complex",
-        `[0:v]scale=2048:1152:force_original_aspect_ratio=increase,crop=2048:1152,zoompan=z='min(zoom+0.00035,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30,setsar=1,fade=t=in:st=0:d=0.20,fade=t=out:st=${Math.max(0, sceneDuration - 0.20).toFixed(3)}:d=0.20[v]`,
+        `[0:v]scale=2048:1152:force_original_aspect_ratio=increase,crop=2048:1152,zoompan=z='min(zoom+0.00035,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30,setsar=1,fade=t=in:st=0:d=0.20,fade=t=out:st=${Math.max(0, sceneDuration - 0.20).toFixed(3)}:d=0.20[v];[1:a]volume=1.0000[voice]`,
         "-map",
         "[v]",
         "-map",
-        "1:a:0",
+        "[voice]",
         "-t",
         sceneDuration.toFixed(3),
         "-c:v",
@@ -449,9 +491,13 @@ export async function POST(request: NextRequest) {
         "-i",
         bgmPath,
         "-filter_complex",
-        `[1:a]volume=0.08,afade=t=in:st=0:d=1.5,afade=t=out:st=${fadeOutStart.toFixed(
+        `[0:a]volume=${voiceGain.toFixed(
+          4
+        )}[voice];[1:a]volume=${musicGain.toFixed(
+          4
+        )},afade=t=in:st=0:d=1.5,afade=t=out:st=${fadeOutStart.toFixed(
           3
-        )}:d=2[bgm];[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=0[aout]`,
+        )}:d=2[bgm];[voice][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`,
         "-map",
         "0:v:0",
         "-map",
@@ -473,22 +519,49 @@ export async function POST(request: NextRequest) {
         "-y",
         "-i",
         concatenatedVideoPath,
-        "-c",
+        "-filter:a",
+        `volume=${voiceGain.toFixed(4)}`,
+        "-c:v",
         "copy",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
         "-movflags",
         "+faststart",
         finalOutputPath,
       ]);
     }
 
+    const renderedAt =
+      new Date().toISOString();
+
+    const renderVersion =
+      body.renderRequestId?.trim() ||
+      crypto.randomUUID();
+
     const updatedManifest = {
       ...manifest,
+
+      // A new final render must not inherit a thumbnail
+      // created for the previous video version.
+      thumbnail: undefined,
+
       status: "render-ready",
       render: {
         fileName: finalFileName,
         relativePath: finalFileName,
         sceneCount: renderedScenes.length,
-        renderedAt: new Date().toISOString(),
+        renderedAt,
+        renderVersion,
+        audioMix: {
+          voicePercent:
+            voiceVolumePercent,
+          musicPercent:
+            bgmRelativePath
+              ? musicVolumePercent
+              : 0,
+        },
       },
     };
 
@@ -505,6 +578,18 @@ export async function POST(request: NextRequest) {
       sceneCount: renderedScenes.length,
       totalDurationSeconds:
         manifest.totalDurationSeconds,
+      renderedAt,
+      renderVersion,
+      rerendered:
+        body.forceRerender === true,
+      audioMix: {
+        voicePercent:
+          voiceVolumePercent,
+        musicPercent:
+          bgmRelativePath
+            ? musicVolumePercent
+            : 0,
+      },
     };
 
     const { error: persistenceError } = await supabase

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 type YouTubeAccount = {
+  platform_user_id: string;
   access_token: string | null;
   refresh_token: string | null;
   token_expires_at: string | null;
@@ -142,10 +143,11 @@ export async function GET(
     } = await supabase
       .from("connected_accounts")
       .select(
-        "access_token, refresh_token, token_expires_at"
+        "platform_user_id, access_token, refresh_token, token_expires_at"
       )
       .eq("user_id", user.id)
       .eq("platform", "youtube")
+      .eq("is_active", true)
       .single<YouTubeAccount>();
 
     if (
@@ -206,7 +208,8 @@ export async function GET(
               new Date().toISOString(),
           })
           .eq("user_id", authenticatedUserId)
-          .eq("platform", "youtube");
+          .eq("platform", "youtube")
+      .eq("platform_user_id", account!.platform_user_id);
 
       if (updateError) {
         console.error(

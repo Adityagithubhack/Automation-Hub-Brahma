@@ -271,6 +271,83 @@ function normalizeGrowthTokens(value: string) {
     );
 }
 
+
+type GrowthTitleScript =
+  | "latin"
+  | "hangul"
+  | "cjk"
+  | "devanagari"
+  | "arabic"
+  | "unknown";
+
+function detectGrowthTitleScript(
+  value: string
+): GrowthTitleScript {
+  const counts: Record<
+    Exclude<GrowthTitleScript, "unknown">,
+    number
+  > = {
+    latin:
+      value.match(/[A-Za-z]/g)?.length ?? 0,
+    hangul:
+      value.match(/[\uAC00-\uD7AF]/g)?.length ?? 0,
+    cjk:
+      value.match(/[\u3040-\u30FF\u3400-\u9FFF]/g)
+        ?.length ?? 0,
+    devanagari:
+      value.match(/[\u0900-\u097F]/g)?.length ?? 0,
+    arabic:
+      value.match(/[\u0600-\u06FF]/g)?.length ?? 0,
+  };
+
+  const [primary, count] = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])[0] as [
+      Exclude<GrowthTitleScript, "unknown">,
+      number,
+    ];
+
+  return count > 0 ? primary : "unknown";
+}
+
+function isGrowthLanguageCompatible(
+  trend: TrendVideo,
+  channelVideos: Array<{ title?: string }>
+) {
+  const trendScript =
+    detectGrowthTitleScript(trend.title);
+
+  const channelScriptCounts =
+    channelVideos.reduce(
+      (counts, video) => {
+        const script =
+          detectGrowthTitleScript(
+            video.title ?? ""
+          );
+
+        if (script !== "unknown") {
+          counts.set(
+            script,
+            (counts.get(script) ?? 0) + 1
+          );
+        }
+
+        return counts;
+      },
+      new Map<GrowthTitleScript, number>()
+    );
+
+  const channelScript =
+    [...channelScriptCounts.entries()]
+      .sort((a, b) => b[1] - a[1])[0]?.[0] ??
+    "unknown";
+
+  return (
+    trendScript === "unknown" ||
+    channelScript === "unknown" ||
+    trendScript === channelScript
+  );
+}
+
 function calculateGrowthChannelFit(
   trend: TrendVideo,
   channelVideos: Array<{ title?: string }>
@@ -461,7 +538,6 @@ function calculateGrowthLearningAdjustment(
   const matches = learnedProjects
     .filter(
       (project) =>
-        project.source_type === "growth" &&
         project.learning_status === "learned" &&
         (
           hasValidLearningNumber(project.ratio_7d) ||
@@ -977,6 +1053,10 @@ type SavedYoutubeProject = {
   updated_at: string;
 };
 
+import ProviderControls from "@/components/ProviderControls";
+import ProviderHub from "@/components/ProviderHub";
+import YouTubeChannelMenu from "@/components/YouTubeChannelMenu";
+
 const EXTENDED_AI_PROVIDERS = [
   {
     id: "openrouter",
@@ -1288,6 +1368,7 @@ export default function Home() {
   const supabase = createClient();
 
   const [activeTab, setActiveTab] = useState("overview");
+  const [activeTabHydrated, setActiveTabHydrated] = useState(false);
 
   const [growthView, setGrowthView] = useState<
     "overview" | "performance" | "learning" | "opportunities"
@@ -1296,7 +1377,7 @@ export default function Home() {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [showAccountMenu, setShowAccountMenu] = useState(false);
 
-  const [profileName, setProfileName] = useState("Aditya");
+  const [profileName, setProfileName] = useState("");
   const [greeting, setGreeting] = useState("Good evening");
   const [connectedAccounts, setConnectedAccounts] = useState<any[]>([]);
 
@@ -2526,8 +2607,71 @@ export default function Home() {
   const [growthMemoryDeletingId, setGrowthMemoryDeletingId] =
     useState<string | null>(null);
 
+  const [
+    learningMemoryExpanded,
+    setLearningMemoryExpanded,
+  ] = useState(false);
+
+  const [
+    learningMemorySearch,
+    setLearningMemorySearch,
+  ] = useState("");
+
+  const [
+    recentLearningExpanded,
+    setRecentLearningExpanded,
+  ] = useState(false);
+
+  const [
+    recentLearningSearch,
+    setRecentLearningSearch,
+  ] = useState("");
+
   const [aiStudioLibrarySource, setAiStudioLibrarySource] =
-    useState<"growth" | "trends" | "manual">("growth");
+    useState<
+      "growth" |
+      "trends" |
+      "manual" |
+      "published"
+    >("growth");
+
+  const [aiStudioLibrarySearch, setAiStudioLibrarySearch] =
+    useState("");
+
+  const aiStudioLibraryProjects =
+    savedYoutubeProjects.filter((project) => {
+      const isPublished =
+        Boolean(
+          project.published_video_id ||
+          project.render_result
+            ?.publishedVideoId
+        );
+
+      const matchesLibrary =
+        aiStudioLibrarySource ===
+        "published"
+          ? isPublished
+          : !isPublished &&
+            (
+              project.source_type ??
+              "trends"
+            ) ===
+              aiStudioLibrarySource;
+
+      if (!matchesLibrary) {
+        return false;
+      }
+
+      const query =
+        aiStudioLibrarySearch.trim().toLowerCase();
+
+      return (
+        !query ||
+        JSON.stringify(project)
+          .toLowerCase()
+          .includes(query)
+      );
+    });
   const [savedProjectsLoading, setSavedProjectsLoading] =
     useState(false);
   const [savedProjectsError, setSavedProjectsError] =
@@ -2540,6 +2684,68 @@ export default function Home() {
   const [manualProjectCreateError, setManualProjectCreateError] =
     useState("");
 
+
+  // brahma-scroll-to-learning-memory
+  useEffect(() => {
+    if (
+      activeTab !== "growth" ||
+      window.location.hash !==
+        "#learning-memory"
+    ) {
+      return;
+    }
+
+    /*
+     * The Learning library only exists
+     * when the Learning view is active.
+     */
+    setGrowthView("learning");
+
+    let attempts = 0;
+
+    const scrollToLearningMemory = () => {
+      attempts += 1;
+
+      const input =
+        document.querySelector<HTMLInputElement>(
+          'input[placeholder="Paste YouTube video link or ID"]'
+        );
+
+      if (input) {
+        const learningSection =
+          input.closest(
+            ".commentBox, section"
+          ) ?? input;
+
+        learningSection.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+
+        window.clearInterval(timer);
+        return;
+      }
+
+      if (attempts >= 30) {
+        window.clearInterval(timer);
+      }
+    };
+
+    const timer =
+      window.setInterval(
+        scrollToLearningMemory,
+        150
+      );
+
+    scrollToLearningMemory();
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [
+    activeTab,
+    savedProjectsLoading,
+  ]);
 
   useEffect(() => {
     if (
@@ -2724,6 +2930,7 @@ export default function Home() {
         const { data: accounts } = await supabase
           .from("connected_accounts")
           .select("platform, platform_username, connected_at")
+          .eq("is_active", true)
           .eq("user_id", user.id);
 
         setConnectedAccounts(accounts ?? []);
@@ -3836,11 +4043,29 @@ export default function Home() {
   }
 
   async function addGrowthLearningVideo() {
-    if (
-      !growthMemoryProjectId ||
-      !growthMemoryNewVideoInput.trim() ||
-      growthMemoryAdding
-    ) {
+    if (growthMemoryAdding) {
+      return;
+    }
+
+    const selectedProject =
+      growthMemoryProjectId
+        ? savedYoutubeProjects.find(
+            (project) =>
+              project.id === growthMemoryProjectId
+          )
+        : null;
+
+    const publishedVideo =
+      growthMemoryNewVideoInput.trim() ||
+      selectedProject?.published_video_id ||
+      selectedProject?.render_result
+        ?.publishedVideoId ||
+      "";
+
+    if (!publishedVideo) {
+      setGrowthMemoryError(
+        "Paste a YouTube video link or 11-character video ID."
+      );
       return;
     }
 
@@ -3856,9 +4081,9 @@ export default function Home() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            projectId: growthMemoryProjectId,
-            publishedVideo:
-              growthMemoryNewVideoInput.trim(),
+            projectId:
+              growthMemoryProjectId || null,
+            publishedVideo,
           }),
         }
       );
@@ -3872,9 +4097,13 @@ export default function Home() {
         );
       }
 
+      setGrowthMemoryProjectId("");
       setGrowthMemoryNewVideoInput("");
 
-      await reloadGrowthLearningMemory();
+      await Promise.all([
+        reloadGrowthLearningMemory(),
+        loadSavedYoutubeProjects(),
+      ]);
     } catch (error) {
       setGrowthMemoryError(
         error instanceof Error
@@ -4104,6 +4333,35 @@ export default function Home() {
   
 
   useEffect(() => {
+    const navigation = performance.getEntriesByType(
+      "navigation"
+    )[0] as PerformanceNavigationTiming | undefined;
+
+    const lastProject =
+      window.sessionStorage.getItem(
+        "brahma-last-project-editor"
+      );
+
+    const tab = new URLSearchParams(
+      window.location.search
+    ).get("tab");
+
+    if (
+      tab === "overview" &&
+      lastProject &&
+      /^\/youtube\/ai-studio\/[0-9a-f-]{36}$/i.test(
+        lastProject
+      )
+    ) {
+      window.sessionStorage.removeItem(
+        "brahma-last-project-editor"
+      );
+      window.location.replace(lastProject);
+      return;
+    }
+  }, []);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
 
     const tab = params.get("tab");
@@ -4111,6 +4369,7 @@ export default function Home() {
     const youtubeTabs = [
       "overview",
       "providers",
+      "provider-controls",
       "videos",
       "trends",
       "ai-studio",
@@ -4123,12 +4382,15 @@ export default function Home() {
     if (tab && youtubeTabs.includes(tab)) {
       setActiveTab(tab);
     }
+
+    setActiveTabHydrated(true);
   }, []);
 
   useEffect(() => {
     const youtubeTabs = [
       "overview",
       "providers",
+      "provider-controls",
       "videos",
       "trends",
       "ai-studio",
@@ -4138,7 +4400,10 @@ export default function Home() {
       "settings",
     ];
 
-    if (!youtubeTabs.includes(activeTab)) {
+    if (
+      !activeTabHydrated ||
+      !youtubeTabs.includes(activeTab)
+    ) {
       return;
     }
 
@@ -4156,7 +4421,7 @@ export default function Home() {
       "",
       nextUrl
     );
-  }, [activeTab]);
+  }, [activeTab, activeTabHydrated]);
 
   useEffect(() => {
     if (
@@ -4474,12 +4739,7 @@ export default function Home() {
   }
 
   const growthLearningEvidence: SavedYoutubeProject[] =
-    savedYoutubeProjects
-      .filter(
-        (project) =>
-          project.source_type === "growth"
-      )
-      .flatMap((project) => {
+    savedYoutubeProjects.flatMap((project) => {
         const memoryVideos =
           savedLearningVideos.filter(
             (video) =>
@@ -4576,10 +4836,48 @@ export default function Home() {
           );
         }
 
-        // Multi-video Learning Memory is now the
-        // single source of truth for Growth learning.
+        // Multi-video Learning Memory is the
+        // universal source of truth for channel learning.
         return [];
       });
+
+  function formatLearningSummaryForDisplay(
+    project: SavedYoutubeProject
+  ) {
+    const performance =
+      getPreferredLearningPerformance(project);
+
+    const hasPrediction =
+      project.predicted_opportunity_score !== null ||
+      project.predicted_channel_fit !== null;
+
+    if (
+      hasPrediction ||
+      performance === null
+    ) {
+      return project.learning_summary;
+    }
+
+    const performanceRatio =
+      performance.ratio;
+
+    const ratio =
+      performanceRatio.toFixed(2);
+
+    if (performanceRatio >= 1.5) {
+      return `This video strongly outperformed the age-normalized channel baseline at ${ratio}×. No prediction snapshot was recorded for this restored project, but its real performance is now active learning evidence.`;
+    }
+
+    if (performanceRatio >= 1) {
+      return `This video performed above the age-normalized channel baseline at ${ratio}×. No prediction snapshot was recorded, but Brahma will use this result for future recommendations.`;
+    }
+
+    if (performanceRatio >= 0.75) {
+      return `This video performed near the age-normalized channel baseline at ${ratio}×. Brahma will treat it as balanced learning evidence.`;
+    }
+
+    return `This video performed below the age-normalized channel baseline at ${ratio}×. Brahma will use this evidence more conservatively for similar future topics.`;
+  }
 
   const growthLearningProfile = (() => {
     const learnedProjects =
@@ -4596,6 +4894,9 @@ export default function Home() {
         averagePredictedChannelFit: 0,
         averageActualPerformanceRatio: 0,
         actualPerformanceEvidenceCount: 0,
+        predictedOpportunityEvidenceCount: 0,
+        predictedChannelFitEvidenceCount: 0,
+        predictionAccuracyEvidenceCount: 0,
         predictionAccuracy: 0,
         confidence: "none" as const,
       };
@@ -4701,6 +5002,12 @@ export default function Home() {
       ),
       actualPerformanceEvidenceCount:
         actualPerformanceValues.length,
+      predictedOpportunityEvidenceCount:
+        predictedOpportunityValues.length,
+      predictedChannelFitEvidenceCount:
+        predictedChannelFitValues.length,
+      predictionAccuracyEvidenceCount:
+        accuracyEligibleProjects.length,
       predictionAccuracy,
       confidence:
         learnedCount >= 10
@@ -4712,8 +5019,11 @@ export default function Home() {
   })();
 
   const growthLearningHealth = (() => {
+    /*
+     * Health comes from the real Learning Memory table.
+     */
     const growthProjects =
-      growthLearningEvidence;
+      savedLearningVideos;
 
     const captured24h =
       growthProjects.filter(
@@ -4882,10 +5192,10 @@ export default function Home() {
         }
 
         const item = {
-          projectId: project.id,
+          projectId: project.project_id,
           title:
-            project.source_video_title ||
-            "Untitled Growth project",
+            project.youtube_title ||
+            "Untitled published video",
           checkpoint: checkpoint.name,
           ageHours: Number(ageHours.toFixed(1)),
         };
@@ -4924,10 +5234,10 @@ export default function Home() {
             : 0;
 
         return {
-          projectId: project.id,
+          projectId: project.project_id,
           title:
-            project.source_video_title ||
-            "Untitled Growth project",
+            project.youtube_title ||
+            "Untitled published video",
           checkpoint:
             project.recovery_target as
               | "24h"
@@ -4970,9 +5280,43 @@ export default function Home() {
           ).toISOString()
         : null;
 
+    const learnedVideos =
+      growthProjects.filter(
+        (project) =>
+          project.learning_status ===
+            "learned" &&
+          (
+            hasValidLearningNumber(
+              project.ratio_24h
+            ) ||
+            hasValidLearningNumber(
+              project.ratio_72h
+            ) ||
+            hasValidLearningNumber(
+              project.ratio_7d
+            ) ||
+            hasValidLearningNumber(
+              project.recovery_ratio
+            ) ||
+            hasValidLearningNumber(
+              project.actual_performance_ratio
+            )
+          )
+      ).length;
+
+    const confidence =
+      learnedVideos >= 10
+        ? ("high" as const)
+        : learnedVideos >= 4
+          ? ("medium" as const)
+          : learnedVideos > 0
+            ? ("low" as const)
+            : ("none" as const);
+
     return {
-      learnedVideos:
-        growthLearningProfile.learnedCount,
+      trackedVideos:
+        growthProjects.length,
+      learnedVideos,
       captured24h,
       captured72h,
       captured7d,
@@ -4984,8 +5328,7 @@ export default function Home() {
       dueItems,
       missedItems,
       recoveredItems,
-      confidence:
-        growthLearningProfile.confidence,
+      confidence,
       lastLearningUpdate,
     };
   })();
@@ -5014,12 +5357,75 @@ export default function Home() {
           : 0;
 
         return bTime - aTime;
-      })
-      .slice(0, 5);
+      });
+
+  const learningMemorySearchQuery =
+    learningMemorySearch.trim().toLowerCase();
+
+  const filteredLearningMemoryVideos =
+    savedLearningVideos.filter((video) => {
+      if (!learningMemorySearchQuery) {
+        return true;
+      }
+
+      const sourceProject =
+        savedYoutubeProjects.find(
+          (project) =>
+            project.id === video.project_id
+        );
+
+      return [
+        video.youtube_title,
+        video.published_video_id,
+        sourceProject?.source_video_title,
+        sourceProject?.render_result
+          ?.publishMetadata?.title,
+        sourceProject?.source_type,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(learningMemorySearchQuery);
+    });
+
+  const visibleLearningMemoryVideos =
+    learningMemoryExpanded
+      ? filteredLearningMemoryVideos
+      : savedLearningVideos.slice(0, 3);
+
+  const recentLearningSearchQuery =
+    recentLearningSearch.trim().toLowerCase();
+
+  const filteredRecentGrowthLearnings =
+    recentGrowthLearnings.filter(
+      (project) =>
+        !recentLearningSearchQuery ||
+        [
+          project.source_video_title,
+          project.learning_summary,
+          project.source_type,
+          ...(project.cluster_keywords ?? []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(recentLearningSearchQuery)
+    );
+
+  const visibleRecentGrowthLearnings =
+    recentLearningExpanded
+      ? filteredRecentGrowthLearnings
+      : recentGrowthLearnings.slice(0, 3);
 
   const allGrowthRecommendations: GrowthRecommendation[] =
     youtubeGrowthData && youtubeGrowthTrends.length > 0
       ? youtubeGrowthTrends
+          .filter((trend) =>
+            isGrowthLanguageCompatible(
+              trend,
+              youtubeGrowthData.videos ?? []
+            )
+          )
           .map((trend) => {
             const base =
               calculateGrowthOpportunityScore(
@@ -5071,14 +5477,27 @@ export default function Home() {
           )
       : [];
 
-  const verifiedTopPerformers = (
-    youtubeGrowthData?.topPerformers ?? []
-  )
-    .filter(
-      (video: any) =>
-        Number(video.performanceRatio ?? 0) >= 1.5
+  const verifiedTopPerformers = [
+    ...(youtubeGrowthData?.videos ?? []),
+  ]
+    .filter((video: any) => {
+      const performanceRatio =
+        Number(video.performanceRatio ?? 0);
+
+      return (
+        Boolean(video?.id) &&
+        Number.isFinite(performanceRatio) &&
+        performanceRatio > 0
+      );
+    })
+    .sort(
+      (a: any, b: any) =>
+        Number(b.performanceRatio ?? 0) -
+          Number(a.performanceRatio ?? 0) ||
+        Number(b.views ?? 0) -
+          Number(a.views ?? 0)
     )
-    .slice(0, 5);
+    .slice(0, 3);
 
   const growthRecommendationBatchSize = 5;
 
@@ -5448,6 +5867,10 @@ export default function Home() {
 
         <div className="sidebarSection">
           <span className="sidebarLabel">System</span>
+          <button className={`navItem ${activeTab === "provider-controls" ? "active" : ""}`} onClick={() => setActiveTab("provider-controls")}>
+            <span>≡</span>AI Controls
+          </button>
+
 
           <button
             className={`navItem ${activeTab === "settings" ? "active" : ""}`}
@@ -5475,11 +5898,11 @@ export default function Home() {
             }
           >
             <div className="profileAvatar">
-              {profileName.charAt(0).toUpperCase()}
+              {profileName.charAt(0).toUpperCase() || "•"}
             </div>
 
             <div className="profileDetails">
-              <strong>{profileName}</strong>
+              <strong>{profileName || "Your account"}</strong>
               <span>Brahma workspace</span>
             </div>
 
@@ -5490,35 +5913,7 @@ export default function Home() {
 
           {showAccountMenu && (
             <div className="accountMenu">
-              <div className="accountMenuLabel">
-                Account
-              </div>
-
-              <div className="accountMenuItem activeAccount">
-                <span className="accountMenuIcon">
-                  ▶
-                </span>
-
-                <div>
-                  <strong>YouTube</strong>
-                  <small>
-                    {connectedAccounts.find(
-                      (account) =>
-                        account.platform === "youtube"
-                    )?.platform_username ||
-                      "YouTube workspace"}
-                  </small>
-                </div>
-
-                <span className="connectedCheck">
-                  {connectedAccounts.some(
-                    (account) =>
-                      account.platform === "youtube"
-                  )
-                    ? "✓"
-                    : "›"}
-                </span>
-              </div>
+              <YouTubeChannelMenu />
 
               <div className="accountMenuDivider" />
 
@@ -5558,7 +5953,7 @@ export default function Home() {
           <div>
             <span className="eyebrow">Automation workspace</span>
             <h1>
-              Ready when you are, {profileName}.
+              {profileName ? `Ready when you are, ${profileName}.` : "Ready when you are."}
             </h1>
 
             <p className="activePlatformContext">
@@ -6267,758 +6662,1322 @@ export default function Home() {
                   </>
                 )}
 
-                {growthView === "learning" && (
-<section
-                  className="contentSection"
-                  style={{
-                    padding: "20px",
-                    marginBottom: "14px",
-                  }}
-                >
-                  <div className="sectionHeading">
-                    <div>
-                      <span className="cardEyebrow">
-                        LEARNING HEALTH
-                      </span>
-                      <h2>
-                        Growth learning system status
-                      </h2>
-                    </div>
-
-                    <span
-                      style={{
-                        fontSize: "12px",
-                        fontWeight: 800,
-                        textTransform: "capitalize",
-                        padding: "6px 10px",
-                        borderRadius: "999px",
-                        background:
-                          growthLearningHealth.confidence === "high"
-                            ? "rgba(34,197,94,0.12)"
-                            : growthLearningHealth.confidence === "medium"
-                              ? "rgba(245,158,11,0.12)"
-                              : "rgba(148,163,184,0.14)",
-                      }}
-                    >
-                      {growthLearningHealth.confidence === "none"
-                        ? "No evidence yet"
-                        : `${growthLearningHealth.confidence} confidence`}
-                    </span>
-                  </div>
-
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(140px, 1fr))",
-                      gap: "12px",
-                    }}
+                                {growthView === "learning" && (
+                  <section
+                    className="contentSection learningHealthPanel"
                   >
-                    <div className="statCard">
-                      <span>Learned videos</span>
-                      <strong>
-                        {growthLearningHealth.learnedVideos}
-                      </strong>
-                    </div>
+                    <div className="learningHealthHeader">
+                      <div>
+                        <span className="cardEyebrow">
+                          LEARNING HEALTH
+                        </span>
 
-                    <div className="statCard">
-                      <span>24h captured</span>
-                      <strong>
-                        {growthLearningHealth.captured24h}
-                      </strong>
-                    </div>
+                        <h2>
+                          Channel learning system
+                        </h2>
 
-                    <div className="statCard">
-                      <span>72h captured</span>
-                      <strong>
-                        {growthLearningHealth.captured72h}
-                      </strong>
-                    </div>
+                        <p>
+                          Track how much real publishing evidence
+                          Brahma has collected and which measurement
+                          checkpoints still need attention.
+                        </p>
+                      </div>
 
-                    <div className="statCard">
-                      <span>7d captured</span>
-                      <strong>
-                        {growthLearningHealth.captured7d}
-                      </strong>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="statCard"
-                      onClick={() =>
-                        setGrowthLearningHealthDetail(
-                          growthLearningHealthDetail === "waiting"
-                            ? null
-                            : "waiting"
-                        )
-                      }
-                      style={{
-                        textAlign: "left",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <span>Pending checkpoints</span>
-                      <strong>
-                        {growthLearningHealth.waitingCheckpoints}
-                      </strong>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="statCard"
-                      onClick={() =>
-                        setGrowthLearningHealthDetail(
-                          growthLearningHealthDetail === "due"
-                            ? null
-                            : "due"
-                        )
-                      }
-                      style={{
-                        textAlign: "left",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <span>Due now</span>
-                      <strong>
-                        {growthLearningHealth.dueCheckpoints}
-                      </strong>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="statCard"
-                      onClick={() =>
-                        setGrowthLearningHealthDetail(
-                          growthLearningHealthDetail === "missed"
-                            ? null
-                            : "missed"
-                        )
-                      }
-                      style={{
-                        textAlign: "left",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <span>Missed</span>
-                      <strong>
-                        {growthLearningHealth.missedCheckpoints}
-                      </strong>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="statCard"
-                      onClick={() =>
-                        setGrowthLearningHealthDetail(
-                          growthLearningHealthDetail === "recovered"
-                            ? null
-                            : "recovered"
-                        )
-                      }
-                      style={{
-                        textAlign: "left",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <span>Recovered</span>
-                      <strong>
-                        {growthLearningHealth.recoveredCheckpoints}
-                      </strong>
-                    </button>
-                  </div>
-
-                  {growthLearningHealthDetail && (() => {
-                    const items =
-                      growthLearningHealthDetail === "waiting"
-                        ? growthLearningHealth.waitingItems
-                        : growthLearningHealthDetail === "due"
-                          ? growthLearningHealth.dueItems
-                          : growthLearningHealthDetail === "missed"
-                            ? growthLearningHealth.missedItems
-                            : growthLearningHealth.recoveredItems;
-
-                    const label =
-                      growthLearningHealthDetail === "waiting"
-                        ? "Pending checkpoints"
-                        : growthLearningHealthDetail === "due"
-                          ? "Due now"
-                          : growthLearningHealthDetail === "missed"
-                            ? "Missed checkpoints"
-                            : "Recovered checkpoints";
-
-                    return (
                       <div
-                        style={{
-                          marginTop: "16px",
-                          padding: "14px",
-                          borderRadius: "14px",
-                          background:
-                            "rgba(148,163,184,0.08)",
-                        }}
+                        className={`learningConfidenceBadge learningConfidence-${growthLearningHealth.confidence}`}
                       >
-                        <strong
-                          style={{
-                            display: "block",
-                            marginBottom: "10px",
-                          }}
-                        >
-                          {label}
+                        <span />
+                        {growthLearningHealth.confidence ===
+                        "none"
+                          ? "Building evidence"
+                          : `${growthLearningHealth.confidence} confidence`}
+                      </div>
+                    </div>
+
+                    <div className="learningHealthSummary">
+                      <div className="learningHealthHeroCard learningHealthTracked">
+                        <div className="learningHealthCardIcon">
+                          ◎
+                        </div>
+
+                        <div>
+                          <span>VIDEOS TRACKED</span>
+                          <strong>
+                            {
+                              growthLearningHealth.trackedVideos
+                            }
+                          </strong>
+                          <small>
+                            Published videos in active memory
+                          </small>
+                        </div>
+                      </div>
+
+                      <div className="learningHealthHeroCard learningHealthLearned">
+                        <div className="learningHealthCardIcon">
+                          ✓
+                        </div>
+
+                        <div>
+                          <span>LEARNING COMPLETE</span>
+                          <strong>
+                            {
+                              growthLearningHealth.learnedVideos
+                            }
+                          </strong>
+                          <small>
+                            Videos contributing measured evidence
+                          </small>
+                        </div>
+                      </div>
+
+                      <div className="learningCoverageCard">
+                        <div className="learningCoverageHeader">
+                          <div>
+                            <span>CHECKPOINT COVERAGE</span>
+                            <strong>
+                              Measurement progress
+                            </strong>
+                          </div>
+
+                          <small>
+                            24h · 72h · 7d
+                          </small>
+                        </div>
+
+                        <div className="learningCoverageMetrics">
+                          <div>
+                            <span>24 HOURS</span>
+                            <strong>
+                              {
+                                growthLearningHealth.captured24h
+                              }
+                            </strong>
+                            <small>captured</small>
+                          </div>
+
+                          <div>
+                            <span>72 HOURS</span>
+                            <strong>
+                              {
+                                growthLearningHealth.captured72h
+                              }
+                            </strong>
+                            <small>captured</small>
+                          </div>
+
+                          <div>
+                            <span>7 DAYS</span>
+                            <strong>
+                              {
+                                growthLearningHealth.captured7d
+                              }
+                            </strong>
+                            <small>captured</small>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="learningAttentionHeader">
+                      <div>
+                        <span>CHECKPOINT QUEUE</span>
+                        <strong>
+                          Measurement activity
+                        </strong>
+                      </div>
+
+                      <small>
+                        Select a status to inspect its videos
+                      </small>
+                    </div>
+
+                    <div className="learningAttentionGrid">
+                      <button
+                        type="button"
+                        className={`learningStatusCard learningStatusWaiting ${
+                          growthLearningHealthDetail ===
+                          "waiting"
+                            ? "active"
+                            : ""
+                        }`}
+                        onClick={() =>
+                          setGrowthLearningHealthDetail(
+                            growthLearningHealthDetail ===
+                              "waiting"
+                              ? null
+                              : "waiting"
+                          )
+                        }
+                      >
+                        <span className="learningStatusDot" />
+
+                        <div>
+                          <span>UPCOMING</span>
+                          <strong>
+                            {
+                              growthLearningHealth.waitingCheckpoints
+                            }
+                          </strong>
+                          <small>
+                            Scheduled checkpoints
+                          </small>
+                        </div>
+
+                        <span className="learningStatusArrow">
+                          →
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`learningStatusCard learningStatusDue ${
+                          growthLearningHealthDetail ===
+                          "due"
+                            ? "active"
+                            : ""
+                        }`}
+                        onClick={() =>
+                          setGrowthLearningHealthDetail(
+                            growthLearningHealthDetail ===
+                              "due"
+                              ? null
+                              : "due"
+                          )
+                        }
+                      >
+                        <span className="learningStatusDot" />
+
+                        <div>
+                          <span>DUE NOW</span>
+                          <strong>
+                            {
+                              growthLearningHealth.dueCheckpoints
+                            }
+                          </strong>
+                          <small>
+                            Ready to measure
+                          </small>
+                        </div>
+
+                        <span className="learningStatusArrow">
+                          →
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`learningStatusCard learningStatusMissed ${
+                          growthLearningHealthDetail ===
+                          "missed"
+                            ? "active"
+                            : ""
+                        }`}
+                        onClick={() =>
+                          setGrowthLearningHealthDetail(
+                            growthLearningHealthDetail ===
+                              "missed"
+                              ? null
+                              : "missed"
+                          )
+                        }
+                      >
+                        <span className="learningStatusDot" />
+
+                        <div>
+                          <span>NEEDS ATTENTION</span>
+                          <strong>
+                            {
+                              growthLearningHealth.missedCheckpoints
+                            }
+                          </strong>
+                          <small>
+                            Missed checkpoints
+                          </small>
+                        </div>
+
+                        <span className="learningStatusArrow">
+                          →
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`learningStatusCard learningStatusRecovered ${
+                          growthLearningHealthDetail ===
+                          "recovered"
+                            ? "active"
+                            : ""
+                        }`}
+                        onClick={() =>
+                          setGrowthLearningHealthDetail(
+                            growthLearningHealthDetail ===
+                              "recovered"
+                              ? null
+                              : "recovered"
+                          )
+                        }
+                      >
+                        <span className="learningStatusDot" />
+
+                        <div>
+                          <span>RECOVERED</span>
+                          <strong>
+                            {
+                              growthLearningHealth.recoveredCheckpoints
+                            }
+                          </strong>
+                          <small>
+                            Late measurements saved
+                          </small>
+                        </div>
+
+                        <span className="learningStatusArrow">
+                          →
+                        </span>
+                      </button>
+                    </div>
+
+                    {growthLearningHealthDetail &&
+                      (() => {
+                        const items =
+                          growthLearningHealthDetail ===
+                          "waiting"
+                            ? growthLearningHealth
+                                .waitingItems
+                            : growthLearningHealthDetail ===
+                                "due"
+                              ? growthLearningHealth
+                                  .dueItems
+                              : growthLearningHealthDetail ===
+                                  "missed"
+                                ? growthLearningHealth
+                                    .missedItems
+                                : growthLearningHealth
+                                    .recoveredItems;
+
+                        const label =
+                          growthLearningHealthDetail ===
+                          "waiting"
+                            ? "Upcoming checkpoints"
+                            : growthLearningHealthDetail ===
+                                "due"
+                              ? "Checkpoints due now"
+                              : growthLearningHealthDetail ===
+                                  "missed"
+                                ? "Checkpoints needing attention"
+                                : "Recovered checkpoints";
+
+                        return (
+                          <div className="learningHealthDetail">
+                            <div className="learningHealthDetailHeader">
+                              <div>
+                                <span>
+                                  SELECTED STATUS
+                                </span>
+                                <strong>
+                                  {label}
+                                </strong>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setGrowthLearningHealthDetail(
+                                    null
+                                  )
+                                }
+                                aria-label="Close checkpoint details"
+                              >
+                                ×
+                              </button>
+                            </div>
+
+                            {items.length === 0 ? (
+                              <div className="learningHealthEmpty">
+                                <span>✓</span>
+                                <div>
+                                  <strong>
+                                    Nothing requires action
+                                  </strong>
+                                  <p>
+                                    No videos are currently in
+                                    this checkpoint state.
+                                  </p>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="learningHealthDetailList">
+                                {items.map((item) => (
+                                  <div
+                                    key={`${item.projectId}-${item.checkpoint}`}
+                                  >
+                                    <div>
+                                      <strong>
+                                        {item.title}
+                                      </strong>
+                                      <small>
+                                        Published learning video
+                                      </small>
+                                    </div>
+
+                                    <span>
+                                      {item.checkpoint}
+                                    </span>
+
+                                    <small>
+                                      {item.ageHours.toFixed(
+                                        1
+                                      )}
+                                      h old
+                                    </small>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                    <div className="learningHealthFooter">
+                      <span className="learningHealthPulse" />
+
+                      <div>
+                        <strong>
+                          Learning system active
                         </strong>
 
-                        {items.length === 0 ? (
-                          <p
-                            style={{
-                              margin: 0,
-                              opacity: 0.68,
-                            }}
-                          >
-                            No projects in this state.
-                          </p>
-                        ) : (
-                          <div
-                            style={{
-                              display: "grid",
-                              gap: "8px",
-                            }}
-                          >
-                            {items.map((item) => (
-                              <div
-                                key={`${item.projectId}-${item.checkpoint}`}
-                                style={{
-                                  display: "flex",
-                                  justifyContent: "space-between",
-                                  gap: "12px",
-                                  flexWrap: "wrap",
-                                  padding: "10px 12px",
-                                  borderRadius: "10px",
-                                  background:
-                                    "rgba(255,255,255,0.45)",
-                                }}
-                              >
-                                <span>
-                                  <strong>
-                                    {item.title}
-                                  </strong>
-                                </span>
-
-                                <small>
-                                  {item.checkpoint} ·{" "}
-                                  {item.ageHours.toFixed(1)}h old
-                                </small>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                        <small>
+                          {growthLearningHealth.lastLearningUpdate
+                            ? `Last updated ${new Date(
+                                growthLearningHealth.lastLearningUpdate
+                              ).toLocaleString()}`
+                            : "Waiting for the first completed measurement."}
+                        </small>
                       </div>
-                    );
-                  })()}
-
-                  <p
-                    style={{
-                      marginTop: "14px",
-                      marginBottom: 0,
-                      opacity: 0.68,
-                      lineHeight: 1.6,
-                    }}
-                  >
-                    {growthLearningHealth.lastLearningUpdate
-                      ? `Last learning update ${new Date(
-                          growthLearningHealth.lastLearningUpdate
-                        ).toLocaleString()}`
-                      : "No checkpoint learning has been captured yet."}
-                  </p>
-                </section>
+                    </div>
+                  </section>
                 )}
 
-                {growthView === "learning" && (
-<section
-                  className="contentSection"
-                  style={{
-                    padding: "24px",
-                    marginBottom: "14px",
-                  }}
-                >
-                  <div className="sectionHeading">
-                    <div>
-                      <span className="cardEyebrow">
-                        LEARNING MEMORY
-                      </span>
-
-                      <h2>
-                        Published video learning library
-                      </h2>
-
-                      <p
-                        style={{
-                          marginTop: "8px",
-                          marginBottom: 0,
-                          opacity: 0.72,
-                          lineHeight: 1.6,
-                        }}
-                      >
-                        Every tracked Growth upload lives here. Brahma
-                        uses these results to improve future Growth
-                        recommendations.
-                      </p>
-                    </div>
-
-                    <span
-                      style={{
-                        fontSize: "12px",
-                        fontWeight: 800,
-                        padding: "6px 10px",
-                        borderRadius: "999px",
-                        background:
-                          "rgba(37,99,235,0.08)",
-                      }}
-                    >
-                      {savedLearningVideos.length}{" "}
-                      {savedLearningVideos.length === 1
-                        ? "video"
-                        : "videos"}
-                    </span>
-                  </div>
-
-                  <div
+{growthView === "learning" && (
+                  <section
+                    className="contentSection"
                     style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "minmax(210px, 0.8fr) minmax(300px, 1.4fr) auto",
-                      gap: "10px",
-                      marginTop: "18px",
-                      alignItems: "center",
-                      padding: "10px",
-                      borderRadius: "14px",
-                      background: "rgba(15,23,42,0.025)",
+                      padding: "22px",
+                      marginBottom: "14px",
+                      borderRadius: "20px",
                       border:
-                        "1px solid rgba(148,163,184,0.14)",
+                        "1px solid rgba(148,163,184,0.16)",
+                      background:
+                        "linear-gradient(180deg, rgba(255,255,255,0.98), rgba(248,250,252,0.94))",
+                      boxShadow:
+                        "0 18px 55px rgba(15,23,42,0.055)",
                     }}
                   >
-                    <select
-                      value={growthMemoryProjectId}
-                      onChange={(event) =>
-                        setGrowthMemoryProjectId(
-                          event.target.value
-                        )
-                      }
-                      style={{
-                        width: "100%",
-                        minHeight: "42px",
-                        padding: "0 12px",
-                        borderRadius: "10px",
-                        border:
-                          "1px solid rgba(148,163,184,0.28)",
-                        background: "rgba(255,255,255,0.92)",
-                        fontSize: "13px",
-                        fontWeight: 600,
-                        outline: "none",
-                      }}
-                    >
-                      <option value="">
-                        Select Growth project
-                      </option>
-
-                      {savedYoutubeProjects
-                        .filter(
-                          (project) =>
-                            project.source_type ===
-                            "growth"
-                        )
-                        .map((project) => (
-                          <option
-                            key={project.id}
-                            value={project.id}
-                          >
-                            {project.source_video_title}
-                          </option>
-                        ))}
-                    </select>
-
-                    <input
-                      value={growthMemoryNewVideoInput}
-                      onChange={(event) =>
-                        setGrowthMemoryNewVideoInput(
-                          event.target.value
-                        )
-                      }
-                      placeholder="Paste YouTube video link or ID"
-                      style={{
-                        width: "100%",
-                        minHeight: "42px",
-                        padding: "0 13px",
-                        borderRadius: "10px",
-                        border:
-                          "1px solid rgba(148,163,184,0.28)",
-                        background: "rgba(255,255,255,0.92)",
-                        fontSize: "13px",
-                        outline: "none",
-                      }}
-                    />
-
-                    <button
-                      type="button"
-                      className="primaryButton"
-                      disabled={
-                        growthMemoryAdding ||
-                        !growthMemoryProjectId ||
-                        !growthMemoryNewVideoInput.trim()
-                      }
-                      onClick={() =>
-                        void addGrowthLearningVideo()
-                      }
-                    >
-                      {growthMemoryAdding
-                        ? "Adding..."
-                        : "+ Add Published Video"}
-                    </button>
-                  </div>
-
-                  {growthMemoryError && (
-                    <p
-                      className="errorText"
-                      style={{
-                        marginTop: "12px",
-                        marginBottom: 0,
-                      }}
-                    >
-                      {growthMemoryError}
-                    </p>
-                  )}
-
-                  {savedLearningVideos.length === 0 ? (
                     <div
-                      className="emptyState"
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        justifyContent: "space-between",
+                        gap: "18px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div style={{ maxWidth: "720px" }}>
+                        <span className="cardEyebrow">
+                          LEARNING MEMORY
+                        </span>
+
+                        <h2
+                          style={{
+                            marginTop: "7px",
+                            marginBottom: 0,
+                            letterSpacing: "-0.025em",
+                          }}
+                        >
+                          Published video intelligence
+                        </h2>
+
+                        <p
+                          style={{
+                            marginTop: "8px",
+                            marginBottom: 0,
+                            color: "rgba(71,85,105,0.82)",
+                            lineHeight: 1.55,
+                            fontSize: "14px",
+                          }}
+                        >
+                          Brahma learns from the real performance of
+                          your Growth, Trends and My Script videos.
+                        </p>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "9px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "7px",
+                            minHeight: "36px",
+                            padding: "0 12px",
+                            borderRadius: "11px",
+                            color: "#1e40af",
+                            background: "rgba(37,99,235,0.08)",
+                            border:
+                              "1px solid rgba(37,99,235,0.12)",
+                            fontSize: "12px",
+                            fontWeight: 800,
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: "7px",
+                              height: "7px",
+                              borderRadius: "999px",
+                              background: "#2563eb",
+                              boxShadow:
+                                "0 0 0 4px rgba(37,99,235,0.10)",
+                            }}
+                          />
+                          {savedLearningVideos.length} tracked
+                        </span>
+
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            minHeight: "36px",
+                            padding: "0 12px",
+                            borderRadius: "11px",
+                            color: "#047857",
+                            background: "rgba(16,185,129,0.08)",
+                            border:
+                              "1px solid rgba(16,185,129,0.14)",
+                            fontSize: "12px",
+                            fontWeight: 800,
+                          }}
+                        >
+                          {
+                            savedLearningVideos.filter(
+                              (video) =>
+                                video.learning_status === "learned"
+                            ).length
+                          }{" "}
+                          learned
+                        </span>
+                      </div>
+                    </div>
+
+                    <details
                       style={{
                         marginTop: "18px",
+                        borderRadius: "14px",
+                        border:
+                          "1px solid rgba(37,99,235,0.13)",
+                        background: "rgba(37,99,235,0.035)",
+                        overflow: "hidden",
                       }}
                     >
-                      No published videos in Learning Memory yet.
-                    </div>
-                  ) : (
-                    <div
-                      style={{
-                        display: "grid",
-                        gap: "14px",
-                        marginTop: "20px",
-                      }}
-                    >
-                      {savedLearningVideos.map(
-                        (video) => {
+                      <summary
+                        style={{
+                          minHeight: "46px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                          padding: "0 15px",
+                          cursor: "pointer",
+                          color: "#1d4ed8",
+                          fontSize: "13px",
+                          fontWeight: 800,
+                          listStyle: "none",
+                        }}
+                      >
+                        <span>＋ Add a published video</span>
+                        <span
+                          style={{
+                            color: "rgba(71,85,105,0.65)",
+                            fontSize: "12px",
+                            fontWeight: 650,
+                          }}
+                        >
+                          Track another result
+                        </span>
+                      </summary>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "minmax(190px, 0.85fr) minmax(260px, 1.35fr) auto",
+                          gap: "10px",
+                          padding: "12px",
+                          borderTop:
+                            "1px solid rgba(37,99,235,0.10)",
+                        }}
+                      >
+                        <select
+                          value={growthMemoryProjectId}
+                          onChange={(event) => {
+                            const projectId =
+                              event.target.value;
+
+                            const selectedProject =
+                              savedYoutubeProjects.find(
+                                (project) =>
+                                  project.id === projectId
+                              );
+
+                            setGrowthMemoryProjectId(
+                              projectId
+                            );
+
+                            setGrowthMemoryNewVideoInput(
+                              selectedProject
+                                ?.published_video_id ||
+                                selectedProject
+                                  ?.render_result
+                                  ?.publishedVideoId ||
+                                ""
+                            );
+
+                            setGrowthMemoryError("");
+                          }}
+                          style={{
+                            width: "100%",
+                            minHeight: "42px",
+                            padding: "0 12px",
+                            borderRadius: "10px",
+                            border:
+                              "1px solid rgba(148,163,184,0.28)",
+                            background: "#ffffff",
+                            fontSize: "13px",
+                            fontWeight: 650,
+                            outline: "none",
+                          }}
+                        >
+                          <option value="">
+                            {savedYoutubeProjects.some(
+                              (project) =>
+                                Boolean(
+                                  project.published_video_id ||
+                                    project.render_result
+                                      ?.publishedVideoId
+                                ) &&
+                                !savedLearningVideos.some(
+                                  (video) =>
+                                    video.project_id ===
+                                    project.id
+                                )
+                            )
+                              ? "Optional: choose a Brahma project"
+                              : "No unused Brahma projects — paste a link"}
+                          </option>
+
+                          {savedYoutubeProjects
+                            .filter((project) =>
+                              Boolean(
+                                project.published_video_id ||
+                                  project.render_result
+                                    ?.publishedVideoId
+                              )
+                            )
+                            .filter(
+                              (project) =>
+                                !savedLearningVideos.some(
+                                  (video) =>
+                                    video.project_id ===
+                                    project.id
+                                )
+                            )
+                            .map((project) => (
+                              <option
+                                key={project.id}
+                                value={project.id}
+                              >
+                                {project.source_type === "growth"
+                                  ? "Growth · "
+                                  : project.source_type === "trends"
+                                    ? "Trends · "
+                                    : "My Script · "}
+                                {project.render_result
+                                  ?.publishMetadata?.title ||
+                                  project.generated_script?.title ||
+                                  project.source_video_title}
+                              </option>
+                            )
+                          )}
+                        </select>
+
+                        <input
+                          value={growthMemoryNewVideoInput}
+                          onChange={(event) => {
+                            setGrowthMemoryNewVideoInput(
+                              event.target.value
+                            );
+                            setGrowthMemoryError("");
+                          }}
+                          placeholder="Paste YouTube video link or ID"
+                          style={{
+                            width: "100%",
+                            minHeight: "42px",
+                            padding: "0 13px",
+                            borderRadius: "10px",
+                            border:
+                              "1px solid rgba(148,163,184,0.28)",
+                            background: "#ffffff",
+                            fontSize: "13px",
+                            outline: "none",
+                          }}
+                        />
+
+                        <button
+                          type="button"
+                          className="primaryButton"
+                          disabled={
+                            growthMemoryAdding ||
+                            !growthMemoryNewVideoInput.trim()
+                          }
+                          style={{
+                            opacity:
+                              growthMemoryAdding ||
+                              !growthMemoryNewVideoInput.trim()
+                                ? 0.55
+                                : 1,
+                            cursor:
+                              growthMemoryAdding ||
+                              !growthMemoryNewVideoInput.trim()
+                                ? "not-allowed"
+                                : "pointer",
+                          }}
+                          onClick={() =>
+                            void addGrowthLearningVideo()
+                          }
+                        >
+                          {growthMemoryAdding
+                            ? "Saving to Learning Memory..."
+                            : "Add to Learning Memory"}
+                        </button>
+                      </div>
+                    </details>
+
+                    {growthMemoryError && (
+                      <p
+                        className="errorText"
+                        style={{
+                          marginTop: "12px",
+                          marginBottom: 0,
+                        }}
+                      >
+                        {growthMemoryError}
+                      </p>
+                    )}
+
+                    {savedLearningVideos.length > 3 && (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "10px",
+                          marginTop: "14px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div>
+                          {learningMemoryExpanded ? (
+                            <input
+                              type="search"
+                              value={learningMemorySearch}
+                              onChange={(event) =>
+                                setLearningMemorySearch(
+                                  event.target.value
+                                )
+                              }
+                              placeholder="Search published videos..."
+                              style={{
+                                width: "min(360px, 78vw)",
+                                minHeight: "40px",
+                                padding: "0 13px",
+                                borderRadius: "11px",
+                                border:
+                                  "1px solid rgba(148,163,184,0.24)",
+                                background: "#ffffff",
+                                outline: "none",
+                              }}
+                            />
+                          ) : (
+                            <span
+                              style={{
+                                color: "rgba(71,85,105,0.72)",
+                                fontSize: "12px",
+                                fontWeight: 650,
+                              }}
+                            >
+                              Showing the latest 3 of{" "}
+                              {savedLearningVideos.length}
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          className={
+                            learningMemoryExpanded
+                              ? "secondaryButton"
+                              : "primaryButton"
+                          }
+                          onClick={() => {
+                            setLearningMemoryExpanded(
+                              (current) => !current
+                            );
+                            setLearningMemorySearch("");
+                          }}
+                        >
+                          {learningMemoryExpanded
+                            ? "← Back to preview"
+                            : "See all videos →"}
+                        </button>
+                      </div>
+                    )}
+
+                    {learningMemoryExpanded &&
+                      learningMemorySearchQuery &&
+                      filteredLearningMemoryVideos.length === 0 && (
+                        <div
+                          className="emptyState"
+                          style={{ marginTop: "14px" }}
+                        >
+                          No published videos match this search.
+                        </div>
+                      )}
+
+                    {savedLearningVideos.length === 0 ? (
+                      <div
+                        className="emptyState"
+                        style={{
+                          marginTop: "16px",
+                          minHeight: "150px",
+                          borderRadius: "16px",
+                        }}
+                      >
+                        No published videos are being tracked yet.
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          display: "grid",
+                          gap: "10px",
+                          marginTop: "16px",
+                        }}
+                      >
+                        {visibleLearningMemoryVideos.map((video) => {
                           const sourceProject =
                             savedYoutubeProjects.find(
                               (project) =>
-                                project.id ===
-                                video.project_id
+                                project.id === video.project_id
                             );
 
+                          const sourceType =
+                            sourceProject?.source_type ?? "manual";
+
+                          const sourceLabel =
+                            sourceType === "growth"
+                              ? "Growth"
+                              : sourceType === "trends"
+                                ? "Trends"
+                                : "My Script";
+
+                          const sourceColor =
+                            sourceType === "growth"
+                              ? "#2563eb"
+                              : sourceType === "trends"
+                                ? "#7c3aed"
+                                : "#0f766e";
+
+                          const performance =
+                            video.actual_performance_ratio !== null
+                              ? Number(
+                                  video.actual_performance_ratio
+                                )
+                              : null;
+
+                          const learned =
+                            video.learning_status === "learned";
+
                           return (
-                            <div
+                            <article
                               key={video.id}
-                              className="statCard"
                               style={{
-                                padding: "20px",
+                                display: "grid",
+                                gridTemplateColumns:
+                                  "minmax(130px, 164px) minmax(0, 1fr)",
+                                gap: "16px",
+                                padding: "14px",
                                 borderRadius: "16px",
-                                background: "rgba(255,255,255,0.96)",
-                                border:
-                                  "1px solid rgba(148,163,184,0.16)",
+                                background: "#ffffff",
+                                border: learned
+                                  ? "1px solid rgba(16,185,129,0.17)"
+                                  : "1px solid rgba(148,163,184,0.17)",
                                 boxShadow:
-                                  "0 10px 30px rgba(15,23,42,0.045)",
+                                  "0 8px 25px rgba(15,23,42,0.035)",
                               }}
                             >
-                              <div
+                              <a
+                                href={
+                                  video.published_video_url ||
+                                  `https://youtu.be/${video.published_video_id}`
+                                }
+                                target="_blank"
+                                rel="noreferrer"
                                 style={{
-                                  display: "flex",
-                                  justifyContent:
-                                    "space-between",
-                                  gap: "12px",
-                                  flexWrap: "wrap",
+                                  display: "block",
+                                  position: "relative",
+                                  alignSelf: "start",
+                                  aspectRatio: "16 / 9",
+                                  borderRadius: "12px",
+                                  overflow: "hidden",
+                                  background:
+                                    "linear-gradient(135deg, #0f172a, #1e3a8a)",
                                 }}
                               >
-                                <div>
-                                  <strong
-                                    style={{
-                                      display: "block",
-                                      fontSize: "17px",
-                                      lineHeight: 1.35,
-                                      color: "rgba(15,23,42,0.94)",
-                                      letterSpacing: "-0.01em",
-                                    }}
-                                  >
-                                    {video.youtube_title ||
-                                      video.published_video_id}
-                                  </strong>
-
-                                  <div
-                                    style={{
-                                      marginTop: "7px",
-                                      color: "rgba(51,65,85,0.78)",
-                                      fontSize: "12px",
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    Video ID:{" "}
-                                    {
-                                      video.published_video_id
-                                    }
-                                  </div>
-
-                                  <div
-                                    style={{
-                                      marginTop: "4px",
-                                      color: "rgba(51,65,85,0.72)",
-                                      fontSize: "12px",
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    Growth project:{" "}
-                                    {sourceProject
-                                      ?.source_video_title ||
-                                      "Unknown project"}
-                                  </div>
-                                </div>
+                                <img
+                                  src={`https://i.ytimg.com/vi/${video.published_video_id}/mqdefault.jpg`}
+                                  alt=""
+                                  loading="lazy"
+                                  style={{
+                                    width: "100%",
+                                    height: "100%",
+                                    objectFit: "cover",
+                                    display: "block",
+                                  }}
+                                />
 
                                 <span
                                   style={{
-                                    fontSize: "11px",
+                                    position: "absolute",
+                                    left: "8px",
+                                    bottom: "8px",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    padding: "4px 7px",
+                                    borderRadius: "7px",
+                                    color: "#ffffff",
+                                    background: "rgba(15,23,42,0.82)",
+                                    backdropFilter: "blur(7px)",
+                                    fontSize: "10px",
                                     fontWeight: 800,
-                                    textTransform:
-                                      "capitalize",
-                                    padding: "6px 10px",
-                                    borderRadius: "999px",
-                                    color: "rgba(51,65,85,0.88)",
-                                    background:
-                                      "rgba(148,163,184,0.12)",
-                                    border:
-                                      "1px solid rgba(148,163,184,0.14)",
-                                    alignSelf: "flex-start",
-                                    whiteSpace: "nowrap",
                                   }}
                                 >
-                                  {video.learning_status === "learned" &&
-                                  video.actual_performance_ratio === null
-                                    ? "Baseline"
-                                    : video.learning_status}
+                                  Open on YouTube ↗
                                 </span>
-                              </div>
+                              </a>
 
-                              <div
-                                style={{
-                                  display: "grid",
-                                  gridTemplateColumns:
-                                    "repeat(3, minmax(0, 1fr))",
-                                  gap: "12px",
-                                  marginTop: "18px",
-                                }}
-                              >
+                              <div style={{ minWidth: 0 }}>
                                 <div
                                   style={{
-                                    padding: "14px 16px",
-                                    borderRadius: "12px",
-                                    background: "rgba(248,250,252,0.82)",
-                                    border:
-                                      "1px solid rgba(148,163,184,0.18)",
+                                    display: "flex",
+                                    alignItems: "flex-start",
+                                    justifyContent: "space-between",
+                                    gap: "12px",
                                   }}
                                 >
+                                  <div style={{ minWidth: 0 }}>
+                                    <div
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "7px",
+                                        flexWrap: "wrap",
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          padding: "4px 7px",
+                                          borderRadius: "7px",
+                                          color: sourceColor,
+                                          background: `${sourceColor}12`,
+                                          border: `1px solid ${sourceColor}20`,
+                                          fontSize: "10px",
+                                          fontWeight: 850,
+                                          textTransform: "uppercase",
+                                          letterSpacing: "0.04em",
+                                        }}
+                                      >
+                                        {sourceLabel}
+                                      </span>
+
+                                      <span
+                                        style={{
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          gap: "5px",
+                                          padding: "4px 8px",
+                                          borderRadius: "999px",
+                                          color: learned
+                                            ? "#047857"
+                                            : "#475569",
+                                          background: learned
+                                            ? "rgba(16,185,129,0.09)"
+                                            : "rgba(148,163,184,0.10)",
+                                          fontSize: "10px",
+                                          fontWeight: 850,
+                                          textTransform: "capitalize",
+                                        }}
+                                      >
+                                        {learned && (
+                                          <span
+                                            style={{
+                                              width: "6px",
+                                              height: "6px",
+                                              borderRadius: "999px",
+                                              background: "#10b981",
+                                            }}
+                                          />
+                                        )}
+
+                                        {learned &&
+                                        video.actual_performance_ratio ===
+                                          null
+                                          ? "Baseline learned"
+                                          : video.learning_status}
+                                      </span>
+                                    </div>
+
+                                    <strong
+                                      style={{
+                                        display: "block",
+                                        marginTop: "8px",
+                                        color: "#0f172a",
+                                        fontSize: "15px",
+                                        lineHeight: 1.35,
+                                        letterSpacing: "-0.012em",
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                      }}
+                                      title={
+                                        video.youtube_title ||
+                                        video.published_video_id
+                                      }
+                                    >
+                                      {video.youtube_title ||
+                                        video.published_video_id}
+                                    </strong>
+
+                                    <div
+                                      style={{
+                                        marginTop: "4px",
+                                        color: "rgba(71,85,105,0.72)",
+                                        fontSize: "11px",
+                                        fontWeight: 600,
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                      }}
+                                      title={
+                                        sourceProject?.source_video_title ||
+                                        "Unknown project"
+                                      }
+                                    >
+                                      Source:{" "}
+                                      {sourceProject
+                                        ?.source_video_title ||
+                                        "Unknown project"}
+                                    </div>
+                                  </div>
+
                                   <span
                                     style={{
-                                      display: "block",
-                                      fontSize: "11px",
-                                      color: "rgba(51,65,85,0.70)",
+                                      flexShrink: 0,
+                                      color: "rgba(71,85,105,0.62)",
+                                      fontSize: "10px",
                                       fontWeight: 700,
-                                      marginBottom: "6px",
-                                      letterSpacing: "0.01em",
                                     }}
                                   >
-                                    Views
+                                    {video.published_video_id}
                                   </span>
-                                  <strong
-                                    style={{
-                                      fontSize: "20px",
-                                    }}
-                                  >
-                                    {video.actual_views !== null
-                                      ? Number(
-                                          video.actual_views
-                                        ).toLocaleString()
-                                      : "—"}
-                                  </strong>
                                 </div>
 
                                 <div
                                   style={{
-                                    padding: "14px 16px",
-                                    borderRadius: "12px",
-                                    background: "rgba(248,250,252,0.82)",
-                                    border:
-                                      "1px solid rgba(148,163,184,0.18)",
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      display: "block",
-                                      fontSize: "11px",
-                                      color: "rgba(51,65,85,0.70)",
-                                      fontWeight: 700,
-                                      marginBottom: "6px",
-                                      letterSpacing: "0.01em",
-                                    }}
-                                  >
-                                    Actual performance
-                                  </span>
-                                  <strong
-                                    style={{
-                                      fontSize: "16px",
-                                    }}
-                                  >
-                                    {video.actual_performance_ratio !== null
-                                      ? `${Number(
-                                          video.actual_performance_ratio
-                                        ).toFixed(2)}×`
-                                      : "Baseline"}
-                                  </strong>
-                                </div>
-
-                                <div
-                                  style={{
-                                    padding: "14px 16px",
-                                    borderRadius: "12px",
-                                    background: "rgba(248,250,252,0.82)",
-                                    border:
-                                      "1px solid rgba(148,163,184,0.18)",
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      display: "block",
-                                      fontSize: "11px",
-                                      color: "rgba(51,65,85,0.70)",
-                                      fontWeight: 700,
-                                      marginBottom: "6px",
-                                      letterSpacing: "0.01em",
-                                    }}
-                                  >
-                                    Last synced
-                                  </span>
-                                  <strong
-                                    style={{
-                                      fontSize: "13px",
-                                      lineHeight: 1.35,
-                                    }}
-                                  >
-                                    {video.measured_at
-                                      ? new Date(
-                                          video.measured_at
-                                        ).toLocaleString()
-                                      : "Not synced"}
-                                  </strong>
-                                </div>
-                              </div>
-
-                              <div
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: "8px",
-                                  flexWrap: "wrap",
-                                  marginTop: "12px",
-                                }}
-                              >
-                                {[
-                                  {
-                                    label: "24h",
-                                    complete:
-                                      Boolean(video.measured_24h_at),
-                                  },
-                                  {
-                                    label: "72h",
-                                    complete:
-                                      Boolean(video.measured_72h_at),
-                                  },
-                                  {
-                                    label: "7d",
-                                    complete:
-                                      Boolean(video.measured_7d_at),
-                                  },
-                                ].map((checkpoint) => (
-                                  <span
-                                    key={checkpoint.label}
-                                    style={{
-                                      padding: "6px 9px",
-                                      borderRadius: "999px",
-                                      fontSize: "11px",
-                                      fontWeight: 750,
-                                      color: checkpoint.complete
-                                        ? "rgba(21,128,61,0.92)"
-                                        : "rgba(71,85,105,0.82)",
-                                      background:
-                                        checkpoint.complete
-                                          ? "rgba(34,197,94,0.10)"
-                                          : "rgba(148,163,184,0.10)",
-                                      border:
-                                        "1px solid rgba(148,163,184,0.12)",
-                                    }}
-                                  >
-                                    {checkpoint.label}{" "}
-                                    {checkpoint.complete
-                                      ? "✓"
-                                      : "Pending"}
-                                  </span>
-                                ))}
-
-                                <span
-                                  style={{
-                                    padding: "6px 9px",
-                                    borderRadius: "999px",
-                                    fontSize: "11px",
-                                    fontWeight: 750,
-                                    color: video.recovered_at
-                                      ? "rgba(29,78,216,0.90)"
-                                      : "rgba(71,85,105,0.82)",
-                                    background: video.recovered_at
-                                      ? "rgba(59,130,246,0.09)"
-                                      : "rgba(148,163,184,0.10)",
-                                    border:
-                                      "1px solid rgba(148,163,184,0.12)",
-                                  }}
-                                >
-                                  Recovery{" "}
-                                  {video.recovered_at
-                                    ? `${
-                                        video.recovery_target ??
-                                        "Recovered"
-                                      } ✓`
-                                    : "None"}
-                                </span>
-                              </div>
-
-                              {growthMemoryEditingId ===
-                              video.id ? (
-                                <div
-                                  style={{
-                                    marginTop: "14px",
-                                    display: "grid",
+                                    display: "flex",
+                                    alignItems: "stretch",
                                     gap: "8px",
+                                    marginTop: "12px",
+                                    flexWrap: "wrap",
                                   }}
                                 >
-                                  <input
-                                    value={
-                                      growthMemoryEditingInput
-                                    }
-                                    onChange={(event) =>
-                                      setGrowthMemoryEditingInput(
-                                        event.target.value
-                                      )
-                                    }
-                                    placeholder="YouTube video link or ID"
-                                  />
+                                  {[
+                                    {
+                                      label: "Views",
+                                      value:
+                                        video.actual_views !== null
+                                          ? Number(
+                                              video.actual_views
+                                            ).toLocaleString()
+                                          : "—",
+                                    },
+                                    {
+                                      label: "Performance",
+                                      value:
+                                        performance !== null
+                                          ? `${performance.toFixed(2)}×`
+                                          : "Baseline",
+                                    },
+                                    {
+                                      label: "Last synced",
+                                      value: video.measured_at
+                                        ? new Date(
+                                            video.measured_at
+                                          ).toLocaleString()
+                                        : "Not synced",
+                                    },
+                                  ].map((metric) => (
+                                    <div
+                                      key={metric.label}
+                                      style={{
+                                        minWidth:
+                                          metric.label ===
+                                          "Last synced"
+                                            ? "175px"
+                                            : "95px",
+                                        padding: "8px 10px",
+                                        borderRadius: "10px",
+                                        background: "rgba(248,250,252,0.95)",
+                                        border:
+                                          "1px solid rgba(148,163,184,0.14)",
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          display: "block",
+                                          color: "rgba(71,85,105,0.66)",
+                                          fontSize: "9px",
+                                          fontWeight: 800,
+                                          textTransform: "uppercase",
+                                          letterSpacing: "0.045em",
+                                        }}
+                                      >
+                                        {metric.label}
+                                      </span>
 
+                                      <strong
+                                        style={{
+                                          display: "block",
+                                          marginTop: "3px",
+                                          color: "#0f172a",
+                                          fontSize:
+                                            metric.label === "Views"
+                                              ? "14px"
+                                              : "12px",
+                                          lineHeight: 1.25,
+                                        }}
+                                      >
+                                        {metric.value}
+                                      </strong>
+                                    </div>
+                                  ))}
+                                </div>
+
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: "10px",
+                                    marginTop: "10px",
+                                    flexWrap: "wrap",
+                                  }}
+                                >
                                   <div
                                     style={{
                                       display: "flex",
-                                      gap: "8px",
+                                      alignItems: "center",
+                                      gap: "6px",
                                       flexWrap: "wrap",
                                     }}
                                   >
+                                    {[
+                                      {
+                                        label: "24h",
+                                        complete: Boolean(
+                                          video.measured_24h_at
+                                        ),
+                                      },
+                                      {
+                                        label: "72h",
+                                        complete: Boolean(
+                                          video.measured_72h_at
+                                        ),
+                                      },
+                                      {
+                                        label: "7d",
+                                        complete: Boolean(
+                                          video.measured_7d_at
+                                        ),
+                                      },
+                                    ].map((checkpoint) => (
+                                      <span
+                                        key={checkpoint.label}
+                                        style={{
+                                          padding: "4px 7px",
+                                          borderRadius: "7px",
+                                          color: checkpoint.complete
+                                            ? "#047857"
+                                            : "#64748b",
+                                          background: checkpoint.complete
+                                            ? "rgba(16,185,129,0.08)"
+                                            : "rgba(148,163,184,0.08)",
+                                          border:
+                                            "1px solid rgba(148,163,184,0.11)",
+                                          fontSize: "10px",
+                                          fontWeight: 800,
+                                        }}
+                                      >
+                                        {checkpoint.complete
+                                          ? "✓ "
+                                          : "○ "}
+                                        {checkpoint.label}
+                                      </span>
+                                    ))}
+
+                                    {video.recovered_at && (
+                                      <span
+                                        style={{
+                                          padding: "4px 7px",
+                                          borderRadius: "7px",
+                                          color: "#1d4ed8",
+                                          background:
+                                            "rgba(37,99,235,0.08)",
+                                          fontSize: "10px",
+                                          fontWeight: 800,
+                                        }}
+                                      >
+                                        ↗ Recovered
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {growthMemoryEditingId !==
+                                    video.id && (
+                                    <div
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "7px",
+                                        flexWrap: "wrap",
+                                      }}
+                                    >
+                                      <button
+                                        type="button"
+                                        className="primaryButton"
+                                        disabled={
+                                          growthMemorySyncingId ===
+                                          video.id
+                                        }
+                                        onClick={() =>
+                                          void syncGrowthLearningVideo(
+                                            video
+                                          )
+                                        }
+                                        style={{
+                                          minHeight: "34px",
+                                          padding: "0 11px",
+                                          fontSize: "11px",
+                                        }}
+                                      >
+                                        {growthMemorySyncingId ===
+                                        video.id
+                                          ? "Syncing..."
+                                          : "Sync results"}
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        className="secondaryButton"
+                                        onClick={() => {
+                                          setGrowthMemoryEditingId(
+                                            video.id
+                                          );
+                                          setGrowthMemoryEditingInput(
+                                            video.published_video_url ||
+                                              video.published_video_id
+                                          );
+                                        }}
+                                        style={{
+                                          minHeight: "34px",
+                                          padding: "0 10px",
+                                          fontSize: "11px",
+                                        }}
+                                      >
+                                        Edit
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        className="secondaryButton"
+                                        disabled={
+                                          growthMemoryDeletingId ===
+                                          video.id
+                                        }
+                                        onClick={() =>
+                                          void deleteGrowthLearningVideo(
+                                            video.id
+                                          )
+                                        }
+                                        style={{
+                                          minHeight: "34px",
+                                          padding: "0 10px",
+                                          color: "#b91c1c",
+                                          fontSize: "11px",
+                                        }}
+                                      >
+                                        {growthMemoryDeletingId ===
+                                        video.id
+                                          ? "Deleting..."
+                                          : "Delete"}
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {growthMemoryEditingId ===
+                                  video.id && (
+                                  <div
+                                    style={{
+                                      display: "grid",
+                                      gridTemplateColumns:
+                                        "minmax(220px, 1fr) auto auto",
+                                      gap: "8px",
+                                      marginTop: "10px",
+                                      padding: "10px",
+                                      borderRadius: "11px",
+                                      background:
+                                        "rgba(37,99,235,0.04)",
+                                      border:
+                                        "1px solid rgba(37,99,235,0.10)",
+                                    }}
+                                  >
+                                    <input
+                                      value={
+                                        growthMemoryEditingInput
+                                      }
+                                      onChange={(event) =>
+                                        setGrowthMemoryEditingInput(
+                                          event.target.value
+                                        )
+                                      }
+                                      placeholder="YouTube video link or ID"
+                                    />
+
                                     <button
                                       type="button"
                                       className="primaryButton"
@@ -7041,99 +8000,26 @@ export default function Home() {
                                       type="button"
                                       className="secondaryButton"
                                       onClick={() => {
-                                        setGrowthMemoryEditingId(
-                                          null
-                                        );
-                                        setGrowthMemoryEditingInput(
-                                          ""
-                                        );
+                                        setGrowthMemoryEditingId(null);
+                                        setGrowthMemoryEditingInput("");
                                       }}
                                     >
                                       Cancel
                                     </button>
                                   </div>
-                                </div>
-                              ) : (
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    gap: "8px",
-                                    flexWrap: "wrap",
-                                    justifyContent: "flex-end",
-                                    marginTop: "18px",
-                                    paddingTop: "14px",
-                                    borderTop:
-                                      "1px solid rgba(148,163,184,0.12)",
-                                  }}
-                                >
-                                  <button
-                                    type="button"
-                                    className="primaryButton"
-                                    disabled={
-                                      growthMemorySyncingId ===
-                                      video.id
-                                    }
-                                    onClick={() =>
-                                      void syncGrowthLearningVideo(
-                                        video
-                                      )
-                                    }
-                                  >
-                                    {growthMemorySyncingId ===
-                                    video.id
-                                      ? "Syncing..."
-                                      : "Sync Actual Results"}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    className="secondaryButton"
-                                    onClick={() => {
-                                      setGrowthMemoryEditingId(
-                                        video.id
-                                      );
-
-                                      setGrowthMemoryEditingInput(
-                                        video.published_video_url ||
-                                          video.published_video_id
-                                      );
-                                    }}
-                                  >
-                                    Edit
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    className="secondaryButton"
-                                    disabled={
-                                      growthMemoryDeletingId ===
-                                      video.id
-                                    }
-                                    onClick={() =>
-                                      void deleteGrowthLearningVideo(
-                                        video.id
-                                      )
-                                    }
-                                  >
-                                    {growthMemoryDeletingId ===
-                                    video.id
-                                      ? "Deleting..."
-                                      : "Delete"}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                                )}
+                              </div>
+                            </article>
                           );
-                        }
-                      )}
-                    </div>
-                  )}
-                </section>
+                        })}
+                      </div>
+                    )}
+                  </section>
                 )}
 
                 {growthView === "learning" && (
 <section
-                  className="contentSection"
+                  className="contentSection learningProfilePanel"
                   style={{
                     padding: "24px",
                     marginBottom: "14px",
@@ -7247,20 +8133,20 @@ export default function Home() {
                         <div className="statCard">
                           <span>Avg predicted opportunity</span>
                           <strong>
-                            {
-                              growthLearningProfile.averagePredictedOpportunity
-                            }
-                            /100
+                            {growthLearningProfile
+                              .predictedOpportunityEvidenceCount > 0
+                              ? `${growthLearningProfile.averagePredictedOpportunity}/100`
+                              : "—"}
                           </strong>
                         </div>
 
                         <div className="statCard">
                           <span>Avg channel fit</span>
                           <strong>
-                            {
-                              growthLearningProfile.averagePredictedChannelFit
-                            }
-                            %
+                            {growthLearningProfile
+                              .predictedChannelFitEvidenceCount > 0
+                              ? `${growthLearningProfile.averagePredictedChannelFit}%`
+                              : "—"}
                           </strong>
                         </div>
 
@@ -7277,10 +8163,10 @@ export default function Home() {
                         <div className="statCard">
                           <span>Prediction accuracy</span>
                           <strong>
-                            {
-                              growthLearningProfile.predictionAccuracy
-                            }
-                            %
+                            {growthLearningProfile
+                              .predictionAccuracyEvidenceCount > 0
+                              ? `${growthLearningProfile.predictionAccuracy}%`
+                              : "—"}
                           </strong>
                         </div>
                       </div>
@@ -7307,7 +8193,7 @@ export default function Home() {
                 {growthView === "learning" &&
                   recentGrowthLearnings.length > 0 && (
                   <section
-                    className="contentSection"
+                    className="contentSection recentLearningPanel"
                     style={{
                       padding: "20px",
                       marginBottom: "18px",
@@ -7324,6 +8210,82 @@ export default function Home() {
                       </div>
                     </div>
 
+                    {recentGrowthLearnings.length > 3 && (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "10px",
+                          marginBottom: "14px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        {recentLearningExpanded ? (
+                          <input
+                            type="search"
+                            value={recentLearningSearch}
+                            onChange={(event) =>
+                              setRecentLearningSearch(
+                                event.target.value
+                              )
+                            }
+                            placeholder="Search channel learnings..."
+                            style={{
+                              width: "min(360px, 78vw)",
+                              minHeight: "40px",
+                              padding: "0 13px",
+                              borderRadius: "11px",
+                              border:
+                                "1px solid rgba(148,163,184,0.24)",
+                              background: "#ffffff",
+                              outline: "none",
+                            }}
+                          />
+                        ) : (
+                          <span
+                            style={{
+                              color: "rgba(71,85,105,0.72)",
+                              fontSize: "12px",
+                              fontWeight: 650,
+                            }}
+                          >
+                            Showing the latest 3 learnings
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          className={
+                            recentLearningExpanded
+                              ? "secondaryButton"
+                              : "primaryButton"
+                          }
+                          onClick={() => {
+                            setRecentLearningExpanded(
+                              (current) => !current
+                            );
+                            setRecentLearningSearch("");
+                          }}
+                        >
+                          {recentLearningExpanded
+                            ? "← Back to preview"
+                            : "See all learnings →"}
+                        </button>
+                      </div>
+                    )}
+
+                    {recentLearningExpanded &&
+                      recentLearningSearchQuery &&
+                      filteredRecentGrowthLearnings.length === 0 && (
+                        <div
+                          className="emptyState"
+                          style={{ marginBottom: "14px" }}
+                        >
+                          No recent learnings match this search.
+                        </div>
+                      )}
+
                     <div
                       style={{
                         display: "grid",
@@ -7332,7 +8294,7 @@ export default function Home() {
                         gap: "14px",
                       }}
                     >
-                      {recentGrowthLearnings.map((project) => (
+                      {visibleRecentGrowthLearnings.map((project) => (
                         <div
                           key={project.id}
                           className="statCard"
@@ -7470,7 +8432,7 @@ export default function Home() {
                             >
                               Predicted{" "}
                               {project.predicted_opportunity_score ??
-                                "Not recorded"}
+                                "—"}
                               {project.predicted_opportunity_score !== null &&
                                 "/100"}
                             </span>
@@ -7548,7 +8510,7 @@ export default function Home() {
                               Channel fit{" "}
                               {project.predicted_channel_fit !== null
                                 ? `${project.predicted_channel_fit}%`
-                                : "Not recorded"}
+                                : "—"}
                             </span>
                           </div>
 
@@ -7562,7 +8524,7 @@ export default function Home() {
                                 lineHeight: 1.65,
                               }}
                             >
-                              {project.learning_summary}
+                              {formatLearningSummaryForDisplay(project)}
                             </p>
                           )}
 
@@ -7591,7 +8553,7 @@ export default function Home() {
                 {growthView === "opportunities" &&
                   channelMarketFit && (
                   <section
-                    className="contentSection"
+                    className="contentSection channelMarketFitPanel"
                     style={{
                       padding: "20px",
                       marginBottom: "18px",
@@ -7599,9 +8561,16 @@ export default function Home() {
                   >
                     <div className="sectionHeading">
                       <div>
-                        <span className="cardEyebrow">
-                          CHANNEL × MARKET FIT
-                        </span>
+                        <div className="channelMarketFitEyebrow">
+                          <span className="cardEyebrow">
+                            CHANNEL × MARKET FIT
+                          </span>
+
+                          <span className="channelMarketLiveBadge">
+                            <span />
+                            Live opportunity analysis
+                          </span>
+                        </div>
                         <h2>
                           How well your channel matches current demand
                         </h2>
@@ -7781,7 +8750,7 @@ export default function Home() {
 
                 {growthView === "performance" && (
 <section
-                  className="statsGrid"
+                  className="statsGrid growthPerformanceMetrics"
                   style={{
                     gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
                   }}
@@ -7873,7 +8842,7 @@ export default function Home() {
 
                 {growthView === "performance" && (
 <section
-                  className="contentSection"
+                  className="contentSection growthDistributionPanel"
                   style={{
                     padding: "18px 20px",
                   }}
@@ -7947,7 +8916,7 @@ export default function Home() {
 
                 {growthView === "performance" && (
 <section
-                  className="contentSection"
+                  className="contentSection growthTopPerformersPanel"
                   style={{
                     padding: "18px 20px",
                   }}
@@ -7971,14 +8940,19 @@ export default function Home() {
                       alignItems: "stretch",
                     }}
                   >
-                    {verifiedTopPerformers.map((video: any) => (
+                    {verifiedTopPerformers.map(
+                      (video: any, index: number) => (
                         <div
-                          className="statCard"
+                          className="statCard growthPerformerCard"
                           key={video.id}
                           style={{
                             padding: "16px",
                           }}
                         >
+                          <span className="growthPerformerRank">
+                            #{index + 1}
+                          </span>
+
                           <img
                             src={
                               video.thumbnail ??
@@ -8045,7 +9019,7 @@ export default function Home() {
                 {growthView === "opportunities" &&
                   nextGrowthRecommendation && (
                   <section
-                    className="contentSection"
+                    className="contentSection nextUploadBriefPanel"
                     style={{
                       padding: "22px",
                       background:
@@ -8153,7 +9127,7 @@ export default function Home() {
                 )}
 
                 {growthView === "opportunities" && (
-<section className="contentSection">
+<section className="contentSection rankedOpportunitiesPanel">
                   <div className="sectionHeading">
                     <div>
                       <span className="cardEyebrow">
@@ -8178,6 +9152,7 @@ export default function Home() {
                     {allGrowthRecommendations.length >
                       growthRecommendationBatchSize && (
                       <div
+                        className="growthOpportunityNavigation"
                         style={{
                           display: "flex",
                           alignItems: "center",
@@ -8342,7 +9317,7 @@ export default function Home() {
                     )}
 
                   {growthRecommendations.length > 0 && (
-                    <div className="statsGrid">
+                    <div className="statsGrid growthOpportunityGrid">
                       {growthRecommendations.map(
                         (recommendation, index) => {
                           const isRecommended =
@@ -8350,7 +9325,7 @@ export default function Home() {
 
                           return (
                           <div
-                            className="statCard"
+                            className="statCard growthOpportunityCard"
                             key={recommendation.video.id}
                             style={{
                               border: isRecommended
@@ -8774,7 +9749,7 @@ export default function Home() {
 
                 {growthView === "performance" && (
 <section
-                  className="contentSection"
+                  className="contentSection growthEngagementPanel"
                   style={{
                     padding: "18px 20px",
                   }}
@@ -8819,6 +9794,7 @@ export default function Home() {
                         .map((video: any) => (
                           <div
                             key={video.id}
+                            className="growthEngagementCard"
                             style={{
                               padding: "18px",
                               borderRadius: "16px",
@@ -8991,897 +9967,15 @@ export default function Home() {
           </section>
         )}
 
+        {activeTab === "provider-controls" && <ProviderControls />}
         {activeTab === "providers" && (
-            <section className="platformWorkspace providerWorkspace">
-              {providerGateNotice && (
-                <div className="providerGateNotice">
-                  <span>SETUP REQUIRED</span>
-                  <strong>{providerGateNotice}</strong>
-                </div>
-              )}
-              <div className="platformHero">
-                <div>
-                  <span className="cardEyebrow">
-                    AI PROVIDERS
-                  </span>
-
-                  <h2>
-                    Connect your own AI accounts
-                  </h2>
-
-                  <p>
-                    Brahma uses your connected providers for
-                    generation while keeping you in control
-                    of usage and billing.
-                  </p>
-                </div>
-
-                <div className="platformStatus">
-                  Provider Hub
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns:
-                    "repeat(auto-fit, minmax(260px, 1fr))",
-                  gap: "16px",
-                  marginTop: "18px",
-                }}
-              >
-                <div className="youtubeComingSoon providerCard providerCardYoutube">
-                  <span className="cardEyebrow">
-                    YOUTUBE
-                  </span>
-
-                  <h3>
-                    {connectedAccounts.some(
-                      (account) =>
-                        account.platform === "youtube"
-                    )
-                      ? "Connected ✓"
-                      : "Not connected"}
-                  </h3>
-
-                  <p>
-                    Publishing, analytics and channel data.
-                  </p>
-
-                  <a
-                    href="/api/connect/youtube"
-                    className="secondaryButton"
-                  >
-                    {connectedAccounts.some(
-                      (account) =>
-                        account.platform === "youtube"
-                    )
-                      ? "Reconnect YouTube"
-                      : "Connect YouTube"}
-                  </a>
-                </div>
-
-                <div className="youtubeComingSoon providerCard providerCardGroq">
-                  <span className="cardEyebrow">
-                    GROQ
-                  </span>
-                  <span className="providerRequiredBadge">
-                    Mandatory
-                  </span>
-
-                  <h3>
-                    {groqProviderLoading
-                      ? "Checking connection..."
-                      : groqProvider?.connected
-                        ? "Connected ✓"
-                        : "Personal AI Key"}
-                  </h3>
-
-                  <p>
-                    Use your own Groq API key for scripts,
-                    metadata and AI reasoning.
-                  </p>
-
-                  {groqProvider?.connected &&
-                    groqProvider?.credential?.secret_preview && (
-                      <div
-                        style={{
-                          marginBottom: "14px",
-                          padding: "10px 12px",
-                          borderRadius: "10px",
-                          border:
-                            "1px solid rgba(255,255,255,0.10)",
-                          background:
-                            "rgba(255,255,255,0.04)",
-                        }}
-                      >
-                        <small
-                          style={{
-                            display: "block",
-                            opacity: 0.6,
-                            marginBottom: "4px",
-                          }}
-                        >
-                          Connected key
-                        </small>
-
-                        <strong>
-                          {
-                            groqProvider.credential
-                              .secret_preview
-                          }
-                        </strong>
-                      </div>
-                    )}
-
-                  {showGroqKeyForm && (
-                    <div
-                      style={{
-                        display: "grid",
-                        gap: "10px",
-                        marginBottom: "12px",
-                      }}
-                    >
-                      <input
-                        type="password"
-                        value={groqApiKeyInput}
-                        onChange={(event) =>
-                          setGroqApiKeyInput(
-                            event.target.value
-                          )
-                        }
-                        placeholder="Paste Groq API key"
-                        autoComplete="off"
-                        spellCheck={false}
-                        disabled={groqProviderSaving}
-                        style={{
-                          width: "100%",
-                          padding: "11px 12px",
-                          borderRadius: "10px",
-                          border:
-                            "1px solid rgba(255,255,255,0.12)",
-                          background:
-                            "rgba(255,255,255,0.05)",
-                          color: "inherit",
-                        }}
-                      />
-
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "8px",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <button
-                          type="button"
-                          className="primaryButton"
-                          onClick={saveGroqProvider}
-                          disabled={
-                            groqProviderSaving ||
-                            !groqApiKeyInput.trim()
-                          }
-                        >
-                          {groqProviderSaving
-                            ? "Verifying..."
-                            : groqProvider?.connected
-                              ? "Verify & Replace"
-                              : "Verify & Connect"}
-                        </button>
-
-                        <button
-                          type="button"
-                          className="secondaryButton"
-                          onClick={() => {
-                            setShowGroqKeyForm(false);
-                            setGroqApiKeyInput("");
-                            setGroqProviderError("");
-                          }}
-                          disabled={groqProviderSaving}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {!showGroqKeyForm && (
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className={
-                          groqProvider?.connected
-                            ? "secondaryButton"
-                            : "primaryButton"
-                        }
-                        onClick={() => {
-                          setGroqProviderError("");
-                          setShowGroqKeyForm(true);
-                        }}
-                        disabled={groqProviderLoading}
-                      >
-                        {groqProvider?.connected
-                          ? "Replace Key"
-                          : "Add Groq Key"}
-                      </button>
-
-                      {groqProvider?.connected && (
-                        <button
-                          type="button"
-                          className="secondaryButton dangerButton"
-                          onClick={removeGroqProvider}
-                          disabled={groqProviderRemoving}
-                        >
-                          {groqProviderRemoving
-                            ? "Removing..."
-                            : "Remove"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {groqProviderError && (
-                    <p
-                      style={{
-                        marginTop: "12px",
-                        marginBottom: 0,
-                        fontSize: "13px",
-                        color: "#fca5a5",
-                      }}
-                    >
-                      {groqProviderError}
-                    </p>
-                  )}
-
-                  <small
-                    style={{
-                      display: "block",
-                      marginTop: "12px",
-                      opacity: 0.55,
-                    }}
-                  >
-                    Your full key is never displayed after
-                    connection.
-                  </small>
-                </div>
-
-                <div className="youtubeComingSoon providerCard providerCardPollinations">
-                  <span className="cardEyebrow">
-                    POLLINATIONS
-                  </span>
-                  <span className="providerRequiredBadge">
-                    Mandatory
-                  </span>
-
-                  <h3>
-                    {pollinationsProviderLoading ? "Checking connection..." : pollinationsProvider?.connected ? "Connected ✓" : pollinationsProvider?.credential?.status === "expired" ? "Reconnect required" : "Personal Image Account"}
-                  </h3>
-
-                  <p>
-                    Connect your Pollinations account for
-                    thumbnails and image generation.
-                  </p>
-
-                  <a href="/api/connect/pollinations" className={pollinationsProvider?.connected ? "secondaryButton" : "primaryButton"}>
-                    {pollinationsProvider?.connected ? "Reconnect Pollinations" : "Connect Pollinations"}
-                  </a>
-
-                  {pollinationsProvider?.connected && (
-                    <button
-                      type="button"
-                      className="secondaryButton dangerButton"
-                      onClick={removePollinationsProvider}
-                      disabled={pollinationsProviderRemoving}
-                      style={{ marginLeft: "8px" }}
-                    >
-                      {pollinationsProviderRemoving
-                        ? "Removing..."
-                        : "Remove"}
-                    </button>
-                  )}
-
-                  {pollinationsProvider?.connected && (
-                    <small
-                      style={{
-                        display: "block",
-                        marginTop: "14px",
-                        opacity: 0.65,
-                      }}
-                    >
-                      {pollinationsProvider?.credential?.account_label ??
-                        "Connected Pollinations account"}
-                      {pollinationsProvider?.credential?.expires_at
-                        ? ` · Reconnect by ${new Date(pollinationsProvider.credential.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`
-                        : ""}
-                    </small>
-                  )}
-                </div>
-                <div className="youtubeComingSoon providerCard providerCardPexels">
-                  <span className="cardEyebrow">
-                    PEXELS
-                  </span>
-                  <span className="providerRequiredBadge">
-                    Mandatory
-                  </span>
-
-                  <h3>
-                    {pexelsProviderLoading
-                      ? "Checking connection..."
-                      : pexelsProvider?.connected
-                        ? "Connected ✓"
-                        : "Personal Stock Media Key"}
-                  </h3>
-
-                  <p>
-                    Add your own free Pexels API key for
-                    stock-video scene visuals. Your key is
-                    always used first.
-                  </p>
-
-                  {pexelsProvider?.connected &&
-                    pexelsProvider?.credential?.secret_preview && (
-                      <small
-                        style={{
-                          display: "block",
-                          marginTop: "14px",
-                          opacity: 0.65,
-                        }}
-                      >
-                        Connected key:{" "}
-                        {
-                          pexelsProvider.credential
-                            .secret_preview
-                        }
-                        {pexelsProvider?.credential
-                          ?.provider_metadata
-                          ?.rateLimitRemaining
-                          ? ` · ${pexelsProvider.credential.provider_metadata.rateLimitRemaining} requests remaining`
-                          : ""}
-                      </small>
-                    )}
-
-                  {showPexelsKeyForm && (
-                    <div
-                      style={{
-                        display: "grid",
-                        gap: "10px",
-                        marginTop: "16px",
-                      }}
-                    >
-                      <input
-                        type="password"
-                        value={pexelsApiKeyInput}
-                        onChange={(event) =>
-                          setPexelsApiKeyInput(
-                            event.target.value
-                          )
-                        }
-                        placeholder="Paste Pexels API key"
-                        autoComplete="off"
-                        disabled={pexelsProviderSaving}
-                        style={{
-                          width: "100%",
-                          padding: "12px 14px",
-                          border:
-                            "1px solid var(--border)",
-                          borderRadius: "12px",
-                          background: "var(--card)",
-                          color: "inherit",
-                        }}
-                      />
-
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "8px",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <button
-                          type="button"
-                          className="primaryButton"
-                          onClick={savePexelsProvider}
-                          disabled={
-                            pexelsProviderSaving ||
-                            !pexelsApiKeyInput.trim()
-                          }
-                        >
-                          {pexelsProviderSaving
-                            ? "Verifying..."
-                            : pexelsProvider?.connected
-                              ? "Replace Key"
-                              : "Connect Pexels"}
-                        </button>
-
-                        <button
-                          type="button"
-                          className="secondaryButton"
-                          onClick={() => {
-                            setShowPexelsKeyForm(false);
-                            setPexelsApiKeyInput("");
-                            setPexelsProviderError("");
-                          }}
-                          disabled={pexelsProviderSaving}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {!showPexelsKeyForm && (
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                        marginTop: "16px",
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className={
-                          pexelsProvider?.connected
-                            ? "secondaryButton"
-                            : "primaryButton"
-                        }
-                        onClick={() => {
-                          setPexelsProviderError("");
-                          setShowPexelsKeyForm(true);
-                        }}
-                        disabled={pexelsProviderLoading}
-                      >
-                        {pexelsProvider?.connected
-                          ? "Replace Pexels Key"
-                          : "Add Pexels Key"}
-                      </button>
-
-                      {pexelsProvider?.connected && (
-                        <button
-                          type="button"
-                          className="secondaryButton dangerButton"
-                          onClick={removePexelsProvider}
-                          disabled={pexelsProviderRemoving}
-                        >
-                          {pexelsProviderRemoving
-                            ? "Removing..."
-                            : "Remove"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  <a
-                    href="https://www.pexels.com/api/new/"
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{
-                      display: "inline-block",
-                      marginTop: "14px",
-                      fontSize: "13px",
-                    }}
-                  >
-                    Get a free Pexels API key ↗
-                  </a>
-
-                  <small
-                    style={{
-                      display: "block",
-                      marginTop: "12px",
-                      opacity: 0.55,
-                    }}
-                  >
-                    Personal key is required. Brahma&apos;s
-                    universal Pexels key is used only if your
-                    connected key reaches rate limit 429.
-                  </small>
-
-                  {pexelsProviderError && (
-                    <p
-                      style={{
-                        marginTop: "12px",
-                        color: "#dc2626",
-                      }}
-                    >
-                      {pexelsProviderError}
-                    </p>
-                  )}
-                </div>
-
-                <div className="youtubeComingSoon providerCard providerCardElevenLabs">
-                  <span className="cardEyebrow">
-                    ELEVENLABS
-                  </span>
-                  <span className="providerOptionalBadge">
-                    Optional
-                  </span>
-
-                  <h3>
-                    {elevenLabsProviderLoading
-                      ? "Checking connection..."
-                      : elevenLabsProvider?.connected
-                        ? "Connected ✓"
-                        : "Premium AI Voice"}
-                  </h3>
-
-                  <p>
-                    Use your own ElevenLabs API key for
-                    higher-quality AI voiceovers. Without it,
-                    Brahma continues with Edge TTS.
-                  </p>
-
-                  {elevenLabsProvider?.connected &&
-                    elevenLabsProvider?.credential && (
-                      <small
-                        style={{
-                          display: "block",
-                          marginTop: "14px",
-                          opacity: 0.65,
-                        }}
-                      >
-                        {
-                          elevenLabsProvider
-                            .credential
-                            .account_label
-                        }
-                        {elevenLabsProvider
-                          .credential
-                          .provider_metadata
-                          ?.charactersRemaining !==
-                          null &&
-                        elevenLabsProvider
-                          .credential
-                          .provider_metadata
-                          ?.charactersRemaining !==
-                          undefined
-                          ? ` · ${elevenLabsProvider.credential.provider_metadata.charactersRemaining.toLocaleString()} credits remaining`
-                          : ""}
-                      </small>
-                    )}
-
-                  {showElevenLabsKeyForm && (
-                    <div
-                      style={{
-                        display: "grid",
-                        gap: "10px",
-                        marginTop: "16px",
-                      }}
-                    >
-                      <input
-                        type="password"
-                        value={elevenLabsApiKeyInput}
-                        onChange={(event) =>
-                          setElevenLabsApiKeyInput(
-                            event.target.value
-                          )
-                        }
-                        placeholder="Paste ElevenLabs API key"
-                        autoComplete="off"
-                        disabled={
-                          elevenLabsProviderSaving
-                        }
-                        style={{
-                          width: "100%",
-                          padding: "12px 14px",
-                          border:
-                            "1px solid var(--border)",
-                          borderRadius: "12px",
-                          background: "var(--card)",
-                          color: "inherit",
-                        }}
-                      />
-
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "8px",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <button
-                          type="button"
-                          className="primaryButton"
-                          onClick={
-                            saveElevenLabsProvider
-                          }
-                          disabled={
-                            elevenLabsProviderSaving ||
-                            !elevenLabsApiKeyInput.trim()
-                          }
-                        >
-                          {elevenLabsProviderSaving
-                            ? "Verifying..."
-                            : elevenLabsProvider
-                                  ?.connected
-                              ? "Replace Key"
-                              : "Connect ElevenLabs"}
-                        </button>
-
-                        <button
-                          type="button"
-                          className="secondaryButton"
-                          onClick={() => {
-                            setShowElevenLabsKeyForm(
-                              false
-                            );
-                            setElevenLabsApiKeyInput(
-                              ""
-                            );
-                            setElevenLabsProviderError(
-                              ""
-                            );
-                          }}
-                          disabled={
-                            elevenLabsProviderSaving
-                          }
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {!showElevenLabsKeyForm && (
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                        marginTop: "16px",
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className={
-                          elevenLabsProvider
-                            ?.connected
-                            ? "secondaryButton"
-                            : "primaryButton"
-                        }
-                        onClick={() => {
-                          setElevenLabsProviderError(
-                            ""
-                          );
-                          setShowElevenLabsKeyForm(
-                            true
-                          );
-                        }}
-                        disabled={
-                          elevenLabsProviderLoading
-                        }
-                      >
-                        {elevenLabsProvider
-                          ?.connected
-                          ? "Replace ElevenLabs Key"
-                          : "Add ElevenLabs Key"}
-                      </button>
-
-                      {elevenLabsProvider
-                        ?.connected && (
-                        <button
-                          type="button"
-                          className="secondaryButton dangerButton"
-                          onClick={
-                            removeElevenLabsProvider
-                          }
-                          disabled={
-                            elevenLabsProviderRemoving
-                          }
-                        >
-                          {elevenLabsProviderRemoving
-                            ? "Removing..."
-                            : "Remove"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  <a
-                    href="https://elevenlabs.io/app/settings/api-keys"
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{
-                      display: "inline-block",
-                      marginTop: "14px",
-                      fontSize: "13px",
-                    }}
-                  >
-                    Get an ElevenLabs API key ↗
-                  </a>
-
-                  <small
-                    style={{
-                      display: "block",
-                      marginTop: "12px",
-                      opacity: 0.62,
-                    }}
-                  >
-                    Free-plan content is non-commercial
-                    and requires attribution. Use a paid
-                    ElevenLabs plan for monetized videos.
-                  </small>
-
-                  {elevenLabsProviderError && (
-                    <p
-                      style={{
-                        marginTop: "12px",
-                        color: "#dc2626",
-                      }}
-                    >
-                      {elevenLabsProviderError}
-                    </p>
-                  )}
-                </div>
-
-                <OptionalTextAiProviderCard
-                  label="Gemini"
-                  description="Use your personal Gemini API key as an optional alternative for scripts, metadata and AI insights."
-                  providerData={geminiProvider}
-                  loading={geminiProviderLoading}
-                  saving={geminiProviderSaving}
-                  removing={geminiProviderRemoving}
-                  apiKeyInput={geminiApiKeyInput}
-                  showKeyForm={showGeminiKeyForm}
-                  error={geminiProviderError}
-                  keyUrl="https://aistudio.google.com/app/apikey"
-                  onApiKeyChange={
-                    setGeminiApiKeyInput
-                  }
-                  onShowForm={() => {
-                    setGeminiProviderError("");
-                    setShowGeminiKeyForm(true);
-                  }}
-                  onCancel={() => {
-                    setShowGeminiKeyForm(false);
-                    setGeminiApiKeyInput("");
-                    setGeminiProviderError("");
-                  }}
-                  onSave={saveGeminiProvider}
-                  onRemove={removeGeminiProvider}
-                />
-
-                <OptionalTextAiProviderCard
-                  label="OpenAI"
-                  description="Use your personal OpenAI API key as an optional alternative for scripts, metadata and AI insights."
-                  providerData={openAiProvider}
-                  loading={openAiProviderLoading}
-                  saving={openAiProviderSaving}
-                  removing={openAiProviderRemoving}
-                  apiKeyInput={openAiApiKeyInput}
-                  showKeyForm={showOpenAiKeyForm}
-                  error={openAiProviderError}
-                  keyUrl="https://platform.openai.com/api-keys"
-                  onApiKeyChange={
-                    setOpenAiApiKeyInput
-                  }
-                  onShowForm={() => {
-                    setOpenAiProviderError("");
-                    setShowOpenAiKeyForm(true);
-                  }}
-                  onCancel={() => {
-                    setShowOpenAiKeyForm(false);
-                    setOpenAiApiKeyInput("");
-                    setOpenAiProviderError("");
-                  }}
-                  onSave={saveOpenAiProvider}
-                  onRemove={removeOpenAiProvider}
-                />
-
-                {EXTENDED_AI_PROVIDERS.map((provider) => {
-                  const state =
-                    extendedAiProviderStates[
-                      provider.id
-                    ];
-
-                  return (
-                    <OptionalTextAiProviderCard
-                      key={provider.id}
-                      label={provider.label}
-                      description={
-                        provider.description
-                      }
-                      providerData={
-                        state.data
-                      }
-                      loading={
-                        state.loading
-                      }
-                      saving={
-                        state.saving
-                      }
-                      removing={
-                        state.removing
-                      }
-                      apiKeyInput={
-                        extendedAiProviderInputs[
-                          provider.id
-                        ]
-                      }
-                      showKeyForm={
-                        extendedAiProviderForms[
-                          provider.id
-                        ]
-                      }
-                      error={
-                        state.error
-                      }
-                      keyUrl={
-                        provider.keyUrl
-                      }
-                      onApiKeyChange={(
-                        value
-                      ) => {
-                        setExtendedAiProviderInputs(
-                          (current) => ({
-                            ...current,
-                            [provider.id]:
-                              value,
-                          })
-                        );
-                      }}
-                      onShowForm={() => {
-                        updateExtendedAiProvider(
-                          provider.id,
-                          {
-                            error: "",
-                          }
-                        );
-
-                        setExtendedAiProviderForms(
-                          (current) => ({
-                            ...current,
-                            [provider.id]:
-                              true,
-                          })
-                        );
-                      }}
-                      onCancel={() => {
-                        setExtendedAiProviderForms(
-                          (current) => ({
-                            ...current,
-                            [provider.id]:
-                              false,
-                          })
-                        );
-
-                        setExtendedAiProviderInputs(
-                          (current) => ({
-                            ...current,
-                            [provider.id]:
-                              "",
-                          })
-                        );
-
-                        updateExtendedAiProvider(
-                          provider.id,
-                          {
-                            error: "",
-                          }
-                        );
-                      }}
-                      onSave={() =>
-                        saveExtendedAiProvider(
-                          provider.id
-                        )
-                      }
-                      onRemove={() =>
-                        removeExtendedAiProvider(
-                          provider.id
-                        )
-                      }
-                    />
-                  );
-                })}
-
-              </div>
-            </section>
-          )}
+          <section className="platformWorkspace">
+            {providerGateNotice && <div className="providerGateNotice" role="alert"><strong>{providerGateNotice}</strong></div>}
+            <ProviderHub onControls={() => setActiveTab("provider-controls")} onChange={() => {
+              void Promise.all([loadGroqProvider(), loadPollinationsProvider(), loadPexelsProvider()]);
+            }} />
+          </section>
+        )}
 
         {activeTab === "videos" && (
           <section className="platformWorkspace">
@@ -12156,32 +12250,19 @@ export default function Home() {
 
         {activeTab === "overview" && (
           <section className="platformWorkspace">
-            <div className="platformHero">
+            <div className="youtubeOverviewHero">
               <div>
-                <span className="cardEyebrow">YOUTUBE WORKSPACE</span>
-                <h2>
-                  {connectedAccounts.find(
-                    (account) => account.platform === "youtube"
-                  )?.platform_username || "YouTube"}
-                </h2>
-                <p>
-                  Your YouTube command center is connected and ready.
-                </p>
+                <span className="cardEyebrow">ACTIVE YOUTUBE CHANNEL</span>
+                <h2>{connectedAccounts.find((account) => account.platform === "youtube")?.platform_username || "Your YouTube channel"}</h2>
+                <p>Everything here is scoped to this channel: videos, trends, AI Studio, publishing and growth insights.</p>
               </div>
-
-              <div className="platformStatus">
-                <span className="onlineDot" />
-                Connected
-              </div>
+              <div className="youtubeOverviewStatus"><span className="onlineDot" /><div><strong>Connected</strong><small>Ready for Brahma workflows</small></div></div>
             </div>
-
-            <div className="youtubeComingSoon">
-              <span className="cardEyebrow">CHANNEL INTELLIGENCE</span>
-              <h3>Let&apos;s put your channel data to work.</h3>
-              <p>
-                Analytics, recent videos, comments and AI workflows will appear
-                here as we connect the YouTube data layer.
-              </p>
+            <div className="youtubeOverviewNext">
+              <span className="cardEyebrow">CHANNEL WORKSPACE</span>
+              <h3>Turn your channel data into your next video decision.</h3>
+              <p>Use Videos to review performance, Trends to discover opportunities, AI Studio to create, and Growth to see what is working.</p>
+              <div><button className="secondaryButton" onClick={() => setActiveTab("videos")}>Review videos</button><button className="primaryButton" onClick={() => setActiveTab("trends")}>Explore trends</button></div>
             </div>
           </section>
         )}
@@ -13049,8 +13130,8 @@ export default function Home() {
                 </h3>
 
                 <p>
-                  Switch between Growth, Trends and My Script.
-                  Only projects from the selected source are shown below.
+                  Switch between Growth, Trends, My Script and Published Videos.
+                  Only projects from the selected library are shown below.
                 </p>
               </div>
 
@@ -13069,9 +13150,10 @@ export default function Home() {
                       ? "primaryButton"
                       : "secondaryButton"
                   }
-                  onClick={() =>
-                    setAiStudioLibrarySource("growth")
-                  }
+                  onClick={() => {
+                    setAiStudioLibrarySource("growth");
+                    setAiStudioLibrarySearch("");
+                  }}
                 >
                   ↗ Growth
                 </button>
@@ -13083,9 +13165,10 @@ export default function Home() {
                       ? "primaryButton"
                       : "secondaryButton"
                   }
-                  onClick={() =>
-                    setAiStudioLibrarySource("trends")
-                  }
+                  onClick={() => {
+                    setAiStudioLibrarySource("trends");
+                    setAiStudioLibrarySearch("");
+                  }}
                 >
                   ⌁ Trends
                 </button>
@@ -13097,19 +13180,120 @@ export default function Home() {
                       ? "primaryButton"
                       : "secondaryButton"
                   }
-                  onClick={() =>
-                    setAiStudioLibrarySource("manual")
-                  }
+                  onClick={() => {
+                    setAiStudioLibrarySource("manual");
+                    setAiStudioLibrarySearch("");
+                  }}
                 >
                   ✎ My Script
                 </button>
 
                 <button
                   type="button"
+                  className={
+                    aiStudioLibrarySource === "published"
+                      ? "primaryButton"
+                      : "secondaryButton"
+                  }
+                  onClick={() => {
+                    setAiStudioLibrarySource(
+                      "published"
+                    );
+                    setAiStudioLibrarySearch("");
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      display: "grid",
+                      placeItems: "center",
+                      width: "18px",
+                      height: "18px",
+                      borderRadius: "999px",
+                      color:
+                        aiStudioLibrarySource ===
+                        "published"
+                          ? "#ffffff"
+                          : "#15803d",
+                      background:
+                        aiStudioLibrarySource ===
+                        "published"
+                          ? "rgba(255,255,255,0.18)"
+                          : "rgba(34,197,94,0.12)",
+                      fontSize: "11px",
+                      fontWeight: 900,
+                    }}
+                  >
+                    ✓
+                  </span>
+                  Published Videos
+                </button>
+
+                <label
+                  style={{
+                    position: "relative",
+                    display: "block",
+                    marginLeft: "auto",
+                    minWidth: "250px",
+                    maxWidth: "360px",
+                    flex: "1 1 260px",
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      left: "13px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      opacity: 0.58,
+                      pointerEvents: "none",
+                    }}
+                  >
+                    ⌕
+                  </span>
+
+                  <input
+                    type="search"
+                    value={aiStudioLibrarySearch}
+                    onChange={(event) =>
+                      setAiStudioLibrarySearch(event.target.value)
+                    }
+                    placeholder={
+                      aiStudioLibrarySource === "growth"
+                        ? "Search growth projects"
+                        : aiStudioLibrarySource === "trends"
+                          ? "Search trend projects"
+                          : aiStudioLibrarySource === "published"
+                            ? "Search published videos"
+                            : "Search my script projects"
+                    }
+                    aria-label="Search AI Studio projects"
+                    style={{
+                      width: "100%",
+                      height: "46px",
+                      boxSizing: "border-box",
+                      borderRadius: "12px",
+                      border: "1px solid rgba(37,99,235,0.28)",
+                      background: "rgba(255,255,255,0.82)",
+                      color: "inherit",
+                      padding: "0 14px 0 36px",
+                      outline: "none",
+                      boxShadow: "0 6px 18px rgba(15,23,42,0.05)",
+                    }}
+                  />
+                </label>
+
+                <button
+                  type="button"
                   className="secondaryButton"
                   disabled={savedProjectsLoading}
                   onClick={loadSavedYoutubeProjects}
-                  style={{ marginLeft: "auto" }}
                 >
                   {savedProjectsLoading
                     ? "Loading..."
@@ -13141,7 +13325,9 @@ export default function Home() {
                       ? "GROWTH VIDEOS"
                       : aiStudioLibrarySource === "trends"
                         ? "TREND VIDEOS"
-                        : "MY SCRIPT PROJECTS"}
+                        : aiStudioLibrarySource === "published"
+                          ? "PUBLISHED VIDEOS"
+                          : "MY SCRIPT PROJECTS"}
                   </span>
 
                   <h3 style={{ marginTop: "6px" }}>
@@ -13149,28 +13335,22 @@ export default function Home() {
                       ? "Growth projects"
                       : aiStudioLibrarySource === "trends"
                         ? "Trend projects"
-                        : "My Script projects"}
+                        : aiStudioLibrarySource === "published"
+                          ? "Published video library"
+                          : "My Script projects"}
                   </h3>
                 </div>
 
                 <span style={{ opacity: 0.65 }}>
                   {
-                    savedYoutubeProjects.filter(
-                      (project) =>
-                        (project.source_type ?? "trends") ===
-                        aiStudioLibrarySource
-                    ).length
+                    aiStudioLibraryProjects.length
                   }{" "}
                   projects
                 </span>
               </div>
 
               {!savedProjectsLoading &&
-                savedYoutubeProjects.filter(
-                  (project) =>
-                    (project.source_type ?? "trends") ===
-                    aiStudioLibrarySource
-                ).length === 0 && (
+                aiStudioLibraryProjects.length === 0 && (
                   <div
                     className="emptyState"
                     style={{ marginTop: "16px" }}
@@ -13180,16 +13360,14 @@ export default function Home() {
                       ? "Growth"
                       : aiStudioLibrarySource === "trends"
                         ? "Trend"
-                        : "My Script"}{" "}
+                        : aiStudioLibrarySource === "published"
+                          ? "published video"
+                          : "My Script"}{" "}
                     projects yet.
                   </div>
                 )}
 
-              {savedYoutubeProjects.filter(
-                (project) =>
-                  (project.source_type ?? "trends") ===
-                  aiStudioLibrarySource
-              ).length > 0 && (
+              {aiStudioLibraryProjects.length > 0 && (
                 <div
                   style={{
                     display: "flex",
@@ -13199,12 +13377,7 @@ export default function Home() {
                     scrollSnapType: "x mandatory",
                   }}
                 >
-                  {savedYoutubeProjects
-                    .filter(
-                      (project) =>
-                        (project.source_type ?? "trends") ===
-                        aiStudioLibrarySource
-                    )
+                  {aiStudioLibraryProjects
                     .map((project) => (
                       <article
                         key={project.id}
@@ -13245,7 +13418,9 @@ export default function Home() {
                             background: "rgba(15,23,42,0.9)",
                           }}
                         >
-                          {project.source_type === "manual" ? (
+                          {project.source_type === "manual" &&
+                          project.render_result?.thumbnail?.status !==
+                            "ready" ? (
                             <div
                               style={{
                                 width: "100%",
@@ -13296,6 +13471,21 @@ export default function Home() {
                           ) : (
                             <img
                               src={`https://i.ytimg.com/vi/${project.source_video_id}/hqdefault.jpg`}
+                              data-fallback={
+                                project.source_video_id
+                                  ? `https://i.ytimg.com/vi/${project.source_video_id}/hqdefault.jpg`
+                                  : ""
+                              }
+                              onError={(event) => {
+                                const fallback =
+                                  event.currentTarget.dataset.fallback;
+                                if (
+                                  fallback &&
+                                  event.currentTarget.src !== fallback
+                                ) {
+                                  event.currentTarget.src = fallback;
+                                }
+                              }}
                               alt={project.source_video_title}
                               loading="lazy"
                               style={{
@@ -13316,6 +13506,54 @@ export default function Home() {
                               pointerEvents: "none",
                             }}
                           />
+
+                          {Boolean(
+                            project.published_video_id ||
+                            project.render_result?.publishedVideoId
+                          ) && (
+                            <div
+                              style={{
+                                position: "absolute",
+                                top: "12px",
+                                right: "12px",
+                                zIndex: 2,
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "7px",
+                                padding: "7px 10px 7px 7px",
+                                borderRadius: "999px",
+                                color: "#ffffff",
+                                background:
+                                  "linear-gradient(135deg, rgba(16,185,129,0.98), rgba(5,150,105,0.98))",
+                                border:
+                                  "1px solid rgba(255,255,255,0.3)",
+                                boxShadow:
+                                  "0 8px 22px rgba(5,150,105,0.34)",
+                                backdropFilter: "blur(10px)",
+                                fontSize: "11px",
+                                fontWeight: 800,
+                                letterSpacing: "0.04em",
+                                pointerEvents: "none",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: "20px",
+                                  height: "20px",
+                                  display: "grid",
+                                  placeItems: "center",
+                                  borderRadius: "999px",
+                                  color: "#047857",
+                                  background: "#ffffff",
+                                  fontSize: "12px",
+                                  fontWeight: 900,
+                                }}
+                              >
+                                ✓
+                              </span>
+                              PUBLISHED
+                            </div>
+                          )}
 
                           <span
                             className="cardEyebrow"
@@ -13382,7 +13620,69 @@ export default function Home() {
                             {project.render_result && (
                               <span>Rendered ✓</span>
                             )}
+
+                            {project.render_result?.thumbnail
+                              ?.status === "ready" && (
+                              <span>Thumbnail Ready ✓</span>
+                            )}
+
+                            {Boolean(
+                              project.published_video_id ||
+                              project.render_result?.publishedVideoId
+                            ) && (
+                              <span
+                                style={{
+                                  color: "#047857",
+                                  borderColor:
+                                    "rgba(16,185,129,0.3)",
+                                  background:
+                                    "rgba(16,185,129,0.1)",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                Published ✓
+                              </span>
+                            )}
                           </div>
+
+                          {Boolean(
+                            project.published_video_id ||
+                            project.render_result?.publishedVideoId
+                          ) && (
+                            <div
+                              style={{
+                                marginTop: "10px",
+                                padding: "9px 11px",
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "8px",
+                                borderRadius: "10px",
+                                color: "#047857",
+                                border:
+                                  "1px solid rgba(16,185,129,0.24)",
+                                background:
+                                  "rgba(16,185,129,0.075)",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: "18px",
+                                  height: "18px",
+                                  display: "grid",
+                                  placeItems: "center",
+                                  borderRadius: "999px",
+                                  color: "#ffffff",
+                                  background: "#10b981",
+                                  fontSize: "11px",
+                                }}
+                              >
+                                ✓
+                              </span>
+                              Published · All steps complete
+                            </div>
+                          )}
 
                           <div
                             style={{
@@ -13402,9 +13702,12 @@ export default function Home() {
                                 textAlign: "center",
                               }}
                             >
-                              {project.render_result
-                                ? "Open Production →"
-                                : "Continue Project →"}
+                              {project.published_video_id ||
+                              project.render_result?.publishedVideoId
+                                ? "View Published Project →"
+                                : project.render_result
+                                  ? "Open Production →"
+                                  : "Continue Project →"}
                             </div>
 
                             <button
@@ -13539,11 +13842,22 @@ export default function Home() {
       {showLogoutConfirm && (
         <div className="logoutOverlay">
           <div className="logoutModal">
-            <h3>Log out?</h3>
+            <h3>
+              Log out of{" "}
+              {connectedAccounts.find(
+                (account) => account.platform === "youtube"
+              )?.platform_username || "this channel"}?
+            </h3>
 
             <p>
-              You&apos;ll need to sign in again to access
-              your Automation Hub workspace.
+              You are signing out of Brahma for the active YouTube channel{" "}
+              <strong>
+                {connectedAccounts.find(
+                  (account) => account.platform === "youtube"
+                )?.platform_username || "not connected"}
+              </strong>.
+              <br />
+              Your saved work and YouTube connection will remain secure.
             </p>
 
             <div className="draftActions">

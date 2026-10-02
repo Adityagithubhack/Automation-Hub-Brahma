@@ -16,7 +16,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 const execFileAsync = promisify(execFile);
 
@@ -67,10 +67,10 @@ export async function POST(request: Request) {
     if (
       !Array.isArray(body.scenes) ||
       body.scenes.length === 0 ||
-      body.scenes.length > 50
+      body.scenes.length > 180
     ) {
       return NextResponse.json(
-        { error: "A valid scene list is required." },
+        { error: "A valid scene list containing 1 to 180 scenes is required." },
         { status: 400 }
       );
     }
@@ -321,7 +321,12 @@ export async function POST(request: Request) {
         },
         voiceover_result:
           voiceoverResult,
+
+        // A new narration mode invalidates all downstream media.
+        music_settings: null,
+        bgm_result: null,
         render_result: null,
+
         updated_at:
           new Date().toISOString(),
       })

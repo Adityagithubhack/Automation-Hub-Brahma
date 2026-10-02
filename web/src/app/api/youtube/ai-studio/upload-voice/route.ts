@@ -18,11 +18,11 @@ import {
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 const execFileAsync = promisify(execFile);
 
-const MAX_AUDIO_BYTES = 200 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 512 * 1024 * 1024;
 
 const ALLOWED_AUDIO_TYPES = new Set([
   "audio/mpeg",
@@ -143,7 +143,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Narration file is too large. Maximum size is 200 MB.",
+            "Narration file is too large. Maximum size is 512 MB.",
         },
         { status: 400 }
       );
@@ -189,10 +189,10 @@ export async function POST(request: Request) {
     if (
       !Array.isArray(scenes) ||
       scenes.length === 0 ||
-      scenes.length > 50
+      scenes.length > 180
     ) {
       return NextResponse.json(
-        { error: "A valid scene list is required." },
+        { error: "A valid scene list containing 1 to 180 scenes is required." },
         { status: 400 }
       );
     }
@@ -529,7 +529,12 @@ export async function POST(request: Request) {
         },
         voiceover_result:
           voiceoverResult,
+
+        // A new narration invalidates all downstream media.
+        music_settings: null,
+        bgm_result: null,
         render_result: null,
+
         updated_at:
           new Date().toISOString(),
       })

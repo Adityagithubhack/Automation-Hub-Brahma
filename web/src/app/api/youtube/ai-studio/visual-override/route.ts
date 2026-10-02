@@ -18,7 +18,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 const execFileAsync = promisify(execFile);
 
@@ -173,7 +173,7 @@ export async function POST(request: Request) {
       error: projectError,
     } = await supabase
       .from("youtube_ai_projects")
-      .select("id, status")
+      .select("id, status, voiceover_result")
       .eq("id", manifest.projectId)
       .eq("user_id", user.id)
       .eq("status", "approved")
@@ -378,7 +378,9 @@ export async function POST(request: Request) {
     const updatedManifest = {
       ...manifest,
       status: "visuals-ready",
+      bgm: undefined,
       render: undefined,
+      thumbnail: undefined,
       scenes: manifest.scenes,
     };
 
@@ -422,6 +424,23 @@ export async function POST(request: Request) {
       await supabase
         .from("youtube_ai_projects")
         .update({
+          voiceover_result:
+            project.voiceover_result &&
+            typeof project.voiceover_result ===
+              "object" &&
+            !Array.isArray(
+              project.voiceover_result
+            )
+              ? {
+                  ...project.voiceover_result,
+                  status:
+                    "regeneration-required",
+                  requiresRegeneration:
+                    true,
+                }
+              : null,
+          bgm_result: null,
+          music_settings: null,
           render_result: null,
           updated_at:
             new Date().toISOString(),
@@ -609,7 +628,9 @@ export async function DELETE(request: Request) {
     const updatedManifest = {
       ...manifest,
       status: "visuals-ready",
+      bgm: undefined,
       render: undefined,
+      thumbnail: undefined,
       scenes: manifest.scenes,
     };
 
@@ -639,6 +660,8 @@ export async function DELETE(request: Request) {
       await supabase
         .from("youtube_ai_projects")
         .update({
+          bgm_result: null,
+          music_settings: null,
           render_result: null,
           updated_at:
             new Date().toISOString(),

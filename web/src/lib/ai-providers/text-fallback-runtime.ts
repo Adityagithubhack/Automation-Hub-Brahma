@@ -39,6 +39,9 @@ type Credential = {
       }
     | null;
   status: string;
+  is_enabled: boolean;
+  fallback_priority: number;
+  consecutive_failures: number;
 };
 
 type AiRequest = {
@@ -207,7 +210,10 @@ export async function tryOptionalTextProviders(
       encryption_iv,
       encryption_tag,
       provider_metadata,
-      status
+      status,
+      is_enabled,
+      fallback_priority,
+      consecutive_failures
     `)
     .eq("user_id", userId)
     .in(
@@ -225,6 +231,132 @@ export async function tryOptionalTextProviders(
 
   const credentials =
     (data ?? []) as Credential[];
+
+  const orderedCredentials =
+    credentials
+      .filter(
+        (credential) =>
+          credential.status ===
+            "connected" &&
+          credential.is_enabled !==
+            false
+      )
+      .sort((left, right) => {
+        const priorityDifference =
+          (left.fallback_priority ??
+            100) -
+          (right.fallback_priority ??
+            100);
+
+        if (
+          priorityDifference !== 0
+        ) {
+          return priorityDifference;
+        }
+
+        return (
+          PROVIDER_ORDER.indexOf(
+            left.provider
+          ) -
+          PROVIDER_ORDER.indexOf(
+            right.provider
+          )
+        );
+      });
+
+  const failureCounts =
+    new Map<
+      OptionalTextProviderSource,
+      number
+    >(
+      credentials.map(
+        (credential) => [
+          credential.provider,
+          credential
+            .consecutive_failures ??
+            0,
+        ]
+      )
+    );
+
+  async function recordProviderSuccess(
+    provider:
+      OptionalTextProviderSource
+  ) {
+    failureCounts.set(
+      provider,
+      0
+    );
+
+    const now =
+      new Date().toISOString();
+
+    const {
+      error: updateError,
+    } = await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        last_used_at: now,
+        last_error_code: null,
+        last_error_at: null,
+        consecutive_failures: 0,
+        updated_at: now,
+      })
+      .eq("user_id", userId)
+      .eq("provider", provider);
+
+    if (updateError) {
+      console.error(
+        `${provider} success health update failed:`,
+        updateError
+      );
+    }
+  }
+
+  async function recordProviderFailure(
+    provider:
+      OptionalTextProviderSource,
+    errorCode: string
+  ) {
+    const nextFailureCount =
+      (failureCounts.get(
+        provider
+      ) ?? 0) + 1;
+
+    failureCounts.set(
+      provider,
+      nextFailureCount
+    );
+
+    const now =
+      new Date().toISOString();
+
+    const {
+      error: updateError,
+    } = await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        last_error_code:
+          errorCode,
+        last_error_at: now,
+        consecutive_failures:
+          nextFailureCount,
+        updated_at: now,
+      })
+      .eq("user_id", userId)
+      .eq("provider", provider);
+
+    if (updateError) {
+      console.error(
+        `${provider} failure health update failed:`,
+        updateError
+      );
+    }
+  }
 
   async function markInvalid(
     provider:
@@ -258,7 +390,8 @@ export async function tryOptionalTextProviders(
     model: string,
     inputTokens: number | null,
     outputTokens: number | null,
-    requestId: string | null
+    requestId: string | null,
+    costUsd: number | null = null
   ) {
     const {
       error: usageError,
@@ -276,6 +409,7 @@ export async function tryOptionalTextProviders(
         output_tokens:
           outputTokens,
         generated_images: 0,
+        cost_usd: costUsd,
         metadata: {
           credentialSource:
             "personal",
@@ -290,6 +424,10 @@ export async function tryOptionalTextProviders(
         usageError
       );
     }
+
+    await recordProviderSuccess(
+      provider
+    );
   }
 
   async function providerFetch(
@@ -301,9 +439,12 @@ export async function tryOptionalTextProviders(
     extraHeaders:
       Record<string, string> = {}
   ) {
-    const response = await fetch(
-      url,
-      {
+    let response: Response;
+
+    try {
+      response = await fetch(
+        url,
+        {
         method: "POST",
         headers: {
           Authorization:
@@ -316,9 +457,17 @@ export async function tryOptionalTextProviders(
         },
         body:
           JSON.stringify(body),
-        cache: "no-store",
-      }
-    );
+          cache: "no-store",
+        }
+      );
+    } catch (error) {
+      await recordProviderFailure(
+        provider,
+        "TRANSPORT_ERROR"
+      );
+
+      throw error;
+    }
 
     const payload =
       await response
@@ -335,11 +484,17 @@ export async function tryOptionalTextProviders(
     }
 
     if (!response.ok) {
+      await recordProviderFailure(
+        provider,
+        `HTTP_${response.status}`
+      );
+
       console.warn(
         `${provider} fallback failed:`,
         response.status,
         payload
       );
+
       return null;
     }
 
@@ -942,7 +1097,13 @@ export async function tryOptionalTextProviders(
         : model,
       inputTokens,
       outputTokens,
-      requestId
+      requestId,
+      provider === "openrouter"
+        ? numberOrNull(
+            result.payload?.usage
+              ?.cost
+          )
+        : null
     );
 
     return normalizedResponse(
@@ -958,21 +1119,11 @@ export async function tryOptionalTextProviders(
   }
 
   for (
-    const provider of
-      PROVIDER_ORDER
+    const credential of
+      orderedCredentials
   ) {
-    const credential =
-      credentials.find(
-        (item) =>
-          item.provider ===
-            provider &&
-          item.status ===
-            "connected"
-      );
-
-    if (!credential) {
-      continue;
-    }
+    const provider =
+      credential.provider;
 
     let apiKey: string;
 

@@ -809,16 +809,6 @@ export async function PATCH(request: Request) {
       );
     }
 
-    if (project.source_type !== "growth") {
-      return NextResponse.json(
-        {
-          error:
-            "Learning Memory is only available for Growth projects.",
-        },
-        { status: 400 }
-      );
-    }
-
     const {
       data: duplicateProject,
       error: duplicateProjectError,

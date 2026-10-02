@@ -8,6 +8,13 @@ import {
 
 type GenerateMetadataRequest = {
   projectId?: string;
+  regenerate?: boolean;
+  regenerationId?: string;
+  previousMetadata?: {
+    title?: string;
+    description?: string;
+    tags?: string[];
+  };
 };
 
 const outputSchema = {
@@ -22,7 +29,7 @@ const outputSchema = {
     },
     tags: {
       type: "array",
-      minItems: 3,
+      minItems: 10,
       maxItems: 15,
       items: {
         type: "string",
@@ -128,6 +135,41 @@ export async function POST(request: Request) {
       );
     }
 
+    const regenerationId =
+      body.regenerationId?.trim() ||
+      crypto.randomUUID();
+
+    const previousMetadata =
+      body.regenerate
+        ? {
+            title:
+              body.previousMetadata
+                ?.title
+                ?.trim() ?? "",
+            description:
+              body.previousMetadata
+                ?.description
+                ?.trim()
+                .slice(0, 1800) ??
+              "",
+            tags:
+              Array.isArray(
+                body.previousMetadata
+                  ?.tags
+              )
+                ? body.previousMetadata
+                    ?.tags
+                    ?.map(
+                      (tag) =>
+                        String(tag)
+                          .trim()
+                    )
+                    .filter(Boolean)
+                    .slice(0, 15)
+                : [],
+          }
+        : null;
+
     const context = {
       sourceType: project.source_type,
 
@@ -175,6 +217,10 @@ export async function POST(request: Request) {
             "openai/gpt-oss-20b",
 
           reasoning_effort: "low",
+          temperature:
+            body.regenerate
+              ? 0.9
+              : 0.7,
 
           messages: [
             {
@@ -193,11 +239,25 @@ Rules:
 - Keep the title natural and specific, not spammy.
 - Title must be 100 characters or fewer.
 - Description must accurately explain what the viewer will get from the video.
+- Write a polished, useful description with 2 to 4 short readable paragraphs.
+- Open with a compelling topic-specific summary instead of generic filler.
+- Explain the main viewer value and important subjects covered in the finished video.
+- End with one natural call to action when appropriate.
+- Do not repeat the title as the first description line.
+- Do not use fake chapters, timestamps, sources or links.
+- Description should normally be 500 to 1400 characters when the script contains enough context.
 - Description may include a natural call to action.
+- Do not write hashtags inside the description. Brahma will append one validated hashtag block later.
 - Avoid keyword stuffing.
-- Tags should be concise search terms directly relevant to the finished video.
+- Tags must be unique, concise and directly relevant to the finished video.
+- Prioritize high-intent topic phrases, exact subject terms, audience intent, format terms and supplied cluster keywords.
+- Never add unrelated popular or trending terms merely to chase traffic.
+- Avoid duplicate and near-duplicate tags.
 - Do not include hashtags inside the tags array.
-- Return 5 to 15 useful tags.
+- Return at least 10 and at most 15 useful tags.
+- When regeneration mode is active, do not repeat the previous title or description wording.
+- Change the title angle, opening phrasing, description structure and tag mix while staying accurate.
+- Never mention the regeneration identifier.
 - Nothing will be published automatically.
 - A human will review and may edit everything before publishing.`,
             },
@@ -213,11 +273,26 @@ ${JSON.stringify(
   2
 )}
 
+REGENERATION MODE:
+${body.regenerate ? "ACTIVE" : "INACTIVE"}
+
+REGENERATION IDENTIFIER:
+${regenerationId}
+
+PREVIOUS METADATA TO AVOID:
+${previousMetadata
+  ? JSON.stringify(
+      previousMetadata,
+      null,
+      2
+    )
+  : "No previous metadata exists."}
+
 Return:
 
 - one final YouTube title
 - one complete YouTube description
-- 5 to 15 relevant tags
+- 10 to 15 unique, highly relevant tags
 
 The output must describe the actual finished video represented by the supplied script.`,
             },
@@ -302,6 +377,16 @@ The output must describe the actual finished video represented by the supplied s
       String(
         metadata.description ?? ""
       )
+        .split("\n")
+        .filter((line) => {
+          const trimmed = line.trim();
+
+          return !/^(?:#[\p{L}\p{N}_-]+\s*)+$/u.test(
+            trimmed
+          );
+        })
+        .join("\n")
+        .replace(/\n{3,}/g, "\n\n")
         .trim()
         .slice(0, 5000);
 
@@ -311,16 +396,25 @@ The output must describe the actual finished video represented by the supplied s
             .map((tag) =>
               String(tag)
                 .replace(/^#+/, "")
+                .replace(/\s+/g, " ")
                 .trim()
             )
             .filter(Boolean)
+            .filter(
+              (tag, index, tags) =>
+                tags.findIndex(
+                  (candidate) =>
+                    candidate.toLocaleLowerCase() ===
+                    tag.toLocaleLowerCase()
+                ) === index
+            )
             .slice(0, 15)
         : [];
 
     if (
       !metadata.title ||
       !metadata.description ||
-      metadata.tags.length === 0
+      metadata.tags.length < 10
     ) {
       return NextResponse.json(
         {
@@ -331,6 +425,83 @@ The output must describe the actual finished video represented by the supplied s
       );
     }
 
+    const currentRenderResult =
+      project.render_result &&
+      typeof project.render_result ===
+        "object" &&
+      !Array.isArray(
+        project.render_result
+      )
+        ? project.render_result as
+            Record<string, unknown>
+        : {};
+
+    const currentPublishMetadata =
+      currentRenderResult
+        .publishMetadata &&
+      typeof currentRenderResult
+        .publishMetadata ===
+        "object" &&
+      !Array.isArray(
+        currentRenderResult
+          .publishMetadata
+      )
+        ? currentRenderResult
+            .publishMetadata as
+              Record<string, unknown>
+        : {};
+
+    const savedPublishMetadata = {
+      ...currentPublishMetadata,
+      title:
+        metadata.title,
+      description:
+        metadata.description,
+      tags:
+        metadata.tags,
+      draftGeneratedAt:
+        new Date().toISOString(),
+      draftRegenerationId:
+        regenerationId,
+    };
+
+    const savedRenderResult = {
+      ...currentRenderResult,
+      publishMetadata:
+        savedPublishMetadata,
+    };
+
+    const {
+      error:
+        persistenceError,
+    } = await supabase
+      .from(
+        "youtube_ai_projects"
+      )
+      .update({
+        render_result:
+          savedRenderResult,
+        updated_at:
+          new Date().toISOString(),
+      })
+      .eq("id", project.id)
+      .eq("user_id", user.id);
+
+    if (persistenceError) {
+      console.error(
+        "YouTube metadata draft persistence error:",
+        persistenceError
+      );
+
+      return NextResponse.json(
+        {
+          error:
+            "Metadata was generated but could not be saved.",
+        },
+        { status: 500 }
+      );
+    }
+
     return NextResponse.json({
       success: true,
       model:
@@ -338,7 +509,12 @@ The output must describe the actual finished video represented by the supplied s
       providerSource: groqSource,
       generatedAt:
         new Date().toISOString(),
+      regenerationId,
+      regenerated:
+        body.regenerate === true,
       metadata,
+      renderResult:
+        savedRenderResult,
     });
   } catch (error) {
     if (error instanceof GroqRuntimeError) {

@@ -41,6 +41,7 @@ export async function POST(request: Request) {
         .select(`
           id,
           source_type,
+          youtube_channel_id,
           predicted_opportunity_score,
           predicted_channel_fit,
           published_video_id,
@@ -69,15 +70,6 @@ export async function POST(request: Request) {
       );
     }
 
-    if (project.source_type !== "growth") {
-      return NextResponse.json(
-        {
-          error:
-            "Learning Memory is only available for Growth projects.",
-        },
-        { status: 400 }
-      );
-    }
 
     let learningVideo: any | null = null;
 
@@ -139,9 +131,11 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!project.youtube_channel_id) return NextResponse.json({ error: "Project channel unavailable." }, { status: 409 });
     const youtube = await createAuthenticatedYouTubeClient(
       supabase,
-      user.id
+      user.id,
+      project.youtube_channel_id
     );
 
     const channelUrl = new URL(
@@ -260,6 +254,10 @@ export async function POST(request: Request) {
           views_7d
         `)
         .eq("user_id", user.id)
+        .eq(
+          "youtube_channel_id",
+          project.youtube_channel_id
+        )
         .eq("learning_status", "learned")
         .neq("id", memoryVideoId)
         .not("actual_views", "is", null)
@@ -288,7 +286,10 @@ export async function POST(request: Request) {
           views_7d
         `)
         .eq("user_id", user.id)
-        .eq("source_type", "growth")
+        .eq(
+          "youtube_channel_id",
+          project.youtube_channel_id
+        )
         .eq("learning_status", "learned")
         .neq("id", projectId)
         .not("actual_views", "is", null)
@@ -453,15 +454,182 @@ export async function POST(request: Request) {
             new Date().toISOString();
         }
       }
+
+      /*
+       * Complete late checkpoint recovery
+       * ---------------------------------
+       * A video may be added to Learning Memory days after
+       * publication. One manual Sync backfills every checkpoint
+       * whose capture window has already closed.
+       *
+       * The current analytics snapshot is stored with the real
+       * recovery timestamp and age. Future checkpoints remain
+       * untouched and will still be captured normally.
+       */
+      const checkpointSource =
+        learningVideo ?? project;
+
+      const expiredUnmeasuredCheckpoints =
+        checkpointConfigs.filter(
+          (checkpoint) => {
+            const alreadyMeasured =
+              checkpointSource[
+                checkpoint.measuredField
+              ] != null;
+
+            return (
+              !alreadyMeasured &&
+              measurementAgeHours >
+                checkpoint.maxAge
+            );
+          }
+        );
+
+      if (
+        expiredUnmeasuredCheckpoints.length > 0
+      ) {
+        const recoveredAt =
+          new Date().toISOString();
+
+        for (
+          const recoveryCheckpoint of
+          expiredUnmeasuredCheckpoints
+        ) {
+          const historicalRecoveryViews =
+            (previousProjects ?? [])
+              .map((item) => {
+                const rawValue =
+                  item[
+                    recoveryCheckpoint
+                      .viewsField
+                  ];
+
+                if (
+                  rawValue === null ||
+                  rawValue === undefined
+                ) {
+                  return null;
+                }
+
+                const value =
+                  Number(rawValue);
+
+                return (
+                  Number.isFinite(value) &&
+                  value >= 0
+                )
+                  ? value
+                  : null;
+              })
+              .filter(
+                (value): value is number =>
+                  value !== null
+              );
+
+          const recoveryBaseline =
+            historicalRecoveryViews.length > 0
+              ? historicalRecoveryViews.reduce(
+                  (sum, value) =>
+                    sum + value,
+                  0
+                ) /
+                historicalRecoveryViews.length
+              : null;
+
+          const recoveryRatio =
+            recoveryBaseline !== null &&
+            recoveryBaseline > 0
+              ? actualViews /
+                recoveryBaseline
+              : actualPerformanceRatio;
+
+          /*
+           * Backfill the checkpoint using the current snapshot.
+           * measured_*_at remains the real recovery time.
+           */
+          checkpointUpdate[
+            recoveryCheckpoint.viewsField
+          ] = actualViews;
+
+          checkpointUpdate[
+            recoveryCheckpoint.ratioField
+          ] =
+            recoveryRatio !== null &&
+            Number.isFinite(recoveryRatio)
+              ? Number(
+                  recoveryRatio.toFixed(2)
+                )
+              : null;
+
+          checkpointUpdate[
+            recoveryCheckpoint.measuredField
+          ] = recoveredAt;
+        }
+
+        /*
+         * recovery_target records the newest checkpoint restored
+         * during this sync. Every older expired checkpoint above
+         * is also backfilled.
+         */
+        const newestRecoveredCheckpoint =
+          expiredUnmeasuredCheckpoints[
+            expiredUnmeasuredCheckpoints.length -
+              1
+          ];
+
+        checkpointUpdate.recovery_views =
+          actualViews;
+
+        checkpointUpdate.recovery_age_hours =
+          Number(
+            measurementAgeHours.toFixed(2)
+          );
+
+        checkpointUpdate.recovery_ratio =
+          actualPerformanceRatio !== null &&
+          Number.isFinite(
+            actualPerformanceRatio
+          )
+            ? Number(
+                actualPerformanceRatio.toFixed(
+                  2
+                )
+              )
+            : null;
+
+        checkpointUpdate.recovery_target =
+          newestRecoveredCheckpoint.key;
+
+        checkpointUpdate.recovered_at =
+          recoveredAt;
+      }
     }
 
-    const predictedOpportunity = Number(
-      project.predicted_opportunity_score ?? 0
-    );
+    const predictedOpportunity =
+      typeof project.predicted_opportunity_score ===
+        "number"
+        ? project.predicted_opportunity_score
+        : null;
 
-    const predictedChannelFit = Number(
-      project.predicted_channel_fit ?? 0
-    );
+    const predictedChannelFit =
+      typeof project.predicted_channel_fit ===
+        "number"
+        ? project.predicted_channel_fit
+        : null;
+
+    const predictionSummary =
+      predictedOpportunity !== null ||
+      predictedChannelFit !== null
+        ? `Its recorded prediction was ${
+            predictedOpportunity !== null
+              ? `${predictedOpportunity}/100 opportunity`
+              : "an unavailable opportunity score"
+          } and ${
+            predictedChannelFit !== null
+              ? `${predictedChannelFit}% channel fit`
+              : "an unavailable channel-fit score"
+          }.`
+        : "No prediction snapshot was recorded for this restored project.";
 
     let learningSummary = "";
 
@@ -475,7 +643,7 @@ export async function POST(request: Request) {
       learningSummary =
         `This video strongly outperformed the age-normalized learned baseline at ${actualPerformanceRatio.toFixed(
           2
-        )}×. Its predicted opportunity was ${predictedOpportunity}/100 and channel fit was ${predictedChannelFit}%. Similar future topics may deserve additional weight.`;
+        )}×. ${predictionSummary} Similar future topics may deserve additional weight.`;
     } else if (actualPerformanceRatio >= 1) {
       learningSummary =
         `This video performed above the age-normalized learned baseline at ${actualPerformanceRatio.toFixed(

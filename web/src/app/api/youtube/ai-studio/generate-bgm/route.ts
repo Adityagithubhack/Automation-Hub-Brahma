@@ -20,13 +20,15 @@ import {
 } from "@/lib/ai-providers/elevenlabs-runtime";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 const execFileAsync = promisify(execFile);
 
 type GenerateBgmRequest = {
   jobId: string;
   prompt?: string;
+  regenerate?: boolean;
+  regenerationId?: string;
 };
 
 type JobManifest = {
@@ -106,6 +108,29 @@ export async function POST(request: Request) {
       );
     }
 
+    const regenerationId =
+      body.regenerationId?.trim() ||
+      crypto.randomUUID();
+
+    let variationHash = 0;
+
+    for (const character of regenerationId) {
+      variationHash =
+        (
+          variationHash * 31 +
+          character.charCodeAt(0)
+        ) >>> 0;
+    }
+
+    const previousBgm =
+      manifest.bgm &&
+      typeof manifest.bgm === "object"
+        ? manifest.bgm as {
+            prompt?: string;
+            generationId?: string;
+          }
+        : null;
+
     const bgmDirectory = path.join(
       jobDirectory,
       "bgm"
@@ -138,11 +163,66 @@ export async function POST(request: Request) {
       topicParts.join(", ").slice(0, 280) ||
       "modern technology documentary";
 
+    const musicDirections = [
+      {
+        style:
+          "modern cinematic documentary",
+        instruments:
+          "warm piano, restrained synth textures, soft pulse and subtle strings",
+        energy:
+          "steady build with an optimistic resolution",
+      },
+      {
+        style:
+          "minimal investigative documentary",
+        instruments:
+          "muted percussion, low ambient synth, delicate piano and organic texture",
+        energy:
+          "controlled tension followed by a clean release",
+      },
+      {
+        style:
+          "premium technology explainer",
+        instruments:
+          "clean electronic pulse, glassy keys, soft bass and light rhythmic accents",
+        energy:
+          "confident forward motion without overpowering narration",
+      },
+      {
+        style:
+          "human story documentary",
+        instruments:
+          "gentle acoustic textures, warm pads, understated piano and soft percussion",
+        energy:
+          "thoughtful emotional movement with a hopeful ending",
+      },
+      {
+        style:
+          "high-retention YouTube underscore",
+        instruments:
+          "subtle hybrid percussion, modern synth layers, short melodic motifs and warm bass",
+        energy:
+          "frequent but smooth evolution with no dramatic interruptions",
+      },
+    ];
+
+    const selectedDirection =
+      musicDirections[
+        variationHash %
+          musicDirections.length
+      ];
+
     const dynamicPrompt =
-      `Instrumental background music for a YouTube documentary about: ${topicContext}. ` +
-      "Match the subject's mood while remaining subtle beneath narration. " +
-      "Cinematic, professional, atmospheric, evolving arrangement, gentle rhythm, " +
-      "clean background underscore, no vocals.";
+      `Instrumental background music for a YouTube video about: ${topicContext}. ` +
+      `Creative direction: ${selectedDirection.style}. ` +
+      `Instrumentation: ${selectedDirection.instruments}. ` +
+      `Energy arc: ${selectedDirection.energy}. ` +
+      "Professional, atmospheric, evolving arrangement, clean narration-friendly mix, no vocals. " +
+      (
+        body.regenerate
+          ? "Create a clearly different melody, rhythm, instrumentation balance and arrangement from the previous soundtrack."
+          : ""
+      );
 
     const prompt =
       body.prompt?.trim().slice(0, 500) ||
@@ -278,6 +358,13 @@ export async function POST(request: Request) {
         negativePrompt,
         cfg: 3,
         generatedAt: new Date().toISOString(),
+        generationId:
+          regenerationId,
+        regenerated:
+          body.regenerate === true,
+        previousGenerationId:
+          previousBgm?.generationId ??
+          null,
       },
     };
 

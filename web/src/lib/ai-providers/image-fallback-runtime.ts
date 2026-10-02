@@ -13,6 +13,9 @@ type Credential = {
   encryption_iv: string;
   encryption_tag: string;
   status: string;
+  is_enabled: boolean;
+  fallback_priority: number;
+  consecutive_failures: number;
 };
 
 type GeneratedImage = {
@@ -59,7 +62,10 @@ export async function tryOptionalImageProviders(
       encrypted_secret,
       encryption_iv,
       encryption_tag,
-      status
+      status,
+      is_enabled,
+      fallback_priority,
+      consecutive_failures
     `)
     .eq("user_id", userId)
     .in(
@@ -77,6 +83,90 @@ export async function tryOptionalImageProviders(
 
   const credentials =
     (data ?? []) as Credential[];
+
+  const orderedCredentials =
+    credentials
+      .filter(
+        (credential) =>
+          credential.status ===
+            "connected" &&
+          credential.is_enabled !==
+            false
+      )
+      .sort(
+        (left, right) =>
+          (left.fallback_priority ??
+            100) -
+          (right.fallback_priority ??
+            100)
+      );
+
+  const failureCounts =
+    new Map(
+      credentials.map(
+        (credential) => [
+          credential.provider,
+          credential
+            .consecutive_failures ??
+            0,
+        ]
+      )
+    );
+
+  async function recordProviderSuccess(
+    provider: ImageProvider
+  ) {
+    failureCounts.set(provider, 0);
+
+    const now =
+      new Date().toISOString();
+
+    await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        last_used_at: now,
+        last_error_code: null,
+        last_error_at: null,
+        consecutive_failures: 0,
+        updated_at: now,
+      })
+      .eq("user_id", userId)
+      .eq("provider", provider);
+  }
+
+  async function recordProviderFailure(
+    provider: ImageProvider,
+    errorCode: string
+  ) {
+    const failures =
+      (failureCounts.get(provider) ??
+        0) + 1;
+
+    failureCounts.set(
+      provider,
+      failures
+    );
+
+    const now =
+      new Date().toISOString();
+
+    await supabase
+      .from(
+        "ai_provider_credentials"
+      )
+      .update({
+        last_error_code:
+          errorCode,
+        last_error_at: now,
+        consecutive_failures:
+          failures,
+        updated_at: now,
+      })
+      .eq("user_id", userId)
+      .eq("provider", provider);
+  }
 
   async function markInvalid(
     provider: ImageProvider
@@ -136,18 +226,20 @@ export async function tryOptionalImageProviders(
         usageError
       );
     }
+
+    await recordProviderSuccess(
+      result.provider
+    );
   }
 
   async function loadKey(
     provider: ImageProvider
   ) {
     const credential =
-      credentials.find(
+      orderedCredentials.find(
         (item) =>
           item.provider ===
-            provider &&
-          item.status ===
-            "connected"
+          provider
       );
 
     if (!credential) {
@@ -449,27 +541,39 @@ export async function tryOptionalImageProviders(
     return result;
   }
 
-  try {
-    const stability =
-      await tryStability();
+  for (
+    const credential of
+      orderedCredentials
+  ) {
+    const provider =
+      credential.provider;
 
-    if (stability) {
-      return stability;
+    try {
+      const result =
+        provider === "stability"
+          ? await tryStability()
+          : await tryReplicate();
+
+      if (result) {
+        return result;
+      }
+
+      await recordProviderFailure(
+        provider,
+        "NO_IMAGE_RESULT"
+      );
+    } catch (error) {
+      await recordProviderFailure(
+        provider,
+        "RUNTIME_ERROR"
+      );
+
+      console.warn(
+        `${provider} image fallback error:`,
+        error
+      );
     }
-  } catch (error) {
-    console.warn(
-      "Stability fallback error:",
-      error
-    );
   }
 
-  try {
-    return await tryReplicate();
-  } catch (error) {
-    console.warn(
-      "Replicate fallback error:",
-      error
-    );
-    return null;
-  }
+  return null;
 }

@@ -31,6 +31,7 @@ type UsageEvent = {
   output_tokens: number | null;
   generated_images: number | null;
   generated_seconds: number | null;
+  cost_usd: number | string | null;
   created_at: string;
 };
 
@@ -67,7 +68,13 @@ export async function GET() {
           status,
           account_label,
           last_verified_at,
-          expires_at
+          expires_at,
+          is_enabled,
+          fallback_priority,
+          last_used_at,
+          last_error_code,
+          last_error_at,
+          consecutive_failures
         `)
         .eq("user_id", user.id),
 
@@ -79,6 +86,7 @@ export async function GET() {
           output_tokens,
           generated_images,
           generated_seconds,
+          cost_usd,
           created_at
         `)
         .eq("user_id", user.id)
@@ -136,6 +144,24 @@ export async function GET() {
         expiresAt:
           credential?.expires_at ?? null,
 
+        isEnabled:
+          credential?.is_enabled ?? true,
+
+        fallbackPriority:
+          credential?.fallback_priority ?? 100,
+
+        lastUsedAt:
+          credential?.last_used_at ?? null,
+
+        lastErrorCode:
+          credential?.last_error_code ?? null,
+
+        lastErrorAt:
+          credential?.last_error_at ?? null,
+
+        consecutiveFailures:
+          credential?.consecutive_failures ?? 0,
+
         usageLast30Days: {
           requests: events.length,
 
@@ -164,6 +190,26 @@ export async function GET() {
               Number(event.generated_seconds ?? 0),
             0
           ),
+
+          estimatedCostUsd: Number(
+            events
+              .reduce(
+                (total, event) =>
+                  total +
+                  Number(event.cost_usd ?? 0),
+                0
+              )
+              .toFixed(8)
+          ),
+
+          lastRequestAt:
+            events
+              .map(
+                (event) =>
+                  event.created_at
+              )
+              .sort()
+              .at(-1) ?? null,
         },
       };
     });
