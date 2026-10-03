@@ -237,10 +237,15 @@ export async function POST(request: Request) {
     const maxInitialGenerationAttempts = 3;
 
     const maxCompletionTokens = Math.min(
-      12000,
+      6000,
       Math.max(
-        4096,
-        Math.ceil(maximumWordCount * 2.6)
+        3000,
+        Math.ceil(
+          Math.min(
+            maximumWordCount,
+            1800
+          ) * 2.6
+        )
       )
     );
 
@@ -298,6 +303,13 @@ Rules:
               role: "user",
               content: `Create a complete YouTube script from this approved project:
 
+GENERATION MODE:
+${
+  targetVideoMinutes > 10
+    ? `Create a strong foundation draft of approximately 1200–1600 spoken words. Do not attempt all ${targetWordCount} words in this first response. Brahma will expand every section safely in smaller follow-up batches. Still return a complete title, hook, intro, sections, outro and callToAction.`
+    : `Create the complete script close to ${targetWordCount} spoken words.`
+}
+
 ${JSON.stringify(context, null, 2)}
 
 REGENERATION MODE:
@@ -346,13 +358,8 @@ VIDEO DURATION REQUIREMENT:
           ],
 
           response_format: {
-            type: "json_schema",
-            json_schema: {
-              name: "youtube_full_script",
-              strict: true,
-              schema: outputSchema,
-            },
-          },
+                  type: "json_object",
+                },
         }),
       }
       );
@@ -411,7 +418,7 @@ VIDEO DURATION REQUIREMENT:
       );
     }
 
-    let script;
+    let script: any;
 
     try {
       script = JSON.parse(outputText);
@@ -424,6 +431,157 @@ VIDEO DURATION REQUIREMENT:
         { status: 502 }
       );
     }
+
+    /*
+     * Groq can return valid JSON with visual notes embedded
+     * inside narration. Normalize it before duration
+     * expansion and downstream production.
+     */
+    if (
+      !script ||
+      typeof script !== "object"
+    ) {
+      throw new Error(
+        "AI returned an invalid script document."
+      );
+    }
+
+    const rawSections =
+      Array.isArray(script.sections)
+        ? script.sections
+        : [];
+
+    if (rawSections.length === 0) {
+      throw new Error(
+        "AI returned a script without production sections."
+      );
+    }
+
+    const lastRawSection =
+      rawSections[
+        rawSections.length - 1
+      ] as any;
+
+    const normalizedSections =
+      rawSections
+        .map(
+          (
+            section: any,
+            index: number
+          ) => {
+            let narration =
+              String(
+                section?.narration ?? ""
+              ).trim();
+
+            let visualNotes =
+              String(
+                section?.visualNotes ??
+                section?.visual_notes ??
+                ""
+              ).trim();
+
+            const embeddedVisualNotes =
+              narration.match(
+                /(?:\n|\r)\s*(?:Visual\s*Notes?|VisualNotes)\s*:\s*([\s\S]+)$/i
+              );
+
+            if (
+              embeddedVisualNotes
+            ) {
+              if (!visualNotes) {
+                visualNotes =
+                  embeddedVisualNotes[1]
+                    .replace(
+                      /\n\s*---\s*$/,
+                      ""
+                    )
+                    .trim();
+              }
+
+              narration =
+                narration
+                  .slice(
+                    0,
+                    embeddedVisualNotes.index
+                  )
+                  .trim();
+            }
+
+            narration =
+              narration
+                .replace(
+                  /\n\s*---\s*$/,
+                  ""
+                )
+                .trim();
+
+            if (!narration) {
+              return null;
+            }
+
+            return {
+              heading:
+                String(
+                  section?.heading ??
+                    `Section ${index + 1}`
+                ).trim(),
+              narration,
+              visualNotes:
+                visualNotes ||
+                "Use relevant supporting footage, readable on-screen text and contextual B-roll for this section.",
+            };
+          }
+        )
+        .filter(Boolean);
+
+    if (
+      normalizedSections.length === 0
+    ) {
+      throw new Error(
+        "AI returned no usable script sections."
+      );
+    }
+
+    script = {
+      title:
+        String(
+          script.title ??
+            project.source_video_title ??
+            "YouTube Video"
+        ).trim(),
+
+      hook:
+        String(
+          script.hook ?? ""
+        ).trim(),
+
+      intro:
+        String(
+          script.intro ?? ""
+        ).trim(),
+
+      sections:
+        normalizedSections,
+
+      outro:
+        String(
+          script.outro ??
+            lastRawSection?.outro ??
+            "Thanks for watching."
+        ).trim(),
+
+      callToAction:
+        String(
+          script.callToAction ??
+            script.call_to_action ??
+            lastRawSection
+              ?.callToAction ??
+            lastRawSection
+              ?.call_to_action ??
+            "Subscribe for more videos and share your thoughts in the comments."
+        ).trim(),
+    };
 
     // SCRIPT DURATION DIAGNOSTICS
     const countSpokenWords = (candidate: any) => {
@@ -451,24 +609,515 @@ VIDEO DURATION REQUIREMENT:
     let expansionAttempts = 0;
     let shorteningAttempts = 0;
 
-    const initialSpokenWordCount =
+    let currentSpokenWordCount =
       countSpokenWords(script);
 
-    if (
-      initialSpokenWordCount < minimumWordCount ||
-      initialSpokenWordCount > maximumWordCount
-    ) {
-      const needsExpansion =
-        initialSpokenWordCount < minimumWordCount;
+    /*
+     * Long scripts cannot reliably be produced as one
+     * enormous structured response. Expand narration in
+     * small section batches and merge the results.
+     */
+    const sectionExpansionSchema = {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        sections: {
+          type: "array",
+          minItems: 1,
+          maxItems: 1,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              sectionIndex: {
+                type: "integer",
+              },
+              narration: {
+                type: "string",
+              },
+            },
+            required: [
+              "sectionIndex",
+              "narration",
+            ],
+          },
+        },
+      },
+      required: ["sections"],
+    } as const;
 
-      if (needsExpansion) {
-        expansionAttempts = 1;
-      } else {
-        shorteningAttempts = 1;
+    if (
+      currentSpokenWordCount <
+        minimumWordCount &&
+      Array.isArray(script.sections) &&
+      script.sections.length > 0
+    ) {
+      const maxExpansionRounds =
+        targetVideoMinutes >= 20
+          ? 6
+          : targetVideoMinutes >= 10
+            ? 4
+            : 3;
+
+      for (
+        let expansionRound = 1;
+        expansionRound <=
+          maxExpansionRounds;
+        expansionRound += 1
+      ) {
+        if (
+          currentSpokenWordCount >=
+          minimumWordCount
+        ) {
+          break;
+        }
+
+        const sectionCount =
+          script.sections.length;
+
+        const batchRateLimitRetries =
+          new Map<number, number>();
+
+        for (
+          let batchStart = 0;
+          batchStart < sectionCount;
+          batchStart += 1
+        ) {
+          if (
+            currentSpokenWordCount >=
+            targetWordCount
+          ) {
+            break;
+          }
+
+          const batchIndexes = [
+            batchStart,
+          ];
+
+          const remainingWords =
+            Math.max(
+              targetWordCount -
+                currentSpokenWordCount,
+              0
+            );
+
+          const remainingSections =
+            Math.max(
+              sectionCount -
+                batchStart,
+              1
+            );
+
+          const desiredExtraPerSection =
+            Math.max(
+              100,
+              Math.ceil(
+                remainingWords /
+                  remainingSections
+              )
+            );
+
+          const batchSections =
+            batchIndexes.map(
+              (sectionIndex) => {
+                const section =
+                  script.sections[
+                    sectionIndex
+                  ];
+
+                const existingNarration =
+                  String(
+                    section?.narration ??
+                      ""
+                  ).trim();
+
+                const existingWords =
+                  existingNarration
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .length;
+
+                const desiredWords =
+                  existingWords +
+                  desiredExtraPerSection;
+
+                return {
+                  sectionIndex,
+                  heading:
+                    section?.heading ??
+                    `Section ${
+                      sectionIndex + 1
+                    }`,
+                  existingNarration,
+                  existingWords,
+                  desiredWords,
+                  minimumWords:
+                    Math.max(
+                      existingWords + 60,
+                      Math.round(
+                        desiredWords * 0.92
+                      )
+                    ),
+                  maximumWords:
+                    Math.round(
+                      desiredWords * 1.08
+                    ),
+                  nextSectionHeading:
+                    script.sections[
+                      sectionIndex + 1
+                    ]?.heading ?? null,
+                };
+              }
+            );
+
+          expansionAttempts += 1;
+
+          try {
+            /*
+             * Personal Groq accounts commonly have an
+             * 8K TPM allowance. Pace long-form batches.
+             */
+            if (
+              targetVideoMinutes > 10
+            ) {
+              await new Promise<void>(
+                (resolve) =>
+                  setTimeout(
+                    resolve,
+                    targetVideoMinutes >= 20
+                      ? 16000
+                      : 10000
+                  )
+              );
+            }
+
+            const expansionResult =
+              await groq.request(
+                "https://api.groq.com/openai/v1/chat/completions",
+                {
+                  method: "POST",
+                  headers: {
+                    "Content-Type":
+                      "application/json",
+                  },
+                  body: JSON.stringify({
+                    model:
+                      "openai/gpt-oss-20b",
+                    reasoning_effort:
+                      "low",
+                    max_completion_tokens:
+                      Math.min(
+                        1800,
+                        maxCompletionTokens
+                      ),
+                    messages: [
+                      {
+                        role: "system",
+                        content:
+                          "You expand individual sections of a production-ready YouTube script. Return only valid schema-matching JSON. Preserve the approved topic and all supported facts. Add meaningful explanation, emotional context, consequences, comparisons and transitions without repetition or filler. Never invent facts, statistics, quotes, events, sources or personal experiences.",
+                      },
+                      {
+                        role: "user",
+                        content: `Expand the requested script sections for a ${targetVideoMinutes}-minute YouTube video.
+
+PROJECT CONTEXT:
+${JSON.stringify(context)}
+
+SCRIPT TITLE:
+${String(script.title ?? "")}
+
+OPENING HOOK:
+${String(script.hook ?? "")}
+
+INTRO:
+${String(script.intro ?? "")}
+
+FULL SECTION ORDER:
+${JSON.stringify(
+  script.sections.map(
+    (
+      section: {
+        heading?: string;
+      },
+      index: number
+    ) => ({
+      sectionIndex: index,
+      heading:
+        section?.heading ??
+        `Section ${index + 1}`,
+    })
+  )
+)}
+
+SECTIONS TO REWRITE:
+${JSON.stringify(batchSections)}
+
+RULES:
+- Return exactly the requested sectionIndex values.
+- Return the complete replacement narration for each requested section.
+- Respect each section's minimumWords and maximumWords.
+- Preserve every useful point from existingNarration.
+- Add genuinely new depth rather than restating sentences.
+- Keep the narration natural for spoken delivery.
+- Connect smoothly with the previous and next sections.
+- Do not write headings inside narration.
+- Do not mention word counts or these instructions.
+- Do not add visual notes.
+- Do not return hook, intro, title, outro or call-to-action.
+- Do not include markdown or commentary outside JSON.
+- Each replacement must be substantially longer than its existing narration.`,
+                      },
+                    ],
+                    response_format: {
+                      type: "json_schema",
+                      json_schema: {
+                        name:
+                          "youtube_section_expansion",
+                        strict: true,
+                        schema:
+                          sectionExpansionSchema,
+                      },
+                    },
+                  }),
+                }
+              );
+
+            const expansionResponse =
+              expansionResult.response;
+
+            const expansionData =
+              await expansionResponse.json();
+
+            if (
+              expansionResponse.status ===
+              429
+            ) {
+              const previousRetries =
+                batchRateLimitRetries.get(
+                  batchStart
+                ) ?? 0;
+
+              const message =
+                String(
+                  expansionData?.error
+                    ?.message ?? ""
+                );
+
+              const secondsMatch =
+                message.match(
+                  /try again in ([0-9.]+)s/i
+                );
+
+              const millisecondsMatch =
+                message.match(
+                  /try again in ([0-9.]+)ms/i
+                );
+
+              const headerSeconds =
+                Number(
+                  expansionResponse
+                    .headers
+                    .get("retry-after") ??
+                    ""
+                );
+
+              const waitMs =
+                Number.isFinite(
+                  headerSeconds
+                ) &&
+                headerSeconds > 0
+                  ? Math.ceil(
+                      headerSeconds *
+                        1000
+                    )
+                  : secondsMatch
+                    ? Math.ceil(
+                        Number(
+                          secondsMatch[1]
+                        ) * 1000
+                      )
+                    : millisecondsMatch
+                      ? Math.ceil(
+                          Number(
+                            millisecondsMatch[1]
+                          )
+                        )
+                      : 20000;
+
+              if (
+                previousRetries < 2
+              ) {
+                batchRateLimitRetries.set(
+                  batchStart,
+                  previousRetries + 1
+                );
+
+                console.warn(
+                  `[BRAHMA RATE LIMIT] section=${batchStart} retry=${previousRetries + 1} waiting=${waitMs}ms`
+                );
+
+                await new Promise<void>(
+                  (resolve) =>
+                    setTimeout(
+                      resolve,
+                      Math.max(
+                        waitMs + 750,
+                        1500
+                      )
+                    )
+                );
+
+                /*
+                 * The for-loop adds one next, so moving
+                 * back one repeats this same section.
+                 */
+                batchStart -= 1;
+                continue;
+              }
+            }
+
+            if (!expansionResponse.ok) {
+              console.warn(
+                "[BRAHMA SECTION EXPANSION FAILED]",
+                expansionRound,
+                batchStart,
+                expansionResponse.status,
+                expansionData
+              );
+
+              continue;
+            }
+
+            const expansionOutput =
+              expansionData.choices?.[0]
+                ?.message?.content;
+
+            if (
+              typeof expansionOutput !==
+                "string" ||
+              !expansionOutput.trim()
+            ) {
+              console.warn(
+                "[BRAHMA SECTION EXPANSION EMPTY]",
+                expansionRound,
+                batchStart
+              );
+
+              continue;
+            }
+
+            const parsedExpansion =
+              JSON.parse(
+                expansionOutput
+              );
+
+            const expandedSections =
+              Array.isArray(
+                parsedExpansion?.sections
+              )
+                ? parsedExpansion.sections
+                : [];
+
+            for (
+              const expandedSection of
+                expandedSections
+            ) {
+              const sectionIndex =
+                Number(
+                  expandedSection
+                    ?.sectionIndex
+                );
+
+              if (
+                !batchIndexes.includes(
+                  sectionIndex
+                )
+              ) {
+                continue;
+              }
+
+              const replacementNarration =
+                String(
+                  expandedSection
+                    ?.narration ?? ""
+                ).trim();
+
+              const existingNarration =
+                String(
+                  script.sections[
+                    sectionIndex
+                  ]?.narration ?? ""
+                ).trim();
+
+              const replacementWords =
+                replacementNarration
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .length;
+
+              const existingWords =
+                existingNarration
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .length;
+
+              if (
+                replacementWords <=
+                  existingWords ||
+                replacementWords < 80
+              ) {
+                console.warn(
+                  `[BRAHMA SECTION EXPANSION REJECTED] section=${sectionIndex} existing=${existingWords} candidate=${replacementWords}`
+                );
+
+                continue;
+              }
+
+              script.sections[
+                sectionIndex
+              ] = {
+                ...script.sections[
+                  sectionIndex
+                ],
+                narration:
+                  replacementNarration,
+              };
+            }
+
+            currentSpokenWordCount =
+              countSpokenWords(script);
+
+            groqSource =
+              expansionResult.source;
+
+            console.info(
+              `[BRAHMA LONG SCRIPT] round=${expansionRound} batch=${batchStart / 2 + 1} words=${currentSpokenWordCount} target=${targetWordCount}`
+            );
+          } catch (expansionError) {
+            console.warn(
+              "[BRAHMA SECTION EXPANSION ERROR]",
+              expansionRound,
+              batchStart,
+              expansionError
+            );
+          }
+        }
       }
+    }
+
+    /*
+     * A rare oversized response gets one final compacting
+     * pass. Long-form expansion itself never rewrites the
+     * complete script in one request.
+     */
+    if (
+      currentSpokenWordCount >
+      maximumWordCount
+    ) {
+      shorteningAttempts += 1;
 
       try {
-        const repairResult =
+        const shorteningResult =
           await groq.request(
             "https://api.groq.com/openai/v1/chat/completions",
             {
@@ -488,25 +1137,17 @@ VIDEO DURATION REQUIREMENT:
                   {
                     role: "system",
                     content:
-                      "You repair a structured YouTube script while preserving its approved concept. Return the complete required JSON document. Never invent facts, statistics, resources, deadlines, participants or personal experiences.",
+                      "You carefully shorten a structured YouTube script without removing its key value. Return only the complete schema-matching JSON.",
                   },
                   {
                     role: "user",
-                    content: `Rewrite this script so its total spoken narration is between ${minimumWordCount} and ${maximumWordCount} words, ideally close to ${targetWordCount} words.
+                    content: `Shorten this script to between ${minimumWordCount} and ${maximumWordCount} spoken words.
 
-Count only hook, intro, section narration, outro and callToAction.
+Count hook, intro, section narration, outro and callToAction only.
+Remove repetition before removing useful information.
+Return the complete script as JSON with every required field.
 
-The current script contains ${initialSpokenWordCount} spoken words and must be ${needsExpansion ? "expanded with useful supported explanation" : "shortened without losing the core value"}.
-
-Requirements:
-- Preserve the approved topic and original useful ideas.
-- Keep visualNotes concise.
-- Return every required field.
-- Do not omit outro or callToAction.
-- Do not add unsupported factual claims.
-- Do not include commentary outside JSON.
-
-Current script:
+SCRIPT:
 ${JSON.stringify(script)}`,
                   },
                 ],
@@ -514,7 +1155,7 @@ ${JSON.stringify(script)}`,
                   type: "json_schema",
                   json_schema: {
                     name:
-                      "youtube_full_script_repair",
+                      "youtube_script_shortening",
                     strict: true,
                     schema:
                       outputSchema,
@@ -524,60 +1165,51 @@ ${JSON.stringify(script)}`,
             }
           );
 
-        const repairResponse =
-          repairResult.response;
+        const shorteningResponse =
+          shorteningResult.response;
 
-        const repairData =
-          await repairResponse.json();
+        const shorteningData =
+          await shorteningResponse.json();
 
-        if (repairResponse.ok) {
-          const repairedOutput =
-            repairData.choices?.[0]
+        if (shorteningResponse.ok) {
+          const shorteningOutput =
+            shorteningData.choices?.[0]
               ?.message?.content;
 
-          if (repairedOutput) {
-            const repairedScript =
+          if (
+            typeof shorteningOutput ===
+              "string" &&
+            shorteningOutput.trim()
+          ) {
+            const shortenedScript =
               JSON.parse(
-                repairedOutput
+                shorteningOutput
               );
 
-            const repairedWordCount =
+            const shortenedWords =
               countSpokenWords(
-                repairedScript
-              );
-
-            const oldDifference =
-              Math.abs(
-                initialSpokenWordCount -
-                targetWordCount
-              );
-
-            const repairedDifference =
-              Math.abs(
-                repairedWordCount -
-                targetWordCount
+                shortenedScript
               );
 
             if (
-              repairedDifference <
-              oldDifference
+              shortenedWords <
+                currentSpokenWordCount &&
+              shortenedWords >=
+                minimumWordCount
             ) {
-              script = repairedScript;
+              script =
+                shortenedScript;
+              currentSpokenWordCount =
+                shortenedWords;
               groqSource =
-                repairResult.source;
+                shorteningResult.source;
             }
           }
-        } else {
-          console.warn(
-            "[BRAHMA SCRIPT REPAIR FAILED]",
-            repairResponse.status,
-            repairData
-          );
         }
-      } catch (repairError) {
+      } catch (shorteningError) {
         console.warn(
-          "[BRAHMA SCRIPT REPAIR ERROR]",
-          repairError
+          "[BRAHMA SCRIPT SHORTENING ERROR]",
+          shorteningError
         );
       }
     }
