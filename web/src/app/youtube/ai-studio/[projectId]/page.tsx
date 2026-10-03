@@ -2154,49 +2154,21 @@ export default function YouTubeAIStudioProjectPage() {
        * override lives inside it, but rebuild every
        * downstream media step.
        */
-      setBgmResult(null);
-      setBgmError("");
-      setMusicChoicesOpen(false);
-      setCustomMusicFile(null);
-      setCustomMusicFileName("");
-
       setVideoRenderResult(null);
       setVideoRenderError("");
 
-      setPublishTitle("");
-      setPublishDescription("");
-      setPublishTags("");
-      setMetadataError("");
       setThumbnailReady(false);
       setThumbnailError("");
 
-      const regenerationJobId =
-        voiceoverResult.jobId;
-
-      setVoiceRegenerationJobId(
-        regenerationJobId
-      );
 
       /*
-       * Hide the old completed narration.
-       * The user must generate it again.
+       * The previous visual-resolution result belongs to
+       * the old production chain. Do not show a false tick.
        */
-      setVoiceoverResult(null);
-      setVoiceoverError("");
-
       setProject((current) =>
         current
           ? {
               ...current,
-              voiceover_result: {
-                ...voiceoverResult,
-                status:
-                  "regeneration-required",
-                requiresRegeneration:
-                  true,
-              },
-              bgm_result: null,
-              music_settings: null,
               render_result: null,
             }
           : current
@@ -2206,16 +2178,6 @@ export default function YouTubeAIStudioProjectPage() {
         sceneNumber
       );
 
-      window.setTimeout(() => {
-        document
-          .getElementById(
-            "voice-studio"
-          )
-          ?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          });
-      }, 120);
 
     } catch (error) {
       setVisualOverrideError(
@@ -2231,8 +2193,12 @@ export default function YouTubeAIStudioProjectPage() {
   async function restoreSceneVisual(
     sceneNumber: number
   ) {
+    const restoreJobId =
+      voiceoverResult?.jobId ||
+      voiceRegenerationJobId;
+
     if (
-      !voiceoverResult ||
+      !restoreJobId ||
       visualOverrideUploadingScene !== null ||
       videoRendering
     ) {
@@ -2247,7 +2213,7 @@ export default function YouTubeAIStudioProjectPage() {
 
       const response = await fetch(
         `/api/youtube/ai-studio/visual-override?jobId=${encodeURIComponent(
-          voiceoverResult.jobId
+          restoreJobId
         )}&sceneNumber=${encodeURIComponent(
           String(sceneNumber)
         )}`,
@@ -2262,6 +2228,32 @@ export default function YouTubeAIStudioProjectPage() {
         throw new Error(
           data?.error ||
             "Original visual restore failed."
+        );
+      }
+
+      if (
+        !voiceoverResult &&
+        project?.voiceover_result
+      ) {
+        const restoredVoiceover = {
+          ...project.voiceover_result,
+          status: "voiceover-ready",
+          requiresRegeneration: false,
+        };
+
+        setVoiceoverResult(
+          restoredVoiceover
+        );
+        setVoiceRegenerationJobId(null);
+
+        setProject((current) =>
+          current
+            ? {
+                ...current,
+                voiceover_result:
+                  restoredVoiceover,
+              }
+            : current
         );
       }
 
@@ -2295,19 +2287,9 @@ export default function YouTubeAIStudioProjectPage() {
           : current
       );
 
-      setBgmResult(null);
-      setBgmError("");
-      setMusicChoicesOpen(false);
-      setCustomMusicFile(null);
-      setCustomMusicFileName("");
-
       setVideoRenderResult(null);
       setVideoRenderError("");
 
-      setPublishTitle("");
-      setPublishDescription("");
-      setPublishTags("");
-      setMetadataError("");
       setThumbnailReady(false);
       setThumbnailError("");
 
@@ -2315,8 +2297,6 @@ export default function YouTubeAIStudioProjectPage() {
         current
           ? {
               ...current,
-              bgm_result: null,
-              music_settings: null,
               render_result: null,
             }
           : current
@@ -2326,16 +2306,6 @@ export default function YouTubeAIStudioProjectPage() {
         sceneNumber
       );
 
-      window.setTimeout(() => {
-        document
-          .getElementById(
-            "voice-studio"
-          )
-          ?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          });
-      }, 120);
 
     } catch (error) {
       setVisualOverrideError(
@@ -3999,7 +3969,8 @@ export default function YouTubeAIStudioProjectPage() {
                   label: "Visuals",
                   done: Boolean(
                     videoRenderResult ||
-                    (visualsResolveResult &&
+                    (voiceoverResult &&
+                      visualsResolveResult &&
                       visualsResolveResult.failedCount === 0)
                   ),
                   current:
@@ -4015,6 +3986,7 @@ export default function YouTubeAIStudioProjectPage() {
                   ),
                   current:
                     Boolean(
+                      voiceoverResult &&
                       visualsResolveResult &&
                       visualsResolveResult.failedCount === 0
                     ) &&

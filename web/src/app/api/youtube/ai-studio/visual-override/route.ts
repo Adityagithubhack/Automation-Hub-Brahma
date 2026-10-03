@@ -3,6 +3,7 @@ import {
   copyFile,
   mkdir,
   readFile,
+  rm,
   unlink,
   writeFile,
 } from "node:fs/promises";
@@ -61,6 +62,70 @@ type JobManifest = {
   render?: unknown;
   bgm?: unknown;
 };
+
+
+async function removeInvalidRenderMedia(
+  jobDirectory: string,
+  manifest: JobManifest
+) {
+  const render =
+    manifest.render &&
+    typeof manifest.render === "object" &&
+    !Array.isArray(manifest.render)
+      ? manifest.render as Record<string, unknown>
+      : null;
+
+  const candidates = new Set<string>([
+    "final-video.mp4",
+  ]);
+
+  for (
+    const candidate of [
+      render?.relativePath,
+      render?.fileName,
+    ]
+  ) {
+    if (
+      typeof candidate === "string" &&
+      candidate.trim()
+    ) {
+      candidates.add(candidate.trim());
+    }
+  }
+
+  for (const candidate of candidates) {
+    const resolvedPath =
+      path.resolve(
+        jobDirectory,
+        candidate
+      );
+
+    if (
+      !resolvedPath.startsWith(
+        `${jobDirectory}${path.sep}`
+      )
+    ) {
+      continue;
+    }
+
+    try {
+      await unlink(resolvedPath);
+    } catch {
+      // Missing invalid render is already clean.
+    }
+  }
+
+  await rm(
+    path.join(
+      jobDirectory,
+      "thumbnail"
+    ),
+    {
+      recursive: true,
+      force: true,
+    }
+  );
+}
 
 export async function POST(request: Request) {
   try {
@@ -375,10 +440,14 @@ export async function POST(request: Request) {
       uploadedAt: new Date().toISOString(),
     };
 
+    await removeInvalidRenderMedia(
+      jobDirectory,
+      manifest
+    );
+
     const updatedManifest = {
       ...manifest,
       status: "visuals-ready",
-      bgm: undefined,
       render: undefined,
       thumbnail: undefined,
       scenes: manifest.scenes,
@@ -424,23 +493,6 @@ export async function POST(request: Request) {
       await supabase
         .from("youtube_ai_projects")
         .update({
-          voiceover_result:
-            project.voiceover_result &&
-            typeof project.voiceover_result ===
-              "object" &&
-            !Array.isArray(
-              project.voiceover_result
-            )
-              ? {
-                  ...project.voiceover_result,
-                  status:
-                    "regeneration-required",
-                  requiresRegeneration:
-                    true,
-                }
-              : null,
-          bgm_result: null,
-          music_settings: null,
           render_result: null,
           updated_at:
             new Date().toISOString(),
@@ -622,13 +674,34 @@ export async function DELETE(request: Request) {
     try {
       await unlink(backupPath);
     } catch {
+      // Backup is no longer needed after restoration.
+    }
+
+    await removeInvalidRenderMedia(
+      jobDirectory,
+      manifest
+    );
+
+    /*
+     * The creator replacement has now been overwritten by
+     * the restored original. Its one-time backup is no
+     * longer needed.
+     */
+    try {
+      await unlink(backupPath);
+    } catch {
+      // Missing backup is non-fatal after restoration.
+    }
+
+    try {
+      await unlink(backupPath);
+    } catch {
       // cleanup is non-fatal
     }
 
     const updatedManifest = {
       ...manifest,
       status: "visuals-ready",
-      bgm: undefined,
       render: undefined,
       thumbnail: undefined,
       scenes: manifest.scenes,
@@ -660,8 +733,6 @@ export async function DELETE(request: Request) {
       await supabase
         .from("youtube_ai_projects")
         .update({
-          bgm_result: null,
-          music_settings: null,
           render_result: null,
           updated_at:
             new Date().toISOString(),
