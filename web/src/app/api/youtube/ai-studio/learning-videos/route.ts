@@ -478,7 +478,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "This YouTube video is already saved in Learning Memory.",
+            "Already in Learning Memory. Duplicate videos are not allowed.",
         },
         { status: 409 }
       );
@@ -518,7 +518,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error:
-              "This YouTube video is already saved in Learning Memory.",
+              "Already in Learning Memory. Duplicate videos are not allowed.",
           },
           { status: 409 }
         );

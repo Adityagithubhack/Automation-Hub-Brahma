@@ -209,6 +209,16 @@ export default function VideoExplorerHome({
     useState("");
 
   const [
+    homeRefreshKey,
+    setHomeRefreshKey,
+  ] = useState(0);
+
+  const [
+    homeLastUpdatedAt,
+    setHomeLastUpdatedAt,
+  ] = useState<number | null>(null);
+
+  const [
     showAllShorts,
     setShowAllShorts,
   ] = useState(false);
@@ -330,6 +340,10 @@ export default function VideoExplorerHome({
             ? data.nextPageToken
             : null
         );
+
+        setHomeLastUpdatedAt(
+          Date.now()
+        );
       } catch (loadError) {
         if (
           loadError instanceof DOMException &&
@@ -361,7 +375,35 @@ export default function VideoExplorerHome({
   }, [
     categoryId,
     homeStateHydrated,
+    homeRefreshKey,
   ]);
+
+  useEffect(() => {
+    if (!homeStateHydrated) {
+      return;
+    }
+
+    const refreshHomeIfVisible = () => {
+      if (
+        document.visibilityState ===
+        "visible"
+      ) {
+        setHomeRefreshKey(
+          (current) => current + 1
+        );
+      }
+    };
+
+    const timer =
+      window.setInterval(
+        refreshHomeIfVisible,
+        15 * 60 * 1000
+      );
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [homeStateHydrated]);
 
   useEffect(() => {
     if (!homeStateHydrated) {
@@ -835,6 +877,57 @@ export default function VideoExplorerHome({
             Popular videos from YouTube
             in India.
           </p>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: "10px",
+            flexWrap: "wrap",
+          }}
+        >
+          {homeLastUpdatedAt && (
+            <span
+              style={{
+                fontSize: "12px",
+                opacity: 0.58,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Updated{" "}
+              {new Date(
+                homeLastUpdatedAt
+              ).toLocaleTimeString(
+                [],
+                {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                }
+              )}
+            </span>
+          )}
+
+          <button
+            type="button"
+            className="secondaryButton"
+            disabled={loading}
+            onClick={() =>
+              setHomeRefreshKey(
+                (current) =>
+                  current + 1
+              )
+            }
+            style={{
+              minWidth: "108px",
+              minHeight: "38px",
+            }}
+          >
+            {loading
+              ? "Refreshing..."
+              : "↻ Refresh"}
+          </button>
         </div>
       </div>
 

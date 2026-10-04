@@ -4775,6 +4775,28 @@ export default function Home() {
         comments:
           Number(video.comments ?? 0),
       });
+
+      const existingPublishedVideoId =
+        getExistingPublishedVideoId(
+          video.id,
+          video.title
+        );
+
+      const existingReferenceProject =
+        findExistingStudioProject(
+          video.id,
+          video.title
+        );
+
+      if (existingPublishedVideoId) {
+        setYoutubeReferenceError(
+          "This video has already been published through Brahma. Duplicate projects are not allowed."
+        );
+      } else if (existingReferenceProject) {
+        setYoutubeReferenceError(
+          "This video is already in AI Studio. Duplicate projects are not allowed."
+        );
+      }
     } catch (error) {
       setYoutubeReferenceError(
         error instanceof Error
