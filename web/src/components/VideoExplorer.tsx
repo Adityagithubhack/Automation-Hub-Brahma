@@ -1,0 +1,3847 @@
+"use client";
+
+import {
+  FormEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+import VideoExplorerHome from "./VideoExplorerHome";
+
+type ExplorerVideo = {
+  type: "video";
+  id: string;
+  title: string;
+  description: string;
+  channelTitle: string;
+  channelId: string;
+  publishedAt: string | null;
+  thumbnail: string;
+  duration: string | null;
+  views: number;
+  likes: number;
+  comments: number;
+};
+
+type ExplorerChannel = {
+  type: "channel";
+  id: string;
+  title: string;
+  description: string;
+  customUrl: string;
+  thumbnail: string;
+  banner: string;
+  subscribers: number | null;
+  videoCount: number;
+  views: number;
+  uploadsPlaylistId: string;
+};
+
+type ExplorerPlaylist = {
+  type: "playlist";
+  id: string;
+  title: string;
+  description: string;
+  channelTitle: string;
+  channelId: string;
+  publishedAt: string | null;
+  thumbnail: string;
+  itemCount: number;
+};
+
+type ExplorerResult =
+  | ExplorerVideo
+  | ExplorerChannel
+  | ExplorerPlaylist;
+
+type ChannelPage = {
+  channel: ExplorerChannel;
+  videos: ExplorerVideo[];
+  playlists: ExplorerPlaylist[];
+};
+
+type PlaylistPage = {
+  playlist: ExplorerPlaylist;
+  videos: ExplorerVideo[];
+};
+
+type ResultFilter =
+  | "all"
+  | "video"
+  | "shorts"
+  | "channel"
+  | "playlist";
+
+const SAVED_KEY =
+  "brahma-video-explorer-saved";
+
+const HISTORY_KEY =
+  "brahma-video-explorer-history";
+
+const EXPLORER_STATE_KEY =
+  "brahma-video-explorer-session-v1";
+
+const PLAYBACK_PROGRESS_KEY =
+  "brahma-video-playback-progress-v2";
+
+function readPlaybackProgress(
+  videoId: string
+) {
+  try {
+    const raw =
+      window.sessionStorage.getItem(
+        PLAYBACK_PROGRESS_KEY
+      );
+
+    const saved = raw
+      ? JSON.parse(raw)
+      : {};
+
+    const seconds =
+      Number(saved?.[videoId] ?? 0);
+
+    return Number.isFinite(seconds) &&
+      seconds > 0
+      ? seconds
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function savePlaybackProgress(
+  videoId: string,
+  seconds: number
+) {
+  if (
+    !Number.isFinite(seconds) ||
+    seconds <= 0
+  ) {
+    return;
+  }
+
+  try {
+    const raw =
+      window.sessionStorage.getItem(
+        PLAYBACK_PROGRESS_KEY
+      );
+
+    const saved = raw
+      ? JSON.parse(raw)
+      : {};
+
+    saved[videoId] =
+      Math.max(0, seconds);
+
+    window.sessionStorage.setItem(
+      PLAYBACK_PROGRESS_KEY,
+      JSON.stringify(saved)
+    );
+  } catch {
+    // Playback recovery is optional.
+  }
+}
+
+function clearPlaybackProgress(
+  videoId: string
+) {
+  try {
+    const raw =
+      window.sessionStorage.getItem(
+        PLAYBACK_PROGRESS_KEY
+      );
+
+    if (!raw) {
+      return;
+    }
+
+    const saved = JSON.parse(raw);
+
+    delete saved[videoId];
+
+    if (
+      Object.keys(saved).length === 0
+    ) {
+      window.sessionStorage.removeItem(
+        PLAYBACK_PROGRESS_KEY
+      );
+      return;
+    }
+
+    window.sessionStorage.setItem(
+      PLAYBACK_PROGRESS_KEY,
+      JSON.stringify(saved)
+    );
+  } catch {
+    window.sessionStorage.removeItem(
+      PLAYBACK_PROGRESS_KEY
+    );
+  }
+}
+
+function loadYouTubePlayerApi() {
+  const playerWindow =
+    window as typeof window & {
+      YT?: any;
+    };
+
+  if (playerWindow.YT?.Player) {
+    return Promise.resolve(
+      playerWindow.YT
+    );
+  }
+
+  if (
+    !document.querySelector(
+      'script[data-brahma-youtube-player="true"]'
+    )
+  ) {
+    const script =
+      document.createElement("script");
+
+    script.src =
+      "https://www.youtube.com/iframe_api";
+
+    script.async = true;
+
+    script.dataset.brahmaYoutubePlayer =
+      "true";
+
+    document.head.appendChild(script);
+  }
+
+  return new Promise<any>(
+    (resolve, reject) => {
+      let attempts = 0;
+
+      const timer =
+        window.setInterval(() => {
+          attempts += 1;
+
+          if (
+            playerWindow.YT?.Player
+          ) {
+            window.clearInterval(timer);
+
+            resolve(playerWindow.YT);
+            return;
+          }
+
+          if (attempts >= 300) {
+            window.clearInterval(timer);
+
+            reject(
+              new Error(
+                "YouTube player could not be loaded."
+              )
+            );
+          }
+        }, 50);
+    }
+  );
+}
+
+function identifyYouTubeInput(
+  rawValue: string
+):
+  | {
+      type:
+        | "video"
+        | "channel"
+        | "playlist";
+      id: string;
+    }
+  | null {
+  const input = rawValue.trim();
+
+  if (/^[A-Za-z0-9_-]{11}$/.test(input)) {
+    return {
+      type: "video",
+      id: input,
+    };
+  }
+
+  try {
+    const url = new URL(input);
+
+    const playlistId =
+      url.searchParams.get("list");
+
+    if (playlistId) {
+      return {
+        type: "playlist",
+        id: playlistId,
+      };
+    }
+
+    if (
+      url.hostname === "youtu.be" ||
+      url.hostname.endsWith(".youtu.be")
+    ) {
+      const id =
+        url.pathname
+          .split("/")
+          .filter(Boolean)[0];
+
+      if (
+        /^[A-Za-z0-9_-]{11}$/.test(
+          id ?? ""
+        )
+      ) {
+        return {
+          type: "video",
+          id,
+        };
+      }
+    }
+
+    const watchId =
+      url.searchParams.get("v");
+
+    if (
+      watchId &&
+      /^[A-Za-z0-9_-]{11}$/.test(
+        watchId
+      )
+    ) {
+      return {
+        type: "video",
+        id: watchId,
+      };
+    }
+
+    const parts =
+      url.pathname
+        .split("/")
+        .filter(Boolean);
+
+    const channelIndex =
+      parts.indexOf("channel");
+
+    if (
+      channelIndex >= 0 &&
+      parts[channelIndex + 1]
+    ) {
+      return {
+        type: "channel",
+        id: parts[channelIndex + 1],
+      };
+    }
+
+    const markerIndex =
+      parts.findIndex((part) =>
+        ["shorts", "embed", "live"].includes(
+          part
+        )
+      );
+
+    const pathId =
+      markerIndex >= 0
+        ? parts[markerIndex + 1]
+        : null;
+
+    if (
+      /^[A-Za-z0-9_-]{11}$/.test(
+        pathId ?? ""
+      )
+    ) {
+      return {
+        type: "video",
+        id: pathId!,
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function formatNumber(value: number) {
+  return new Intl.NumberFormat("en", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+function readStoredVideos(key: string) {
+  try {
+    const parsed = JSON.parse(
+      window.localStorage.getItem(key) ??
+        "[]"
+    );
+
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return parsed
+      .filter(
+        (item) =>
+          item &&
+          typeof item.id === "string"
+      )
+      .map(
+        (item) =>
+          ({
+            ...item,
+            type: "video",
+            channelId:
+              item.channelId ?? "",
+          }) as ExplorerVideo
+      );
+  } catch {
+    return [];
+  }
+}
+
+function uniqueVideos(
+  videos: ExplorerVideo[],
+  limit = 40
+) {
+  return videos
+    .filter(
+      (video, index, all) =>
+        video.id &&
+        all.findIndex(
+          (candidate) =>
+            candidate.id === video.id
+        ) === index
+    )
+    .slice(0, limit);
+}
+
+function getDurationSeconds(
+  duration: string | null
+) {
+  if (!duration) {
+    return 0;
+  }
+
+  const match =
+    /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(
+      duration
+    );
+
+  if (!match) {
+    return 0;
+  }
+
+  return (
+    Number(match[1] ?? 0) * 3600 +
+    Number(match[2] ?? 0) * 60 +
+    Number(match[3] ?? 0)
+  );
+}
+
+function isShortVideo(
+  result: ExplorerResult
+) {
+  return (
+    result.type === "video" &&
+    getDurationSeconds(
+      result.duration
+    ) > 0 &&
+    getDurationSeconds(
+      result.duration
+    ) < 240
+  );
+}
+
+function resultTypeLabel(
+  result: ExplorerResult
+) {
+  if (result.type === "channel") {
+    return "CHANNEL";
+  }
+
+  if (result.type === "playlist") {
+    return "PLAYLIST";
+  }
+
+  if (isShortVideo(result)) {
+    return "SHORTS";
+  }
+
+  return "VIDEO";
+}
+
+export default function VideoExplorer() {
+  const [query, setQuery] =
+    useState("");
+
+  const [results, setResults] =
+    useState<ExplorerResult[]>([]);
+
+  const [
+    selectedVideo,
+    setSelectedVideo,
+  ] =
+    useState<ExplorerVideo | null>(
+      null
+    );
+
+  const [channelPage, setChannelPage] =
+    useState<ChannelPage | null>(null);
+
+  const [
+    playlistPage,
+    setPlaylistPage,
+  ] =
+    useState<PlaylistPage | null>(
+      null
+    );
+
+  const [savedVideos, setSavedVideos] =
+    useState<ExplorerVideo[]>([]);
+
+  const [history, setHistory] =
+    useState<ExplorerVideo[]>([]);
+
+  const [loading, setLoading] =
+    useState(false);
+
+  const [error, setError] =
+    useState("");
+
+  const [copied, setCopied] =
+    useState(false);
+
+  const [
+    resultFilter,
+    setResultFilter,
+  ] =
+    useState<ResultFilter>("all");
+
+  const [
+    fullResultsView,
+    setFullResultsView,
+  ] =
+    useState<ResultFilter | null>(
+      null
+    );
+
+  const [
+    previewResults,
+    setPreviewResults,
+  ] = useState<ExplorerResult[]>([]);
+
+  const [
+    previewNextPageToken,
+    setPreviewNextPageToken,
+  ] = useState<string | null>(null);
+
+  const [
+    nextPageToken,
+    setNextPageToken,
+  ] =
+    useState<string | null>(null);
+
+  const [
+    lastSearchQuery,
+    setLastSearchQuery,
+  ] = useState("");
+
+  const [
+    loadingMore,
+    setLoadingMore,
+  ] = useState(false);
+
+  const loadMoreSentinelRef =
+    useRef<HTMLDivElement | null>(
+      null
+    );
+
+  const loadingMoreRef =
+    useRef(false);
+
+  const [
+    explorerStateHydrated,
+    setExplorerStateHydrated,
+  ] = useState(false);
+
+  const [
+    filtersOpen,
+    setFiltersOpen,
+  ] = useState(false);
+
+  const [
+    filterUploadDate,
+    setFilterUploadDate,
+  ] = useState<
+    "any" |
+    "hour" |
+    "today" |
+    "week" |
+    "month" |
+    "year"
+  >("any");
+
+  const [
+    filterOrder,
+    setFilterOrder,
+  ] = useState<
+    "relevance" |
+    "date" |
+    "viewCount" |
+    "rating" |
+    "title"
+  >("relevance");
+
+  const [
+    filterDuration,
+    setFilterDuration,
+  ] = useState<
+    "any" |
+    "short" |
+    "medium" |
+    "long"
+  >("any");
+
+  const [
+    filterEvent,
+    setFilterEvent,
+  ] = useState<
+    "any" |
+    "live" |
+    "upcoming" |
+    "completed"
+  >("any");
+
+  const [
+    filterDefinition,
+    setFilterDefinition,
+  ] = useState<
+    "any" |
+    "high" |
+    "standard"
+  >("any");
+
+  const [
+    filterCaption,
+    setFilterCaption,
+  ] = useState<
+    "any" |
+    "closedCaption" |
+    "none"
+  >("any");
+
+  const [
+    filterLicense,
+    setFilterLicense,
+  ] = useState<
+    "any" |
+    "creativeCommon" |
+    "youtube"
+  >("any");
+
+  const [
+    filterDimension,
+    setFilterDimension,
+  ] = useState<
+    "any" |
+    "2d" |
+    "3d"
+  >("any");
+
+  const [
+    filterVideoType,
+    setFilterVideoType,
+  ] = useState<
+    "any" |
+    "movie" |
+    "episode"
+  >("any");
+
+  const [
+    filterEmbeddable,
+    setFilterEmbeddable,
+  ] = useState(false);
+
+  const [
+    filterSyndicated,
+    setFilterSyndicated,
+  ] = useState(false);
+
+  const [
+    filterPaidPromotion,
+    setFilterPaidPromotion,
+  ] = useState(false);
+
+  const [
+    filterSafeSearch,
+    setFilterSafeSearch,
+  ] = useState<
+    "none" |
+    "moderate" |
+    "strict"
+  >("moderate");
+
+  const [
+    filterRegion,
+    setFilterRegion,
+  ] = useState("IN");
+
+  const [
+    filterLanguage,
+    setFilterLanguage,
+  ] = useState("");
+
+  const [
+    activeFilterQuery,
+    setActiveFilterQuery,
+  ] = useState("");
+
+  const [
+    libraryView,
+    setLibraryView,
+  ] =
+    useState<"saved" | "history">(
+      "saved"
+    );
+
+  useEffect(() => {
+    setSavedVideos(
+      readStoredVideos(SAVED_KEY)
+    );
+
+    setHistory(
+      readStoredVideos(HISTORY_KEY)
+    );
+
+    try {
+      const raw =
+        window.sessionStorage.getItem(
+          EXPLORER_STATE_KEY
+        );
+
+      if (raw) {
+        const saved = JSON.parse(raw);
+
+        if (
+          typeof saved.query ===
+          "string"
+        ) {
+          setQuery(saved.query);
+        }
+
+        if (
+          typeof saved.lastSearchQuery ===
+          "string"
+        ) {
+          setLastSearchQuery(
+            saved.lastSearchQuery
+          );
+        }
+
+        if (
+          Array.isArray(saved.results)
+        ) {
+          setResults(saved.results);
+        }
+
+        if (
+          Array.isArray(
+            saved.previewResults
+          )
+        ) {
+          setPreviewResults(
+            saved.previewResults
+          );
+        }
+
+        setNextPageToken(
+          typeof saved.nextPageToken ===
+            "string"
+            ? saved.nextPageToken
+            : null
+        );
+
+        setPreviewNextPageToken(
+          typeof saved.previewNextPageToken ===
+            "string"
+            ? saved.previewNextPageToken
+            : null
+        );
+
+        const validFilters:
+          ResultFilter[] = [
+            "all",
+            "video",
+            "shorts",
+            "channel",
+            "playlist",
+          ];
+
+        if (
+          validFilters.includes(
+            saved.resultFilter
+          )
+        ) {
+          setResultFilter(
+            saved.resultFilter
+          );
+        }
+
+        if (
+          saved.fullResultsView ===
+            null ||
+          validFilters.includes(
+            saved.fullResultsView
+          )
+        ) {
+          setFullResultsView(
+            saved.fullResultsView
+          );
+        }
+
+        if (
+          saved.selectedVideo &&
+          saved.selectedVideo.type ===
+            "video"
+        ) {
+          setSelectedVideo(
+            saved.selectedVideo
+          );
+        }
+
+        if (
+          saved.channelPage &&
+          saved.channelPage.channel
+        ) {
+          setChannelPage(
+            saved.channelPage
+          );
+        }
+
+        if (
+          saved.playlistPage &&
+          saved.playlistPage.playlist
+        ) {
+          setPlaylistPage(
+            saved.playlistPage
+          );
+        }
+
+        if (
+          typeof saved.activeFilterQuery ===
+          "string"
+        ) {
+          setActiveFilterQuery(
+            saved.activeFilterQuery
+          );
+        }
+      }
+    } catch {
+      window.sessionStorage.removeItem(
+        EXPLORER_STATE_KEY
+      );
+    } finally {
+      setExplorerStateHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!explorerStateHydrated) {
+      return;
+    }
+
+    const state = {
+      query,
+      lastSearchQuery,
+      results: results.slice(0, 300),
+      previewResults:
+        previewResults.slice(0, 24),
+      nextPageToken,
+      previewNextPageToken,
+      resultFilter,
+      fullResultsView,
+      selectedVideo,
+      channelPage,
+      playlistPage,
+      activeFilterQuery,
+    };
+
+    window.sessionStorage.setItem(
+      EXPLORER_STATE_KEY,
+      JSON.stringify(state)
+    );
+  }, [
+    query,
+    lastSearchQuery,
+    results,
+    previewResults,
+    nextPageToken,
+    previewNextPageToken,
+    resultFilter,
+    fullResultsView,
+    selectedVideo,
+    channelPage,
+    playlistPage,
+    activeFilterQuery,
+    explorerStateHydrated,
+  ]);
+
+  const playerHostRef =
+    useRef<HTMLDivElement | null>(
+      null
+    );
+
+  const discardPlaybackRef =
+    useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      !selectedVideo ||
+      !playerHostRef.current
+    ) {
+      return;
+    }
+
+    const videoId =
+      selectedVideo.id;
+
+    let cancelled = false;
+    let player: any = null;
+    let progressTimer:
+      number | null = null;
+
+    const saveCurrentPosition = () => {
+      if (
+        !player ||
+        discardPlaybackRef.current ===
+          videoId
+      ) {
+        return;
+      }
+
+      try {
+        const seconds =
+          Number(
+            player.getCurrentTime?.()
+          );
+
+        savePlaybackProgress(
+          videoId,
+          seconds
+        );
+      } catch {
+        // Player may already be destroyed.
+      }
+    };
+
+    void loadYouTubePlayerApi()
+      .then((YT) => {
+        if (
+          cancelled ||
+          !playerHostRef.current
+        ) {
+          return;
+        }
+
+        player = new YT.Player(
+          playerHostRef.current,
+          {
+            width: "100%",
+            height: "100%",
+            videoId,
+            host:
+              "https://www.youtube-nocookie.com",
+            playerVars: {
+              autoplay: 1,
+              rel: 0,
+              playsinline: 1,
+            },
+            events: {
+              onReady: (event: any) => {
+                const savedSeconds =
+                  readPlaybackProgress(
+                    videoId
+                  );
+
+                if (savedSeconds > 1) {
+                  event.target.seekTo(
+                    savedSeconds,
+                    true
+                  );
+                }
+
+                event.target.playVideo();
+
+                progressTimer =
+                  window.setInterval(
+                    saveCurrentPosition,
+                    1500
+                  );
+              },
+
+              onStateChange: (
+                event: any
+              ) => {
+                if (
+                  event.data ===
+                  YT.PlayerState.ENDED
+                ) {
+                  clearPlaybackProgress(
+                    videoId
+                  );
+                }
+              },
+            },
+          }
+        );
+      })
+      .catch((error) => {
+        console.error(
+          "YouTube player setup failed:",
+          error
+        );
+      });
+
+    window.addEventListener(
+      "pagehide",
+      saveCurrentPosition
+    );
+
+    return () => {
+      cancelled = true;
+
+      window.removeEventListener(
+        "pagehide",
+        saveCurrentPosition
+      );
+
+      if (progressTimer !== null) {
+        window.clearInterval(
+          progressTimer
+        );
+      }
+
+      if (
+        discardPlaybackRef.current ===
+        videoId
+      ) {
+        clearPlaybackProgress(videoId);
+        discardPlaybackRef.current =
+          null;
+      } else {
+        saveCurrentPosition();
+      }
+
+      try {
+        player?.destroy?.();
+      } catch {
+        // Player was already removed.
+      }
+    };
+  }, [selectedVideo]);
+
+  const selectedIsSaved =
+    useMemo(
+      () =>
+        Boolean(
+          selectedVideo &&
+            savedVideos.some(
+              (video) =>
+                video.id ===
+                selectedVideo.id
+            )
+        ),
+      [savedVideos, selectedVideo]
+    );
+
+  const filteredResults =
+    useMemo(
+      () => {
+        if (resultFilter === "all") {
+          return results;
+        }
+
+        if (
+          resultFilter === "shorts"
+        ) {
+          return results.filter(
+            isShortVideo
+          );
+        }
+
+        if (
+          resultFilter === "video"
+        ) {
+          return results.filter(
+            (result) =>
+              result.type === "video" &&
+              !isShortVideo(result)
+          );
+        }
+
+        if (
+          resultFilter === "channel"
+        ) {
+          return results.filter(
+            (result) =>
+              result.type === "channel"
+          );
+        }
+
+        if (
+          resultFilter === "playlist"
+        ) {
+          return results.filter(
+            (result) =>
+              result.type === "playlist"
+          );
+        }
+
+        return results;
+      },
+      [resultFilter, results]
+    );
+
+
+
+  function persistSaved(
+    videos: ExplorerVideo[]
+  ) {
+    const next =
+      uniqueVideos(videos);
+
+    setSavedVideos(next);
+
+    window.localStorage.setItem(
+      SAVED_KEY,
+      JSON.stringify(next)
+    );
+  }
+
+  function playVideo(
+    video: ExplorerVideo
+  ) {
+    if (
+      selectedVideo &&
+      selectedVideo.id !== video.id
+    ) {
+      discardPlaybackRef.current =
+        selectedVideo.id;
+
+      clearPlaybackProgress(
+        selectedVideo.id
+      );
+    }
+
+    setSelectedVideo(video);
+
+    const nextHistory =
+      uniqueVideos(
+        [video, ...history],
+        40
+      );
+
+    setHistory(nextHistory);
+
+    window.localStorage.setItem(
+      HISTORY_KEY,
+      JSON.stringify(nextHistory)
+    );
+
+    window.setTimeout(() => {
+      document
+        .getElementById(
+          "brahma-video-player"
+        )
+        ?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+    }, 80);
+  }
+
+  async function loadEndpoint(
+    endpoint: string
+  ) {
+    const response = await fetch(
+      endpoint,
+      {
+        cache: "no-store",
+      }
+    );
+
+    const data =
+      await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        data?.error ??
+          "YouTube request failed."
+      );
+    }
+
+    return data;
+  }
+
+  async function searchVideos(
+    rawValue: string
+  ) {
+    const value =
+      rawValue.trim();
+
+    if (!value || loading) {
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError("");
+      setCopied(false);
+      setSelectedVideo(null);
+      setChannelPage(null);
+      setPlaylistPage(null);
+      setResultFilter("all");
+      setFullResultsView(null);
+      setNextPageToken(null);
+      setLastSearchQuery(value);
+
+      const identified =
+        identifyYouTubeInput(value);
+
+      let endpoint =
+        `/api/youtube/explorer?q=${encodeURIComponent(
+          value
+        )}`;
+
+      if (identified?.type === "video") {
+        endpoint =
+          `/api/youtube/explorer?videoId=${encodeURIComponent(
+            identified.id
+          )}`;
+      }
+
+      if (
+        identified?.type === "channel"
+      ) {
+        await openChannel(
+          identified.id,
+          false
+        );
+        return;
+      }
+
+      if (
+        identified?.type ===
+        "playlist"
+      ) {
+        await openPlaylist(
+          identified.id,
+          false
+        );
+        return;
+      }
+
+      const data =
+        await loadEndpoint(endpoint);
+
+      const nextResults =
+        Array.isArray(data.results)
+          ? (data.results as ExplorerResult[])
+          : [];
+
+      const initialNextPageToken =
+        typeof data.nextPageToken ===
+          "string"
+          ? data.nextPageToken
+          : null;
+
+      setResults(nextResults);
+      setPreviewResults(nextResults);
+      setNextPageToken(
+        initialNextPageToken
+      );
+      setPreviewNextPageToken(
+        initialNextPageToken
+      );
+
+      if (
+        identified?.type === "video" &&
+        Array.isArray(data.videos) &&
+        data.videos[0]
+      ) {
+        playVideo(
+          data.videos[0]
+        );
+      }
+
+      if (
+        nextResults.length === 0
+      ) {
+        setError(
+          "No YouTube results were found."
+        );
+      }
+    } catch (searchError) {
+      setError(
+        searchError instanceof Error
+          ? searchError.message
+          : "YouTube search failed."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function openChannel(
+    channelId: string,
+    manageLoading = true
+  ) {
+    try {
+      if (manageLoading) {
+        setLoading(true);
+      }
+
+      setError("");
+      setSelectedVideo(null);
+      setPlaylistPage(null);
+
+      const data =
+        await loadEndpoint(
+          `/api/youtube/explorer?channelId=${encodeURIComponent(
+            channelId
+          )}`
+        );
+
+      setChannelPage({
+        channel:
+          data.channel as ExplorerChannel,
+        videos:
+          Array.isArray(data.videos)
+            ? data.videos
+            : [],
+        playlists:
+          Array.isArray(
+            data.playlists
+          )
+            ? data.playlists
+            : [],
+      });
+
+      window.scrollTo({
+        top: 0,
+        behavior: "smooth",
+      });
+    } catch (channelError) {
+      setError(
+        channelError instanceof Error
+          ? channelError.message
+          : "Channel could not be opened."
+      );
+    } finally {
+      if (manageLoading) {
+        setLoading(false);
+      }
+    }
+  }
+
+  async function openPlaylist(
+    playlistId: string,
+    manageLoading = true
+  ) {
+    try {
+      if (manageLoading) {
+        setLoading(true);
+      }
+
+      setError("");
+      setSelectedVideo(null);
+
+      const data =
+        await loadEndpoint(
+          `/api/youtube/explorer?playlistId=${encodeURIComponent(
+            playlistId
+          )}`
+        );
+
+      setPlaylistPage({
+        playlist:
+          data.playlist as ExplorerPlaylist,
+        videos:
+          Array.isArray(data.videos)
+            ? data.videos
+            : [],
+      });
+
+      window.scrollTo({
+        top: 0,
+        behavior: "smooth",
+      });
+    } catch (playlistError) {
+      setError(
+        playlistError instanceof Error
+          ? playlistError.message
+          : "Playlist could not be opened."
+      );
+    } finally {
+      if (manageLoading) {
+        setLoading(false);
+      }
+    }
+  }
+
+  function getPublishedAfter() {
+    if (filterUploadDate === "any") {
+      return "";
+    }
+
+    const now = new Date();
+
+    if (filterUploadDate === "hour") {
+      now.setHours(
+        now.getHours() - 1
+      );
+    }
+
+    if (filterUploadDate === "today") {
+      now.setDate(
+        now.getDate() - 1
+      );
+    }
+
+    if (filterUploadDate === "week") {
+      now.setDate(
+        now.getDate() - 7
+      );
+    }
+
+    if (filterUploadDate === "month") {
+      now.setMonth(
+        now.getMonth() - 1
+      );
+    }
+
+    if (filterUploadDate === "year") {
+      now.setFullYear(
+        now.getFullYear() - 1
+      );
+    }
+
+    return now.toISOString();
+  }
+
+  function filtersRequireVideo() {
+    return (
+      filterDuration !== "any" ||
+      filterEvent !== "any" ||
+      filterDefinition !== "any" ||
+      filterCaption !== "any" ||
+      filterLicense !== "any" ||
+      filterDimension !== "any" ||
+      filterVideoType !== "any" ||
+      filterEmbeddable ||
+      filterSyndicated ||
+      filterPaidPromotion
+    );
+  }
+
+  function buildFilterQuery() {
+    const params =
+      new URLSearchParams();
+
+    if (
+      filterOrder !== "relevance"
+    ) {
+      params.set(
+        "order",
+        filterOrder
+      );
+    }
+
+    const publishedAfter =
+      getPublishedAfter();
+
+    if (publishedAfter) {
+      params.set(
+        "publishedAfter",
+        publishedAfter
+      );
+    }
+
+    params.set(
+      "safeSearch",
+      filterSafeSearch
+    );
+
+    if (
+      /^[A-Za-z]{2}$/.test(
+        filterRegion.trim()
+      )
+    ) {
+      params.set(
+        "regionCode",
+        filterRegion
+          .trim()
+          .toUpperCase()
+      );
+    }
+
+    if (
+      /^[A-Za-z-]{2,12}$/.test(
+        filterLanguage.trim()
+      )
+    ) {
+      params.set(
+        "relevanceLanguage",
+        filterLanguage.trim()
+      );
+    }
+
+    if (
+      filterDuration !== "any"
+    ) {
+      params.set(
+        "videoDuration",
+        filterDuration
+      );
+    }
+
+    if (filterEvent !== "any") {
+      params.set(
+        "eventType",
+        filterEvent
+      );
+    }
+
+    if (
+      filterDefinition !== "any"
+    ) {
+      params.set(
+        "videoDefinition",
+        filterDefinition
+      );
+    }
+
+    if (
+      filterCaption !== "any"
+    ) {
+      params.set(
+        "videoCaption",
+        filterCaption
+      );
+    }
+
+    if (
+      filterLicense !== "any"
+    ) {
+      params.set(
+        "videoLicense",
+        filterLicense
+      );
+    }
+
+    if (
+      filterDimension !== "any"
+    ) {
+      params.set(
+        "videoDimension",
+        filterDimension
+      );
+    }
+
+    if (
+      filterVideoType !== "any"
+    ) {
+      params.set(
+        "videoType",
+        filterVideoType
+      );
+    }
+
+    if (filterEmbeddable) {
+      params.set(
+        "videoEmbeddable",
+        "true"
+      );
+    }
+
+    if (filterSyndicated) {
+      params.set(
+        "videoSyndicated",
+        "true"
+      );
+    }
+
+    if (filterPaidPromotion) {
+      params.set(
+        "videoPaidProductPlacement",
+        "true"
+      );
+    }
+
+    return params.toString();
+  }
+
+  function resetFilterControls() {
+    setResultFilter("all");
+    setFilterUploadDate("any");
+    setFilterOrder("relevance");
+    setFilterDuration("any");
+    setFilterEvent("any");
+    setFilterDefinition("any");
+    setFilterCaption("any");
+    setFilterLicense("any");
+    setFilterDimension("any");
+    setFilterVideoType("any");
+    setFilterEmbeddable(false);
+    setFilterSyndicated(false);
+    setFilterPaidPromotion(false);
+    setFilterSafeSearch("moderate");
+    setFilterRegion("IN");
+    setFilterLanguage("");
+  }
+
+  async function openFullResults(
+    view: ResultFilter,
+    forcedFilterQuery?: string
+  ) {
+    if (!lastSearchQuery) {
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError("");
+      setSelectedVideo(null);
+
+      const finalView =
+        view === "shorts"
+          ? "shorts"
+          : filtersRequireVideo()
+            ? "video"
+            : view;
+
+      const apiResultType =
+        finalView === "shorts"
+          ? "video"
+          : finalView;
+
+      const typeParameter =
+        apiResultType === "all"
+          ? ""
+          : `&resultType=${encodeURIComponent(
+              apiResultType
+            )}`;
+
+      const filterParams =
+        new URLSearchParams(
+          forcedFilterQuery !== undefined
+            ? forcedFilterQuery
+            : buildFilterQuery()
+        );
+
+      if (finalView === "shorts") {
+        filterParams.set(
+          "videoDuration",
+          "short"
+        );
+      }
+
+      const filterQuery =
+        filterParams.toString();
+
+      const data =
+        await loadEndpoint(
+          `/api/youtube/explorer?q=${encodeURIComponent(
+            lastSearchQuery
+          )}${typeParameter}${
+            filterQuery
+              ? `&${filterQuery}`
+              : ""
+          }`
+        );
+
+      const dedicatedResults =
+        Array.isArray(data.results)
+          ? (data.results as ExplorerResult[])
+          : [];
+
+      setResults(dedicatedResults);
+      setResultFilter(finalView);
+      setFullResultsView(finalView);
+      setActiveFilterQuery(
+        filterQuery
+      );
+      setFiltersOpen(false);
+
+      setNextPageToken(
+        typeof data.nextPageToken ===
+          "string"
+          ? data.nextPageToken
+          : null
+      );
+
+      const url =
+        new URL(window.location.href);
+
+      url.searchParams.set(
+        "explorerView",
+        view
+      );
+
+      window.history.pushState(
+        {},
+        "",
+        url.toString()
+      );
+
+      window.scrollTo({
+        top: 0,
+        behavior: "smooth",
+      });
+    } catch (fullResultsError) {
+      setError(
+        fullResultsError instanceof Error
+          ? fullResultsError.message
+          : "Full results could not be opened."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const sentinel =
+      loadMoreSentinelRef.current;
+
+    if (
+      !sentinel ||
+      !nextPageToken ||
+      !lastSearchQuery ||
+      !fullResultsView ||
+      channelPage ||
+      playlistPage
+    ) {
+      return;
+    }
+
+    const observer =
+      new IntersectionObserver(
+        async ([entry]) => {
+          if (
+            !entry?.isIntersecting ||
+            loadingMoreRef.current
+          ) {
+            return;
+          }
+
+          loadingMoreRef.current = true;
+          setLoadingMore(true);
+
+          try {
+            const data =
+              await loadEndpoint(
+                `/api/youtube/explorer?q=${encodeURIComponent(
+                  lastSearchQuery
+                )}&pageToken=${encodeURIComponent(
+                  nextPageToken
+                )}${
+                  fullResultsView &&
+                  fullResultsView !== "all"
+                    ? `&resultType=${encodeURIComponent(
+                        fullResultsView ===
+                          "shorts"
+                          ? "video"
+                          : fullResultsView
+                      )}`
+                    : ""
+                }${
+                  activeFilterQuery
+                    ? `&${activeFilterQuery}`
+                    : ""
+                }`
+              );
+
+            const incoming =
+              Array.isArray(data.results)
+                ? (data.results as ExplorerResult[])
+                : [];
+
+            setResults((current) => {
+              const seen =
+                new Set(
+                  current.map(
+                    (item) =>
+                      `${item.type}:${item.id}`
+                  )
+                );
+
+              return [
+                ...current,
+                ...incoming.filter(
+                  (item) => {
+                    const key =
+                      `${item.type}:${item.id}`;
+
+                    if (seen.has(key)) {
+                      return false;
+                    }
+
+                    seen.add(key);
+                    return true;
+                  }
+                ),
+              ];
+            });
+
+            setNextPageToken(
+              typeof data.nextPageToken ===
+                "string"
+                ? data.nextPageToken
+                : null
+            );
+          } catch (loadMoreError) {
+            setError(
+              loadMoreError instanceof Error
+                ? loadMoreError.message
+                : "More YouTube results could not be loaded."
+            );
+          } finally {
+            loadingMoreRef.current =
+              false;
+            setLoadingMore(false);
+          }
+        },
+        {
+          rootMargin: "500px 0px",
+          threshold: 0.01,
+        }
+      );
+
+    observer.observe(sentinel);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [
+    nextPageToken,
+    lastSearchQuery,
+    channelPage,
+    playlistPage,
+    fullResultsView,
+    activeFilterQuery,
+  ]);
+
+  function openHome() {
+    setQuery("");
+    setLastSearchQuery("");
+    setResults([]);
+    setPreviewResults([]);
+    setNextPageToken(null);
+    setPreviewNextPageToken(null);
+    setResultFilter("all");
+    setFullResultsView(null);
+    setChannelPage(null);
+    setPlaylistPage(null);
+    setSelectedVideo(null);
+    setError("");
+    setCopied(false);
+  }
+
+  function submitSearch(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    void searchVideos(query);
+  }
+
+  function toggleSaved() {
+    if (!selectedVideo) {
+      return;
+    }
+
+    if (selectedIsSaved) {
+      persistSaved(
+        savedVideos.filter(
+          (video) =>
+            video.id !==
+            selectedVideo.id
+        )
+      );
+
+      return;
+    }
+
+    persistSaved([
+      selectedVideo,
+      ...savedVideos,
+    ]);
+  }
+
+  async function copyVideoLink() {
+    if (!selectedVideo) {
+      return;
+    }
+
+    await navigator.clipboard.writeText(
+      `https://www.youtube.com/watch?v=${selectedVideo.id}`
+    );
+
+    setCopied(true);
+
+    window.setTimeout(
+      () =>
+        setCopied(false),
+      1600
+    );
+  }
+
+  function openResult(
+    result: ExplorerResult
+  ) {
+    if (result.type === "video") {
+      playVideo(result);
+      return;
+    }
+
+    if (
+      result.type === "channel"
+    ) {
+      void openChannel(result.id);
+      return;
+    }
+
+    void openPlaylist(result.id);
+  }
+
+  const libraryVideos =
+    libraryView === "saved"
+      ? savedVideos
+      : history;
+
+  const activeVideoCollection =
+    playlistPage?.videos ??
+    channelPage?.videos ??
+    [];
+
+  return (
+    <section className="contentSection">
+      {!fullResultsView && (
+      <div
+        className="pageIntro"
+        style={{
+          padding: "26px",
+          borderRadius: "22px",
+          background:
+            "linear-gradient(135deg, rgba(37,99,235,0.10), rgba(124,58,237,0.08))",
+          border:
+            "1px solid rgba(37,99,235,0.14)",
+        }}
+      >
+        <span className="cardEyebrow">
+          BRAHMA VIDEO EXPLORER
+        </span>
+
+        <h2>
+          Search videos, channels and
+          playlists
+        </h2>
+
+        <p>
+          Search YouTube or paste a video,
+          channel or playlist link.
+        </p>
+
+        <form
+          onSubmit={submitSearch}
+          style={{
+            display: "flex",
+            gap: "10px",
+            marginTop: "20px",
+            flexWrap: "wrap",
+          }}
+        >
+          <button
+            type="button"
+            className="secondaryButton"
+            onClick={openHome}
+            style={{
+              flex: "0 0 auto",
+              padding: "12px 16px",
+            }}
+          >
+            Home
+          </button>
+
+          <input
+            value={query}
+            onChange={(event) =>
+              setQuery(
+                event.target.value
+              )
+            }
+            placeholder="Search YouTube or paste a link"
+            aria-label="Search YouTube"
+            style={{
+              flex: "1 1 420px",
+              minWidth: 0,
+              padding: "14px 16px",
+              borderRadius: "13px",
+              border:
+                "1px solid rgba(148,163,184,0.28)",
+              background: "#ffffff",
+              fontSize: "15px",
+              outline: "none",
+            }}
+          />
+
+          <button
+            type="submit"
+            className="primaryButton"
+            disabled={
+              loading ||
+              !query.trim()
+            }
+            style={{
+              minWidth: "150px",
+            }}
+          >
+            {loading
+              ? "Loading..."
+              : "Search YouTube"}
+          </button>
+        </form>
+
+        {error && (
+          <div
+            className="commentBox"
+            style={{
+              marginTop: "14px",
+              color: "#b91c1c",
+            }}
+          >
+            {error}
+          </div>
+        )}
+      </div>
+      )}
+
+      {!lastSearchQuery &&
+        results.length === 0 &&
+        previewResults.length === 0 &&
+        !channelPage &&
+        !playlistPage &&
+        !fullResultsView && (
+          <VideoExplorerHome
+            onPlay={playVideo}
+          />
+        )}
+
+      {selectedVideo && (
+        <section
+          id="brahma-video-player"
+          style={{
+            marginTop: "22px",
+            padding: "16px",
+            borderRadius: "20px",
+            border:
+              "1px solid rgba(15,23,42,0.10)",
+            background: "#ffffff",
+            boxShadow:
+              "0 18px 50px rgba(15,23,42,0.08)",
+            position: "relative",
+          }}
+        >
+          <button
+            type="button"
+            aria-label="Close video player"
+            title="Close player"
+            onClick={() => {
+              discardPlaybackRef.current =
+                selectedVideo.id;
+
+              clearPlaybackProgress(
+                selectedVideo.id
+              );
+
+              setSelectedVideo(null);
+              setCopied(false);
+
+              window.setTimeout(() => {
+                document
+                  .querySelector(
+                    '[data-video-results="true"]'
+                  )
+                  ?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start",
+                  });
+              }, 60);
+            }}
+            style={{
+              position: "absolute",
+              top: "27px",
+              right: "27px",
+              zIndex: 10,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "7px",
+              padding: "9px 12px",
+              border:
+                "1px solid rgba(255,255,255,0.25)",
+              borderRadius: "999px",
+              color: "#ffffff",
+              background:
+                "rgba(15,23,42,0.82)",
+              backdropFilter: "blur(12px)",
+              boxShadow:
+                "0 8px 24px rgba(0,0,0,0.24)",
+              fontSize: "12px",
+              fontWeight: 900,
+              cursor: "pointer",
+            }}
+          >
+            ✕ Close player
+          </button>
+
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              aspectRatio: "16 / 9",
+              overflow: "hidden",
+              borderRadius: "15px",
+              background: "#020617",
+            }}
+          >
+            <div
+              key={selectedVideo.id}
+              ref={playerHostRef}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+              }}
+            />
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent:
+                "space-between",
+              gap: "16px",
+              marginTop: "17px",
+              flexWrap: "wrap",
+            }}
+          >
+            <div
+              style={{
+                flex: "1 1 480px",
+              }}
+            >
+              <span className="cardEyebrow">
+                NOW PLAYING
+              </span>
+
+              <h3
+                style={{
+                  margin:
+                    "7px 0 7px",
+                  fontSize: "21px",
+                  lineHeight: 1.35,
+                }}
+              >
+                {selectedVideo.title}
+              </h3>
+
+              <button
+                type="button"
+                onClick={() =>
+                  void openChannel(
+                    selectedVideo.channelId
+                  )
+                }
+                disabled={
+                  !selectedVideo.channelId
+                }
+                style={{
+                  padding: 0,
+                  border: 0,
+                  background:
+                    "transparent",
+                  cursor:
+                    selectedVideo.channelId
+                      ? "pointer"
+                      : "default",
+                  fontWeight: 800,
+                  color: "#2563eb",
+                }}
+              >
+                {
+                  selectedVideo.channelTitle
+                }
+              </button>
+
+              <span
+                style={{
+                  marginLeft: "8px",
+                  opacity: 0.65,
+                }}
+              >
+                ·{" "}
+                {formatNumber(
+                  selectedVideo.views
+                )}{" "}
+                views
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                gap: "8px",
+                flexWrap: "wrap",
+              }}
+            >
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={toggleSaved}
+              >
+                {selectedIsSaved
+                  ? "Saved ✓"
+                  : "Save video"}
+              </button>
+
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={() =>
+                  void copyVideoLink()
+                }
+              >
+                {copied
+                  ? "Copied ✓"
+                  : "Copy link"}
+              </button>
+
+              <a
+                className="primaryButton"
+                href={`https://www.youtube.com/watch?v=${selectedVideo.id}`}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  textDecoration: "none",
+                }}
+              >
+                YouTube ↗
+              </a>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {playlistPage && (
+        <section
+          style={{
+            marginTop: "24px",
+          }}
+        >
+          <button
+            type="button"
+            className="secondaryButton"
+            onClick={() =>
+              setPlaylistPage(null)
+            }
+          >
+            ←{" "}
+            {channelPage
+              ? "Back to channel"
+              : "Back to results"}
+          </button>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns:
+                "minmax(220px, 340px) 1fr",
+              gap: "22px",
+              marginTop: "16px",
+              padding: "20px",
+              borderRadius: "20px",
+              background:
+                "linear-gradient(135deg, #0f172a, #312e81)",
+              color: "#ffffff",
+            }}
+          >
+            <img
+              src={
+                playlistPage.playlist
+                  .thumbnail
+              }
+              alt=""
+              style={{
+                width: "100%",
+                aspectRatio: "16 / 9",
+                objectFit: "cover",
+                borderRadius: "14px",
+              }}
+            />
+
+            <div>
+              <span
+                className="cardEyebrow"
+                style={{
+                  color:
+                    "rgba(255,255,255,0.70)",
+                }}
+              >
+                PLAYLIST
+              </span>
+
+              <h2>
+                {
+                  playlistPage.playlist
+                    .title
+                }
+              </h2>
+
+              <p
+                style={{
+                  color:
+                    "rgba(255,255,255,0.72)",
+                }}
+              >
+                {
+                  playlistPage.playlist
+                    .channelTitle
+                }{" "}
+                ·{" "}
+                {
+                  playlistPage.videos
+                    .length
+                }{" "}
+                available videos
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {channelPage &&
+        !playlistPage && (
+          <section
+            style={{
+              marginTop: "24px",
+            }}
+          >
+            <button
+              type="button"
+              className="secondaryButton"
+              onClick={() => {
+                setChannelPage(null);
+                setSelectedVideo(null);
+              }}
+            >
+              ← Back to results
+            </button>
+
+            <div
+              style={{
+                marginTop: "16px",
+                overflow: "hidden",
+                borderRadius: "22px",
+                border:
+                  "1px solid rgba(148,163,184,0.18)",
+                background: "#ffffff",
+              }}
+            >
+              <div
+                style={{
+                  height: "180px",
+                  background:
+                    channelPage.channel
+                      .banner
+                      ? `url("${channelPage.channel.banner}") center / cover`
+                      : "linear-gradient(135deg, #2563eb, #7c3aed)",
+                }}
+              />
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "18px",
+                  padding:
+                    "0 24px 24px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <img
+                  src={
+                    channelPage.channel
+                      .thumbnail
+                  }
+                  alt=""
+                  style={{
+                    width: "112px",
+                    height: "112px",
+                    marginTop: "-42px",
+                    objectFit: "cover",
+                    borderRadius: "999px",
+                    border:
+                      "5px solid #ffffff",
+                    background: "#ffffff",
+                  }}
+                />
+
+                <div
+                  style={{
+                    flex: "1 1 350px",
+                    paddingTop: "17px",
+                  }}
+                >
+                  <h2
+                    style={{
+                      margin: 0,
+                    }}
+                  >
+                    {
+                      channelPage.channel
+                        .title
+                    }
+                  </h2>
+
+                  <p
+                    style={{
+                      margin:
+                        "7px 0 0",
+                      opacity: 0.65,
+                    }}
+                  >
+                    {channelPage.channel
+                      .subscribers ===
+                    null
+                      ? "Subscribers hidden"
+                      : `${formatNumber(
+                          channelPage
+                            .channel
+                            .subscribers
+                        )} subscribers`}
+                    {" · "}
+                    {formatNumber(
+                      channelPage.channel
+                        .videoCount
+                    )}{" "}
+                    videos
+                  </p>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "9px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <a
+                    href={`https://www.youtube.com/channel/${channelPage.channel.id}?sub_confirmation=1`}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "11px 17px",
+                      borderRadius: "11px",
+                      color: "#ffffff",
+                      background:
+                        "linear-gradient(135deg, #ef4444, #dc2626)",
+                      boxShadow:
+                        "0 8px 22px rgba(220,38,38,0.22)",
+                      fontSize: "13px",
+                      fontWeight: 900,
+                      textDecoration: "none",
+                    }}
+                  >
+                    ▶ Subscribe
+                  </a>
+
+                  <a
+                    className="secondaryButton"
+                    href={`https://www.youtube.com/channel/${channelPage.channel.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      textDecoration: "none",
+                    }}
+                  >
+                    Open channel ↗
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            {channelPage.playlists
+              .length > 0 && (
+              <div
+                style={{
+                  marginTop: "26px",
+                }}
+              >
+                <div className="sectionHeading">
+                  <div>
+                    <span className="cardEyebrow">
+                      CHANNEL PLAYLISTS
+                    </span>
+                    <h2>
+                      Browse playlists
+                    </h2>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns:
+                      "repeat(auto-fit, minmax(230px, 1fr))",
+                    gap: "14px",
+                    marginTop: "14px",
+                  }}
+                >
+                  {channelPage.playlists.map(
+                    (playlist) => (
+                      <button
+                        key={playlist.id}
+                        type="button"
+                        onClick={() =>
+                          void openPlaylist(
+                            playlist.id
+                          )
+                        }
+                        style={{
+                          padding: 0,
+                          overflow:
+                            "hidden",
+                          textAlign:
+                            "left",
+                          borderRadius:
+                            "16px",
+                          border:
+                            "1px solid rgba(148,163,184,0.20)",
+                          background:
+                            "#ffffff",
+                          cursor:
+                            "pointer",
+                        }}
+                      >
+                        <div
+                          style={{
+                            position:
+                              "relative",
+                          }}
+                        >
+                          <img
+                            src={
+                              playlist.thumbnail
+                            }
+                            alt=""
+                            style={{
+                              display:
+                                "block",
+                              width:
+                                "100%",
+                              aspectRatio:
+                                "16 / 9",
+                              objectFit:
+                                "cover",
+                            }}
+                          />
+
+                          <span
+                            style={{
+                              position:
+                                "absolute",
+                              right:
+                                "9px",
+                              bottom:
+                                "9px",
+                              padding:
+                                "5px 8px",
+                              borderRadius:
+                                "7px",
+                              color:
+                                "#ffffff",
+                              background:
+                                "rgba(0,0,0,0.78)",
+                              fontSize:
+                                "12px",
+                              fontWeight:
+                                800,
+                            }}
+                          >
+                            ▶{" "}
+                            {
+                              playlist.itemCount
+                            }
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            padding:
+                              "13px",
+                          }}
+                        >
+                          <strong>
+                            {
+                              playlist.title
+                            }
+                          </strong>
+                        </div>
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+      {!channelPage &&
+        !playlistPage &&
+        results.length > 0 && (
+          <section
+            data-video-results="true"
+            style={{
+              marginTop: "28px",
+              scrollMarginTop: "20px",
+            }}
+          >
+            <div className="sectionHeading">
+              <div>
+                {fullResultsView && (
+                  <button
+                    type="button"
+                    className="secondaryButton"
+                    onClick={() => {
+                      setFullResultsView(null);
+                      setResults(
+                        previewResults
+                      );
+                      setNextPageToken(
+                        previewNextPageToken
+                      );
+
+                      const url =
+                        new URL(
+                          window.location.href
+                        );
+
+                      url.searchParams.delete(
+                        "explorerView"
+                      );
+
+                      window.history.pushState(
+                        {},
+                        "",
+                        url.toString()
+                      );
+
+                      window.scrollTo({
+                        top: 0,
+                        behavior: "smooth",
+                      });
+                    }}
+                    style={{
+                      marginBottom: "14px",
+                    }}
+                  >
+                    ← Back to search overview
+                  </button>
+                )}
+
+                <span className="cardEyebrow">
+                  {fullResultsView
+                    ? "FULL YOUTUBE RESULTS"
+                    : "SEARCH RESULTS"}
+                </span>
+
+                <h2>
+                  {fullResultsView === "video"
+                    ? "All videos"
+                    : fullResultsView === "shorts"
+                      ? "All Shorts"
+                    : fullResultsView === "channel"
+                      ? "All channels"
+                      : fullResultsView === "playlist"
+                        ? "All playlists"
+                        : fullResultsView === "all"
+                          ? "All search results"
+                          : "Explore YouTube"}
+                </h2>
+
+                {fullResultsView && (
+                  <p
+                    style={{
+                      marginTop: "6px",
+                      marginBottom: 0,
+                      opacity: 0.66,
+                    }}
+                  >
+                    Keep scrolling to load more results.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div
+              style={{
+                display:
+                  fullResultsView
+                    ? "none"
+                    : "flex",
+                gap: "7px",
+                padding: "5px",
+                marginTop: "14px",
+                width: "fit-content",
+                maxWidth: "100%",
+                overflowX: "auto",
+                borderRadius: "13px",
+                background:
+                  "rgba(148,163,184,0.10)",
+              }}
+            >
+              {(
+                [
+                  ["all", "All"],
+                  ["video", "Videos"],
+                  ["shorts", "Shorts"],
+                  ["channel", "Channels"],
+                  [
+                    "playlist",
+                    "Playlists",
+                  ],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setResultFilter(id);
+
+                    if (id === "shorts") {
+                      setFilterDuration(
+                        "short"
+                      );
+                      setFilterVideoType(
+                        "any"
+                      );
+                    } else {
+                      setFilterDuration(
+                        "any"
+                      );
+                      setFilterVideoType(
+                        "any"
+                      );
+                    }
+
+                    if (fullResultsView) {
+                      void openFullResults(
+                        id,
+                        id === "shorts"
+                          ? "videoDuration=short"
+                          : ""
+                      );
+                    }
+                  }}
+                  style={{
+                    padding:
+                      "8px 12px",
+                    whiteSpace:
+                      "nowrap",
+                    border: 0,
+                    borderRadius:
+                      "9px",
+                    cursor:
+                      "pointer",
+                    fontWeight:
+                      800,
+                    color:
+                      resultFilter ===
+                      id
+                        ? "#ffffff"
+                        : "#475569",
+                    background:
+                      resultFilter ===
+                      id
+                        ? "linear-gradient(135deg, #2563eb, #7c3aed)"
+                        : "transparent",
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                marginTop: "12px",
+              }}
+            >
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={() =>
+                  setFiltersOpen(
+                    (current) => !current
+                  )
+                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  borderColor:
+                    activeFilterQuery
+                      ? "#2563eb"
+                      : undefined,
+                  color:
+                    activeFilterQuery
+                      ? "#2563eb"
+                      : undefined,
+                }}
+              >
+                ☰ Filters
+                {activeFilterQuery
+                  ? " · Active"
+                  : ""}
+              </button>
+            </div>
+
+            {filtersOpen && (
+              <div
+                className="videoExplorerFilters"
+                style={{
+                  marginTop: "12px",
+                  padding: "15px",
+                  borderRadius: "16px",
+                  border:
+                    "1px solid rgba(37,99,235,0.16)",
+                  background: "#ffffff",
+                  boxShadow:
+                    "0 14px 36px rgba(15,23,42,0.07)",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent:
+                      "space-between",
+                    gap: "12px",
+                    marginBottom: "13px",
+                  }}
+                >
+                  <div>
+                    <span className="cardEyebrow">
+                      SEARCH FILTERS
+                    </span>
+
+                    <strong
+                      style={{
+                        display: "block",
+                        marginTop: "3px",
+                        fontSize: "16px",
+                      }}
+                    >
+                      Refine results
+                    </strong>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="Close filters"
+                    onClick={() =>
+                      setFiltersOpen(false)
+                    }
+                    style={{
+                      width: "32px",
+                      height: "32px",
+                      border:
+                        "1px solid rgba(148,163,184,0.22)",
+                      borderRadius: "999px",
+                      background: "#ffffff",
+                      cursor: "pointer",
+                      fontWeight: 900,
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div
+                  className="videoFilterColumns"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns:
+                      "repeat(5, minmax(135px, 1fr))",
+                    gap: "10px",
+                    overflowX: "auto",
+                  }}
+                >
+                  <div className="videoFilterGroup">
+                    <strong>Type</strong>
+
+                    {[
+                      {
+                        label: "All",
+                        active:
+                          resultFilter === "all",
+                        action: () => {
+                          setResultFilter("all");
+                          setFilterDuration("any");
+                          setFilterVideoType("any");
+                        },
+                      },
+                      {
+                        label: "Videos",
+                        active:
+                          resultFilter === "video" &&
+                          filterDuration !== "short" &&
+                          filterVideoType !== "movie",
+                        action: () => {
+                          setResultFilter("video");
+                          setFilterDuration("any");
+                          setFilterVideoType("any");
+                        },
+                      },
+                      {
+                        label: "Shorts",
+                        active:
+                          resultFilter === "shorts",
+                        action: () => {
+                          setResultFilter("shorts");
+                          setFilterDuration("short");
+                          setFilterVideoType("any");
+                        },
+                      },
+                      {
+                        label: "Channels",
+                        active:
+                          resultFilter === "channel",
+                        action: () => {
+                          setResultFilter("channel");
+                          setFilterDuration("any");
+                          setFilterVideoType("any");
+                        },
+                      },
+                      {
+                        label: "Playlists",
+                        active:
+                          resultFilter === "playlist",
+                        action: () => {
+                          setResultFilter("playlist");
+                          setFilterDuration("any");
+                          setFilterVideoType("any");
+                        },
+                      },
+                      {
+                        label: "Movies",
+                        active:
+                          resultFilter === "video" &&
+                          filterVideoType === "movie",
+                        action: () => {
+                          setResultFilter("video");
+                          setFilterDuration("any");
+                          setFilterVideoType("movie");
+                        },
+                      },
+                    ].map((option) => (
+                      <button
+                        key={option.label}
+                        type="button"
+                        onClick={option.action}
+                        className={
+                          option.active
+                            ? "videoFilterOption active"
+                            : "videoFilterOption"
+                        }
+                      >
+                        <span>{option.label}</span>
+                        {option.active && (
+                          <span>✓</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="videoFilterGroup">
+                    <strong>Duration</strong>
+
+                    {[
+                      ["any", "Any"],
+                      ["short", "Under 4 minutes"],
+                      ["medium", "4–20 minutes"],
+                      ["long", "Over 20 minutes"],
+                    ].map(([id, label]) => {
+                      const active =
+                        filterDuration === id;
+
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setFilterDuration(
+                              id as typeof filterDuration
+                            );
+
+                            if (id === "short") {
+                              setResultFilter(
+                                "shorts"
+                              );
+                            } else if (
+                              id !== "any"
+                            ) {
+                              setResultFilter(
+                                "video"
+                              );
+                            }
+                          }}
+                          className={
+                            active
+                              ? "videoFilterOption active"
+                              : "videoFilterOption"
+                          }
+                        >
+                          <span>{label}</span>
+                          {active && (
+                            <span>✓</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="videoFilterGroup">
+                    <strong>Upload date</strong>
+
+                    {[
+                      ["any", "Any time"],
+                      ["hour", "Last hour"],
+                      ["today", "Today"],
+                      ["week", "This week"],
+                      ["month", "This month"],
+                      ["year", "This year"],
+                    ].map(([id, label]) => {
+                      const active =
+                        filterUploadDate === id;
+
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() =>
+                            setFilterUploadDate(
+                              id as typeof filterUploadDate
+                            )
+                          }
+                          className={
+                            active
+                              ? "videoFilterOption active"
+                              : "videoFilterOption"
+                          }
+                        >
+                          <span>{label}</span>
+                          {active && (
+                            <span>✓</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="videoFilterGroup">
+                    <strong>Prioritise</strong>
+
+                    {[
+                      ["relevance", "Relevance"],
+                      ["viewCount", "Popularity"],
+                      ["date", "Newest"],
+                      ["rating", "Rating"],
+                    ].map(([id, label]) => {
+                      const active =
+                        filterOrder === id;
+
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() =>
+                            setFilterOrder(
+                              id as typeof filterOrder
+                            )
+                          }
+                          className={
+                            active
+                              ? "videoFilterOption active"
+                              : "videoFilterOption"
+                          }
+                        >
+                          <span>{label}</span>
+                          {active && (
+                            <span>✓</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="videoFilterGroup">
+                    <strong>Features</strong>
+
+                    {[
+                      {
+                        label: "Live",
+                        active:
+                          filterEvent === "live",
+                        action: () => {
+                          setResultFilter("video");
+                          setFilterEvent(
+                            filterEvent === "live"
+                              ? "any"
+                              : "live"
+                          );
+                        },
+                      },
+                      {
+                        label: "HD",
+                        active:
+                          filterDefinition === "high",
+                        action: () => {
+                          setResultFilter("video");
+                          setFilterDefinition(
+                            filterDefinition === "high"
+                              ? "any"
+                              : "high"
+                          );
+                        },
+                      },
+                      {
+                        label: "Subtitles/CC",
+                        active:
+                          filterCaption ===
+                          "closedCaption",
+                        action: () => {
+                          setResultFilter("video");
+                          setFilterCaption(
+                            filterCaption ===
+                              "closedCaption"
+                              ? "any"
+                              : "closedCaption"
+                          );
+                        },
+                      },
+                      {
+                        label: "Creative Commons",
+                        active:
+                          filterLicense ===
+                          "creativeCommon",
+                        action: () => {
+                          setResultFilter("video");
+                          setFilterLicense(
+                            filterLicense ===
+                              "creativeCommon"
+                              ? "any"
+                              : "creativeCommon"
+                          );
+                        },
+                      },
+                      {
+                        label: "3D",
+                        active:
+                          filterDimension === "3d",
+                        action: () => {
+                          setResultFilter("video");
+                          setFilterDimension(
+                            filterDimension === "3d"
+                              ? "any"
+                              : "3d"
+                          );
+                        },
+                      },
+                      {
+                        label: "Embeddable",
+                        active:
+                          filterEmbeddable,
+                        action: () => {
+                          setResultFilter("video");
+                          setFilterEmbeddable(
+                            !filterEmbeddable
+                          );
+                        },
+                      },
+                    ].map((option) => (
+                      <button
+                        key={option.label}
+                        type="button"
+                        onClick={option.action}
+                        className={
+                          option.active
+                            ? "videoFilterOption active"
+                            : "videoFilterOption"
+                        }
+                      >
+                        <span>{option.label}</span>
+                        {option.active && (
+                          <span>✓</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent:
+                      "space-between",
+                    gap: "10px",
+                    marginTop: "13px",
+                    paddingTop: "12px",
+                    borderTop:
+                      "1px solid rgba(148,163,184,0.15)",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <small
+                    style={{
+                      color:
+                        "rgba(71,85,105,0.62)",
+                    }}
+                  >
+                    Filters use official YouTube search options.
+                  </small>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "8px",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="secondaryButton"
+                      onClick={() => {
+                        resetFilterControls();
+                        setActiveFilterQuery("");
+
+                        void openFullResults(
+                          "all",
+                          ""
+                        );
+                      }}
+                    >
+                      Clear
+                    </button>
+
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      onClick={() =>
+                        void openFullResults(
+                          filtersRequireVideo()
+                            ? "video"
+                            : resultFilter
+                        )
+                      }
+                    >
+                      Apply filters →
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns:
+                  "repeat(auto-fit, minmax(240px, 1fr))",
+                gap: "15px",
+                marginTop: "16px",
+              }}
+            >
+              {filteredResults
+                .slice(
+                  0,
+                  fullResultsView
+                    ? filteredResults.length
+                    : 24
+                )
+                .map(
+                (result) => (
+                  <button
+                    key={`${result.type}-${result.id}`}
+                    type="button"
+                    onClick={() =>
+                      openResult(result)
+                    }
+                    style={{
+                      padding: 0,
+                      overflow:
+                        "hidden",
+                      textAlign:
+                        "left",
+                      borderRadius:
+                        "16px",
+                      border:
+                        "1px solid rgba(148,163,184,0.20)",
+                      background:
+                        "#ffffff",
+                      cursor:
+                        "pointer",
+                      boxShadow:
+                        "0 10px 28px rgba(15,23,42,0.06)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        minHeight:
+                          "150px",
+                        display:
+                          "grid",
+                        placeItems:
+                          "center",
+                        position:
+                          "relative",
+                        background:
+                          result.type ===
+                          "channel"
+                            ? "linear-gradient(135deg, rgba(37,99,235,0.12), rgba(124,58,237,0.12))"
+                            : "#0f172a",
+                      }}
+                    >
+                      <img
+                        src={
+                          result.thumbnail
+                        }
+                        alt=""
+                        loading="lazy"
+                        style={{
+                          display:
+                            "block",
+                          width:
+                            result.type ===
+                            "channel"
+                              ? "112px"
+                              : "100%",
+                          height:
+                            result.type ===
+                            "channel"
+                              ? "112px"
+                              : "100%",
+                          aspectRatio:
+                            result.type ===
+                            "channel"
+                              ? "1"
+                              : "16 / 9",
+                          objectFit:
+                            "cover",
+                          borderRadius:
+                            result.type ===
+                            "channel"
+                              ? "999px"
+                              : 0,
+                        }}
+                      />
+
+                      <span
+                        style={{
+                          position:
+                            "absolute",
+                          left: "9px",
+                          top: "9px",
+                          padding:
+                            "5px 8px",
+                          borderRadius:
+                            "7px",
+                          color:
+                            "#ffffff",
+                          background:
+                            result.type ===
+                            "channel"
+                              ? "#2563eb"
+                              : result.type ===
+                                  "playlist"
+                                ? "#7c3aed"
+                                : isShortVideo(
+                                      result
+                                    )
+                                  ? "linear-gradient(135deg, #ef4444, #dc2626)"
+                                  : "rgba(0,0,0,0.74)",
+                          fontSize:
+                            "10px",
+                          fontWeight:
+                            900,
+                          letterSpacing:
+                            "0.08em",
+                        }}
+                      >
+                        {resultTypeLabel(
+                          result
+                        )}
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        padding:
+                          "14px",
+                      }}
+                    >
+                      <strong
+                        style={{
+                          display:
+                            "block",
+                          lineHeight:
+                            1.4,
+                        }}
+                      >
+                        {result.title}
+                      </strong>
+
+                      <div
+                        style={{
+                          marginTop:
+                            "7px",
+                          fontSize:
+                            "12px",
+                          opacity:
+                            0.65,
+                        }}
+                      >
+                        {result.type ===
+                        "channel"
+                          ? `${
+                              result.subscribers ===
+                              null
+                                ? "Subscribers hidden"
+                                : `${formatNumber(
+                                    result.subscribers
+                                  )} subscribers`
+                            } · ${formatNumber(
+                              result.videoCount
+                            )} videos`
+                          : result.type ===
+                              "playlist"
+                            ? `${result.channelTitle} · ${result.itemCount} videos`
+                            : `${result.channelTitle} · ${formatNumber(
+                                result.views
+                              )} views`}
+                      </div>
+                    </div>
+                  </button>
+                )
+              )}
+            </div>
+
+            {fullResultsView ? (
+              <div
+                ref={loadMoreSentinelRef}
+                style={{
+                  minHeight: "82px",
+                  display: "grid",
+                  placeItems: "center",
+                  marginTop: "16px",
+                }}
+              >
+                {loadingMore ? (
+                  <div
+                    className="commentBox"
+                    style={{
+                      width: "100%",
+                      textAlign: "center",
+                    }}
+                  >
+                    Loading more YouTube results...
+                  </div>
+                ) : nextPageToken ? (
+                  <span
+                    style={{
+                      fontSize: "13px",
+                      fontWeight: 800,
+                      opacity: 0.58,
+                    }}
+                  >
+                    Scroll for more results ↓
+                  </span>
+                ) : (
+                  <span
+                    style={{
+                      fontSize: "13px",
+                      opacity: 0.55,
+                    }}
+                  >
+                    You&apos;ve reached the end of the available results.
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "center",
+                  marginTop: "22px",
+                }}
+              >
+                <button
+                  type="button"
+                  className="primaryButton"
+                  onClick={() => {
+                    void openFullResults(
+                      resultFilter
+                    );
+                  }}
+                  style={{
+                    minWidth: "190px",
+                    background:
+                      "linear-gradient(135deg, #2563eb, #7c3aed)",
+                    boxShadow:
+                      "0 10px 28px rgba(37,99,235,0.20)",
+                  }}
+                >
+                  {resultFilter === "video"
+                    ? "See all videos →"
+                    : resultFilter === "shorts"
+                      ? "See all Shorts →"
+                    : resultFilter === "channel"
+                      ? "See all channels →"
+                      : resultFilter === "playlist"
+                        ? "See all playlists →"
+                        : "See all results →"}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+      {(channelPage ||
+        playlistPage) &&
+        activeVideoCollection.length >
+          0 && (
+          <section
+            style={{
+              marginTop: "28px",
+            }}
+          >
+            <div className="sectionHeading">
+              <div>
+                <span className="cardEyebrow">
+                  {playlistPage
+                    ? "PLAYLIST VIDEOS"
+                    : "RECENT UPLOADS"}
+                </span>
+                <h2>
+                  {playlistPage
+                    ? "Videos in this playlist"
+                    : "Latest from this channel"}
+                </h2>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns:
+                  "repeat(auto-fit, minmax(240px, 1fr))",
+                gap: "15px",
+                marginTop: "14px",
+              }}
+            >
+              {activeVideoCollection.map(
+                (video) => (
+                  <button
+                    key={video.id}
+                    type="button"
+                    onClick={() =>
+                      playVideo(video)
+                    }
+                    style={{
+                      padding: 0,
+                      overflow:
+                        "hidden",
+                      textAlign:
+                        "left",
+                      borderRadius:
+                        "16px",
+                      border:
+                        "1px solid rgba(148,163,184,0.20)",
+                      background:
+                        "#ffffff",
+                      cursor:
+                        "pointer",
+                    }}
+                  >
+                    <img
+                      src={
+                        video.thumbnail
+                      }
+                      alt=""
+                      loading="lazy"
+                      style={{
+                        display:
+                          "block",
+                        width:
+                          "100%",
+                        aspectRatio:
+                          "16 / 9",
+                        objectFit:
+                          "cover",
+                      }}
+                    />
+
+                    <div
+                      style={{
+                        padding:
+                          "13px",
+                      }}
+                    >
+                      <strong
+                        style={{
+                          lineHeight:
+                            1.4,
+                        }}
+                      >
+                        {video.title}
+                      </strong>
+
+                      <div
+                        style={{
+                          marginTop:
+                            "7px",
+                          fontSize:
+                            "12px",
+                          opacity:
+                            0.65,
+                        }}
+                      >
+                        {formatNumber(
+                          video.views
+                        )}{" "}
+                        views
+                      </div>
+                    </div>
+                  </button>
+                )
+              )}
+            </div>
+          </section>
+        )}
+
+      <section
+        style={{
+          marginTop: "32px",
+          display:
+            fullResultsView
+              ? "none"
+              : "block",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent:
+              "space-between",
+            alignItems: "center",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <span className="cardEyebrow">
+              YOUR LIBRARY
+            </span>
+            <h2
+              style={{
+                marginBottom: 0,
+              }}
+            >
+              Continue watching
+            </h2>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              padding: "4px",
+              gap: "4px",
+              borderRadius: "12px",
+              background:
+                "rgba(148,163,184,0.10)",
+            }}
+          >
+            {(
+              [
+                ["saved", "Saved"],
+                [
+                  "history",
+                  "History",
+                ],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() =>
+                  setLibraryView(id)
+                }
+                style={{
+                  padding:
+                    "8px 13px",
+                  border: 0,
+                  borderRadius:
+                    "9px",
+                  cursor:
+                    "pointer",
+                  fontWeight:
+                    800,
+                  color:
+                    libraryView ===
+                    id
+                      ? "#ffffff"
+                      : "#475569",
+                  background:
+                    libraryView ===
+                    id
+                      ? "linear-gradient(135deg, #2563eb, #7c3aed)"
+                      : "transparent",
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {libraryVideos.length === 0 ? (
+          <div
+            className="youtubeComingSoon"
+            style={{
+              marginTop: "14px",
+            }}
+          >
+            <h3>
+              {libraryView === "saved"
+                ? "No saved videos yet."
+                : "No watch history yet."}
+            </h3>
+
+            <p>
+              Search and play videos to
+              build your personal library.
+            </p>
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns:
+                "repeat(auto-fit, minmax(220px, 1fr))",
+              gap: "13px",
+              marginTop: "14px",
+            }}
+          >
+            {libraryVideos.map(
+              (video) => (
+                <button
+                  key={video.id}
+                  type="button"
+                  onClick={() =>
+                    playVideo(video)
+                  }
+                  style={{
+                    display: "flex",
+                    gap: "12px",
+                    padding: "10px",
+                    borderRadius:
+                      "14px",
+                    border:
+                      "1px solid rgba(148,163,184,0.18)",
+                    background:
+                      "#ffffff",
+                    cursor:
+                      "pointer",
+                    textAlign:
+                      "left",
+                  }}
+                >
+                  <img
+                    src={
+                      video.thumbnail
+                    }
+                    alt=""
+                    style={{
+                      width:
+                        "112px",
+                      aspectRatio:
+                        "16 / 9",
+                      objectFit:
+                        "cover",
+                      borderRadius:
+                        "9px",
+                    }}
+                  />
+
+                  <span
+                    style={{
+                      minWidth: 0,
+                    }}
+                  >
+                    <strong
+                      style={{
+                        display:
+                          "-webkit-box",
+                        overflow:
+                          "hidden",
+                        WebkitLineClamp:
+                          2,
+                        WebkitBoxOrient:
+                          "vertical",
+                        lineHeight:
+                          1.35,
+                      }}
+                    >
+                      {video.title}
+                    </strong>
+
+                    <small
+                      style={{
+                        display:
+                          "block",
+                        marginTop:
+                          "6px",
+                        opacity:
+                          0.62,
+                      }}
+                    >
+                      {
+                        video.channelTitle
+                      }
+                    </small>
+                  </span>
+                </button>
+              )
+            )}
+          </div>
+        )}
+      </section>
+    </section>
+  );
+}

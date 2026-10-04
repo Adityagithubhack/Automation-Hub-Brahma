@@ -1,0 +1,951 @@
+"use client";
+
+import {
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+type HomeVideo = {
+  type: "video";
+  id: string;
+  title: string;
+  description: string;
+  channelTitle: string;
+  channelId: string;
+  publishedAt: string | null;
+  thumbnail: string;
+  duration: string | null;
+  views: number;
+  likes: number;
+  comments: number;
+};
+
+type Props = {
+  onPlay: (video: HomeVideo) => void;
+};
+
+const CATEGORIES = [
+  { id: "", label: "All" },
+  { id: "10", label: "Music" },
+  { id: "20", label: "Gaming" },
+  { id: "24", label: "Entertainment" },
+  { id: "25", label: "News" },
+  { id: "17", label: "Sports" },
+  { id: "28", label: "Technology" },
+  { id: "27", label: "Education" },
+  { id: "23", label: "Comedy" },
+  { id: "1", label: "Film" },
+];
+
+function durationSeconds(
+  value: string | null
+) {
+  if (!value) {
+    return 0;
+  }
+
+  const match =
+    /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(
+      value
+    );
+
+  if (!match) {
+    return 0;
+  }
+
+  return (
+    Number(match[1] ?? 0) * 3600 +
+    Number(match[2] ?? 0) * 60 +
+    Number(match[3] ?? 0)
+  );
+}
+
+function formatDuration(
+  value: string | null
+) {
+  const total =
+    durationSeconds(value);
+
+  if (total <= 0) {
+    return "";
+  }
+
+  const hours =
+    Math.floor(total / 3600);
+
+  const minutes =
+    Math.floor(
+      (total % 3600) / 60
+    );
+
+  const seconds =
+    total % 60;
+
+  if (hours > 0) {
+    return (
+      hours +
+      ":" +
+      String(minutes).padStart(2, "0") +
+      ":" +
+      String(seconds).padStart(2, "0")
+    );
+  }
+
+  return (
+    minutes +
+    ":" +
+    String(seconds).padStart(2, "0")
+  );
+}
+
+function compactNumber(value: number) {
+  return new Intl.NumberFormat(
+    "en-IN",
+    {
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }
+  ).format(value);
+}
+
+function relativeDate(
+  publishedAt: string | null
+) {
+  if (!publishedAt) {
+    return "";
+  }
+
+  const difference =
+    Date.now() -
+    new Date(
+      publishedAt
+    ).getTime();
+
+  const days =
+    Math.max(
+      0,
+      Math.floor(
+        difference / 86400000
+      )
+    );
+
+  if (days === 0) {
+    return "Today";
+  }
+
+  if (days === 1) {
+    return "1 day ago";
+  }
+
+  if (days < 30) {
+    return days + " days ago";
+  }
+
+  const months =
+    Math.floor(days / 30);
+
+  if (months < 12) {
+    return (
+      months +
+      (months === 1
+        ? " month ago"
+        : " months ago")
+    );
+  }
+
+  const years =
+    Math.floor(months / 12);
+
+  return (
+    years +
+    (years === 1
+      ? " year ago"
+      : " years ago")
+  );
+}
+
+function uniqueVideos(
+  videos: HomeVideo[]
+) {
+  const seen =
+    new Set<string>();
+
+  return videos.filter((video) => {
+    if (
+      !video.id ||
+      seen.has(video.id)
+    ) {
+      return false;
+    }
+
+    seen.add(video.id);
+    return true;
+  });
+}
+
+export default function VideoExplorerHome({
+  onPlay,
+}: Props) {
+  const [categoryId, setCategoryId] =
+    useState("");
+
+  const [videos, setVideos] =
+    useState<HomeVideo[]>([]);
+
+  const [nextPageToken, setNextPageToken] =
+    useState<string | null>(null);
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [loadingMore, setLoadingMore] =
+    useState(false);
+
+  const [error, setError] =
+    useState("");
+
+  useEffect(() => {
+    const controller =
+      new AbortController();
+
+    async function loadHome() {
+      try {
+        setLoading(true);
+        setError("");
+        setVideos([]);
+        setNextPageToken(null);
+
+        const params =
+          new URLSearchParams({
+            home: "1",
+            regionCode: "IN",
+          });
+
+        if (categoryId) {
+          params.set(
+            "categoryId",
+            categoryId
+          );
+        }
+
+        const response =
+          await fetch(
+            "/api/youtube/explorer?" +
+              params.toString(),
+            {
+              cache: "no-store",
+              signal:
+                controller.signal,
+            }
+          );
+
+        const data =
+          await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data?.error ??
+              "Home recommendations could not be loaded."
+          );
+        }
+
+        setVideos(
+          Array.isArray(data.results)
+            ? data.results
+            : []
+        );
+
+        setNextPageToken(
+          typeof data.nextPageToken ===
+            "string"
+            ? data.nextPageToken
+            : null
+        );
+      } catch (loadError) {
+        if (
+          loadError instanceof DOMException &&
+          loadError.name ===
+            "AbortError"
+        ) {
+          return;
+        }
+
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Home recommendations could not be loaded."
+        );
+      } finally {
+        if (
+          !controller.signal.aborted
+        ) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadHome();
+
+    return () => {
+      controller.abort();
+    };
+  }, [categoryId]);
+
+  async function loadMore() {
+    if (
+      !nextPageToken ||
+      loadingMore
+    ) {
+      return;
+    }
+
+    try {
+      setLoadingMore(true);
+      setError("");
+
+      const params =
+        new URLSearchParams({
+          home: "1",
+          regionCode: "IN",
+          pageToken:
+            nextPageToken,
+        });
+
+      if (categoryId) {
+        params.set(
+          "categoryId",
+          categoryId
+        );
+      }
+
+      const response =
+        await fetch(
+          "/api/youtube/explorer?" +
+            params.toString(),
+          {
+            cache: "no-store",
+          }
+        );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "More videos could not be loaded."
+        );
+      }
+
+      const incoming =
+        Array.isArray(data.results)
+          ? data.results
+          : [];
+
+      setVideos((current) =>
+        uniqueVideos([
+          ...current,
+          ...incoming,
+        ])
+      );
+
+      setNextPageToken(
+        typeof data.nextPageToken ===
+          "string"
+          ? data.nextPageToken
+          : null
+      );
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "More videos could not be loaded."
+      );
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  const shorts =
+    useMemo(
+      () =>
+        videos
+          .filter((video) => {
+            const seconds =
+              durationSeconds(
+                video.duration
+              );
+
+            return (
+              seconds > 0 &&
+              seconds < 240
+            );
+          })
+          .slice(0, 8),
+      [videos]
+    );
+
+  const regularVideos =
+    useMemo(() => {
+      const longVideos =
+        videos.filter((video) => {
+          const seconds =
+            durationSeconds(
+              video.duration
+            );
+
+          return (
+            seconds === 0 ||
+            seconds >= 240
+          );
+        });
+
+      return longVideos.length > 0
+        ? longVideos
+        : videos;
+    }, [videos]);
+
+  return (
+    <section
+      aria-label="Video Explorer Home"
+      style={{
+        marginTop: "22px",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          gap: "9px",
+          overflowX: "auto",
+          paddingBottom: "10px",
+          scrollbarWidth: "thin",
+        }}
+      >
+        {CATEGORIES.map(
+          (category) => {
+            const active =
+              categoryId ===
+              category.id;
+
+            return (
+              <button
+                key={
+                  category.id ||
+                  "all"
+                }
+                type="button"
+                onClick={() =>
+                  setCategoryId(
+                    category.id
+                  )
+                }
+                style={{
+                  flex: "0 0 auto",
+                  padding:
+                    "9px 14px",
+                  borderRadius:
+                    "10px",
+                  border:
+                    active
+                      ? "1px solid #0f172a"
+                      : "1px solid rgba(148,163,184,0.20)",
+                  color:
+                    active
+                      ? "#ffffff"
+                      : "#334155",
+                  background:
+                    active
+                      ? "#0f172a"
+                      : "rgba(241,245,249,0.92)",
+                  fontWeight: 800,
+                  fontSize: "12px",
+                  cursor: "pointer",
+                }}
+              >
+                {category.label}
+              </button>
+            );
+          }
+        )}
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          justifyContent:
+            "space-between",
+          alignItems: "end",
+          gap: "14px",
+          marginTop: "12px",
+          marginBottom: "16px",
+        }}
+      >
+        <div>
+          <span className="cardEyebrow">
+            VIDEO EXPLORER HOME
+          </span>
+
+          <h2
+            style={{
+              margin:
+                "7px 0 4px",
+            }}
+          >
+            Recommended for you
+          </h2>
+
+          <p
+            style={{
+              margin: 0,
+              opacity: 0.68,
+            }}
+          >
+            Popular videos from YouTube
+            in India.
+          </p>
+        </div>
+      </div>
+
+      {loading && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns:
+              "repeat(auto-fill, minmax(250px, 1fr))",
+            gap: "24px 16px",
+          }}
+        >
+          {Array.from({
+            length: 8,
+          }).map((_, index) => (
+            <div key={index}>
+              <div
+                style={{
+                  aspectRatio:
+                    "16 / 9",
+                  borderRadius:
+                    "14px",
+                  background:
+                    "linear-gradient(110deg, #e2e8f0 8%, #f8fafc 18%, #e2e8f0 33%)",
+                }}
+              />
+
+              <div
+                style={{
+                  width: "82%",
+                  height: "13px",
+                  marginTop: "12px",
+                  borderRadius:
+                    "999px",
+                  background:
+                    "#e2e8f0",
+                }}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!loading && error && (
+        <div
+          className="youtubeComingSoon"
+          style={{
+            marginTop: "14px",
+          }}
+        >
+          <h3>
+            Home feed unavailable
+          </h3>
+          <p>{error}</p>
+        </div>
+      )}
+
+      {!loading &&
+        shorts.length > 0 && (
+          <section
+            style={{
+              marginBottom: "32px",
+              padding:
+                "20px 0 24px",
+              borderTop:
+                "1px solid rgba(148,163,184,0.16)",
+              borderBottom:
+                "1px solid rgba(148,163,184,0.16)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems:
+                  "center",
+                gap: "9px",
+                marginBottom:
+                  "14px",
+              }}
+            >
+              <span
+                style={{
+                  color: "#dc2626",
+                  fontSize: "22px",
+                }}
+              >
+                ▶
+              </span>
+
+              <h3
+                style={{
+                  margin: 0,
+                  fontSize: "20px",
+                }}
+              >
+                Shorts
+              </h3>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridAutoFlow:
+                  "column",
+                gridAutoColumns:
+                  "minmax(160px, 205px)",
+                gap: "14px",
+                overflowX: "auto",
+                paddingBottom:
+                  "8px",
+              }}
+            >
+              {shorts.map(
+                (video) => (
+                  <button
+                    key={
+                      video.id
+                    }
+                    type="button"
+                    onClick={() =>
+                      onPlay(video)
+                    }
+                    style={{
+                      padding: 0,
+                      border: 0,
+                      textAlign:
+                        "left",
+                      background:
+                        "transparent",
+                      cursor:
+                        "pointer",
+                    }}
+                  >
+                    <div
+                      style={{
+                        position:
+                          "relative",
+                        aspectRatio:
+                          "9 / 16",
+                        overflow:
+                          "hidden",
+                        borderRadius:
+                          "14px",
+                        background:
+                          "#0f172a",
+                      }}
+                    >
+                      <img
+                        src={
+                          video.thumbnail
+                        }
+                        alt={
+                          video.title
+                        }
+                        loading="lazy"
+                        style={{
+                          width:
+                            "100%",
+                          height:
+                            "100%",
+                          objectFit:
+                            "cover",
+                        }}
+                      />
+
+                      <span
+                        style={{
+                          position:
+                            "absolute",
+                          right:
+                            "8px",
+                          bottom:
+                            "8px",
+                          padding:
+                            "4px 6px",
+                          borderRadius:
+                            "6px",
+                          color:
+                            "#ffffff",
+                          background:
+                            "rgba(0,0,0,0.82)",
+                          fontSize:
+                            "11px",
+                          fontWeight:
+                            800,
+                        }}
+                      >
+                        SHORTS
+                      </span>
+                    </div>
+
+                    <strong
+                      style={{
+                        display:
+                          "-webkit-box",
+                        marginTop:
+                          "10px",
+                        overflow:
+                          "hidden",
+                        WebkitLineClamp:
+                          2,
+                        WebkitBoxOrient:
+                          "vertical",
+                        color:
+                          "#0f172a",
+                        fontSize:
+                          "14px",
+                        lineHeight:
+                          1.35,
+                      }}
+                    >
+                      {video.title}
+                    </strong>
+
+                    <span
+                      style={{
+                        display:
+                          "block",
+                        marginTop:
+                          "5px",
+                        color:
+                          "#64748b",
+                        fontSize:
+                          "12px",
+                      }}
+                    >
+                      {compactNumber(
+                        video.views
+                      )}{" "}
+                      views
+                    </span>
+                  </button>
+                )
+              )}
+            </div>
+          </section>
+        )}
+
+      {!loading &&
+        regularVideos.length > 0 && (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns:
+                "repeat(auto-fill, minmax(250px, 1fr))",
+              gap: "26px 16px",
+            }}
+          >
+            {regularVideos.map(
+              (video) => (
+                <button
+                  key={video.id}
+                  type="button"
+                  onClick={() =>
+                    onPlay(video)
+                  }
+                  style={{
+                    minWidth: 0,
+                    padding: 0,
+                    border: 0,
+                    textAlign:
+                      "left",
+                    background:
+                      "transparent",
+                    cursor:
+                      "pointer",
+                  }}
+                >
+                  <div
+                    style={{
+                      position:
+                        "relative",
+                      aspectRatio:
+                        "16 / 9",
+                      overflow:
+                        "hidden",
+                      borderRadius:
+                        "14px",
+                      background:
+                        "#0f172a",
+                    }}
+                  >
+                    <img
+                      src={
+                        video.thumbnail
+                      }
+                      alt={
+                        video.title
+                      }
+                      loading="lazy"
+                      style={{
+                        width:
+                          "100%",
+                        height:
+                          "100%",
+                        objectFit:
+                          "cover",
+                        transition:
+                          "transform 180ms ease",
+                      }}
+                    />
+
+                    {formatDuration(
+                      video.duration
+                    ) && (
+                      <span
+                        style={{
+                          position:
+                            "absolute",
+                          right:
+                            "8px",
+                          bottom:
+                            "8px",
+                          padding:
+                            "4px 6px",
+                          borderRadius:
+                            "6px",
+                          color:
+                            "#ffffff",
+                          background:
+                            "rgba(0,0,0,0.84)",
+                          fontSize:
+                            "11px",
+                          fontWeight:
+                            800,
+                        }}
+                      >
+                        {formatDuration(
+                          video.duration
+                        )}
+                      </span>
+                    )}
+                  </div>
+
+                  <strong
+                    style={{
+                      display:
+                        "-webkit-box",
+                      marginTop:
+                        "11px",
+                      overflow:
+                        "hidden",
+                      WebkitLineClamp:
+                        2,
+                      WebkitBoxOrient:
+                        "vertical",
+                      color:
+                        "#0f172a",
+                      fontSize:
+                        "15px",
+                      lineHeight:
+                        1.4,
+                    }}
+                  >
+                    {video.title}
+                  </strong>
+
+                  <span
+                    style={{
+                      display:
+                        "block",
+                      marginTop:
+                        "6px",
+                      color:
+                        "#64748b",
+                      fontSize:
+                        "12px",
+                    }}
+                  >
+                    {
+                      video.channelTitle
+                    }
+                  </span>
+
+                  <span
+                    style={{
+                      display:
+                        "block",
+                      marginTop:
+                        "3px",
+                      color:
+                        "#64748b",
+                      fontSize:
+                        "12px",
+                    }}
+                  >
+                    {compactNumber(
+                      video.views
+                    )}{" "}
+                    views
+                    {relativeDate(
+                      video.publishedAt
+                    )
+                      ? " · " +
+                        relativeDate(
+                          video.publishedAt
+                        )
+                      : ""}
+                  </span>
+                </button>
+              )
+            )}
+          </div>
+        )}
+
+      {!loading &&
+        !error &&
+        videos.length === 0 && (
+          <div className="youtubeComingSoon">
+            <h3>
+              No recommendations found
+            </h3>
+            <p>
+              Try another Home category.
+            </p>
+          </div>
+        )}
+
+      {nextPageToken &&
+        !loading && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent:
+                "center",
+              marginTop: "30px",
+            }}
+          >
+            <button
+              type="button"
+              className="secondaryButton"
+              disabled={loadingMore}
+              onClick={() =>
+                void loadMore()
+              }
+            >
+              {loadingMore
+                ? "Loading more..."
+                : "Load more videos"}
+            </button>
+          </div>
+        )}
+    </section>
+  );
+}
