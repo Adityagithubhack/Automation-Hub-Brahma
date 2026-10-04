@@ -983,7 +983,7 @@ type SavedLearningVideo = {
 type SavedYoutubeProject = {
   id: string;
 
-  source_type: "growth" | "trends" | "manual" | null;
+  source_type: "growth" | "trends" | "reference" | "manual" | null;
   source_video_id: string;
   source_video_title: string;
   source_channel_title: string;
@@ -1054,6 +1054,29 @@ type SavedYoutubeProject = {
   voiceover_result: any | null;
   render_result: any | null;
   updated_at: string;
+};
+
+type StudioSourceStatusProject = {
+  id: string;
+  source_type:
+    | "growth"
+    | "trends"
+    | "reference"
+    | "manual"
+    | null;
+  source_video_id: string;
+  source_video_title:
+    | string
+    | null;
+  published_video_id:
+    | string
+    | null;
+  render_result:
+    | {
+        publishedVideoId?: string;
+      }
+    | null;
+  updated_at?: string | null;
 };
 
 import ProviderControls from "@/components/ProviderControls";
@@ -2580,6 +2603,13 @@ export default function Home() {
   const [savedYoutubeProjects, setSavedYoutubeProjects] =
     useState<SavedYoutubeProject[]>([]);
 
+  const [
+    studioSourceStatusProjects,
+    setStudioSourceStatusProjects,
+  ] = useState<
+    StudioSourceStatusProject[]
+  >([]);
+
   const [savedLearningVideos, setSavedLearningVideos] =
     useState<SavedLearningVideo[]>([]);
 
@@ -2632,10 +2662,11 @@ export default function Home() {
 
   const [aiStudioLibrarySource, setAiStudioLibrarySource] =
     useState<
-      "growth" |
-      "trends" |
-      "manual" |
-      "published"
+      | "growth"
+      | "trends"
+      | "reference"
+      | "manual"
+      | "published"
     >("growth");
 
   const [aiStudioLibrarySearch, setAiStudioLibrarySearch] =
@@ -2684,6 +2715,45 @@ export default function Home() {
 
   const [manualProjectCreating, setManualProjectCreating] =
     useState(false);
+
+  const [
+    myScriptMenuOpen,
+    setMyScriptMenuOpen,
+  ] = useState(false);
+
+  const [
+    youtubeReferenceUrl,
+    setYoutubeReferenceUrl,
+  ] = useState("");
+
+  const [
+    youtubeReferenceVideo,
+    setYoutubeReferenceVideo,
+  ] = useState<{
+    id: string;
+    title: string;
+    channelTitle: string;
+    thumbnail: string;
+    publishedAt: string | null;
+    views: number;
+    likes: number;
+    comments: number;
+  } | null>(null);
+
+  const [
+    youtubeReferenceAnalyzing,
+    setYoutubeReferenceAnalyzing,
+  ] = useState(false);
+
+  const [
+    youtubeReferenceCreating,
+    setYoutubeReferenceCreating,
+  ] = useState(false);
+
+  const [
+    youtubeReferenceError,
+    setYoutubeReferenceError,
+  ] = useState("");
   const [manualProjectCreateError, setManualProjectCreateError] =
     useState("");
 
@@ -3978,6 +4048,32 @@ export default function Home() {
 
       setSavedYoutubeProjects(projects);
 
+      const statusResponse =
+        await fetch(
+          "/api/youtube/ai-studio/projects?mode=source-status",
+          {
+            cache: "no-store",
+          }
+        );
+
+      const statusData =
+        await statusResponse.json();
+
+      if (!statusResponse.ok) {
+        throw new Error(
+          statusData?.error ||
+            "Failed to load AI Studio source statuses."
+        );
+      }
+
+      setStudioSourceStatusProjects(
+        Array.isArray(
+          statusData?.projects
+        )
+          ? statusData.projects
+          : []
+      );
+
       const learningResponse = await fetch(
         "/api/youtube/ai-studio/learning-videos",
         {
@@ -4515,6 +4611,383 @@ export default function Home() {
     }
   }
 
+  function extractYoutubeReferenceId(
+    rawValue: string
+  ) {
+    const value = rawValue.trim();
+
+    if (
+      /^[A-Za-z0-9_-]{11}$/.test(
+        value
+      )
+    ) {
+      return value;
+    }
+
+    try {
+      const url = new URL(value);
+      const host =
+        url.hostname
+          .toLowerCase()
+          .replace(/^www\./, "");
+
+      if (host === "youtu.be") {
+        const id =
+          url.pathname
+            .split("/")
+            .filter(Boolean)[0] ?? "";
+
+        return /^[A-Za-z0-9_-]{11}$/.test(
+          id
+        )
+          ? id
+          : "";
+      }
+
+      if (
+        host === "youtube.com" ||
+        host.endsWith(
+          ".youtube.com"
+        )
+      ) {
+        const queryId =
+          url.searchParams.get("v") ??
+          "";
+
+        if (
+          /^[A-Za-z0-9_-]{11}$/.test(
+            queryId
+          )
+        ) {
+          return queryId;
+        }
+
+        const parts =
+          url.pathname
+            .split("/")
+            .filter(Boolean);
+
+        const markerIndex =
+          parts.findIndex(
+            (part) =>
+              part === "shorts" ||
+              part === "embed" ||
+              part === "live"
+          );
+
+        const pathId =
+          markerIndex >= 0
+            ? parts[markerIndex + 1] ??
+              ""
+            : "";
+
+        return /^[A-Za-z0-9_-]{11}$/.test(
+          pathId
+        )
+          ? pathId
+          : "";
+      }
+    } catch {
+      return "";
+    }
+
+    return "";
+  }
+
+  async function analyzeYoutubeReference() {
+    const videoId =
+      extractYoutubeReferenceId(
+        youtubeReferenceUrl
+      );
+
+    if (!videoId) {
+      setYoutubeReferenceVideo(null);
+      setYoutubeReferenceError(
+        "Paste a valid YouTube video, Shorts or live-video link."
+      );
+      return;
+    }
+
+    setYoutubeReferenceAnalyzing(true);
+    setYoutubeReferenceError("");
+    setYoutubeReferenceVideo(null);
+
+    try {
+      const response = await fetch(
+        "/api/youtube/explorer?videoId=" +
+          encodeURIComponent(videoId),
+        {
+          cache: "no-store",
+        }
+      );
+
+      const data =
+        await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ??
+            "YouTube video could not be loaded."
+        );
+      }
+
+      const candidates = [
+        data?.video,
+        data?.result,
+        ...(Array.isArray(data?.results)
+          ? data.results
+          : []),
+        ...(Array.isArray(data?.items)
+          ? data.items
+          : []),
+      ].filter(Boolean);
+
+      const video =
+        candidates.find(
+          (item) =>
+            item?.type === "video" ||
+            item?.id === videoId
+        ) ?? null;
+
+      if (!video?.id || !video?.title) {
+        throw new Error(
+          "This video is private, unavailable or could not be read."
+        );
+      }
+
+      setYoutubeReferenceVideo({
+        id: video.id,
+        title: video.title,
+        channelTitle:
+          video.channelTitle ??
+          "YouTube",
+        thumbnail:
+          video.thumbnail ??
+          "https://i.ytimg.com/vi/" +
+            video.id +
+            "/hqdefault.jpg",
+        publishedAt:
+          video.publishedAt ?? null,
+        views:
+          Number(video.views ?? 0),
+        likes:
+          Number(video.likes ?? 0),
+        comments:
+          Number(video.comments ?? 0),
+      });
+    } catch (error) {
+      setYoutubeReferenceError(
+        error instanceof Error
+          ? error.message
+          : "YouTube video analysis failed."
+      );
+    } finally {
+      setYoutubeReferenceAnalyzing(
+        false
+      );
+    }
+  }
+
+  async function createYoutubeReferenceProject() {
+    const video =
+      youtubeReferenceVideo;
+
+    if (!video) {
+      setYoutubeReferenceError(
+        "Analyze a YouTube video first."
+      );
+      return;
+    }
+
+    const existingProject =
+      findExistingStudioProject(
+        video.id,
+        video.title
+      );
+
+    const publishedVideoId =
+      getExistingPublishedVideoId(
+        video.id,
+        video.title
+      );
+
+    if (publishedVideoId) {
+      window.open(
+        "https://youtu.be/" +
+          publishedVideoId,
+        "_blank",
+        "noopener,noreferrer"
+      );
+      return;
+    }
+
+    if (existingProject) {
+      router.push(
+        "/youtube/ai-studio/" +
+          existingProject.id
+      );
+      return;
+    }
+
+    setYoutubeReferenceCreating(true);
+    setYoutubeReferenceError("");
+
+    try {
+      const publishedTime =
+        video.publishedAt
+          ? new Date(
+              video.publishedAt
+            ).getTime()
+          : 0;
+
+      const ageHours =
+        publishedTime > 0
+          ? Math.max(
+              1,
+              (Date.now() -
+                publishedTime) /
+                3_600_000
+            )
+          : 1;
+
+      const viewsPerHour =
+        Math.round(
+          video.views / ageHours
+        );
+
+      const engagementRate =
+        video.views > 0
+          ? Number(
+              (
+                ((video.likes +
+                  video.comments) /
+                  video.views) *
+                100
+              ).toFixed(2)
+            )
+          : 0;
+
+      const clusterKeywords =
+        video.title
+          .split(/\s+/)
+          .map((word) =>
+            word.replace(
+              /[^\p{L}\p{N}]/gu,
+              ""
+            )
+          )
+          .filter(
+            (word) =>
+              word.length >= 4
+          )
+          .slice(0, 10);
+
+      const strategyResponse =
+        await fetch(
+          "/api/youtube/ai-studio/generate",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type":
+                "application/json",
+            },
+            body: JSON.stringify({
+              title: video.title,
+              channelTitle:
+                video.channelTitle,
+              trendScore: 0,
+              momentum:
+                "Creator-selected reference",
+              freshness:
+                video.publishedAt ??
+                "Unknown",
+              opportunity:
+                "Direct YouTube video reference selected by the creator",
+              saturation: "Unknown",
+              clusterKeywords,
+              viewsPerHour,
+              engagementRate,
+            }),
+          }
+        );
+
+      const strategyData =
+        await strategyResponse.json();
+
+      if (!strategyResponse.ok) {
+        throw new Error(
+          strategyData?.error ??
+            "AI concept generation failed."
+        );
+      }
+
+      const projectResponse =
+        await fetch(
+          "/api/youtube/ai-studio/projects",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type":
+                "application/json",
+            },
+            body: JSON.stringify({
+              sourceType: "reference",
+              video: {
+                id: video.id,
+                title: video.title,
+                channelTitle:
+                  video.channelTitle,
+                trendScore: 0,
+                momentum:
+                  "Creator-selected reference",
+                freshness:
+                  video.publishedAt,
+                opportunity:
+                  "Creator-selected reference",
+                saturation: null,
+                clusterKeywords,
+              },
+              strategy:
+                strategyData.strategy,
+            }),
+          }
+        );
+
+      const projectData =
+        await projectResponse.json();
+
+      if (!projectResponse.ok) {
+        throw new Error(
+          projectData?.error ??
+            "AI Studio project creation failed."
+        );
+      }
+
+      if (!projectData?.projectId) {
+        throw new Error(
+          "AI Studio did not return a project ID."
+        );
+      }
+
+      await loadSavedYoutubeProjects();
+
+      router.push(
+        "/youtube/ai-studio/" +
+          projectData.projectId
+      );
+    } catch (error) {
+      setYoutubeReferenceError(
+        error instanceof Error
+          ? error.message
+          : "Could not create AI Studio project."
+      );
+    } finally {
+      setYoutubeReferenceCreating(
+        false
+      );
+    }
+  }
+
   async function createManualAIStudioProject() {
     if (manualProjectCreating) {
       return;
@@ -4742,6 +5215,55 @@ export default function Home() {
   }
 
 
+  function getStudioSourceLabel(
+    sourceType:
+      | "growth"
+      | "trends"
+      | "reference"
+      | "manual"
+      | null
+      | undefined,
+    format:
+      | "badge"
+      | "prefix"
+      | "name" = "name"
+  ) {
+    const source =
+      sourceType === "growth"
+        ? {
+            name: "Growth",
+            icon: "↗",
+          }
+        : sourceType === "trends"
+          ? {
+              name: "Trends",
+              icon: "⌁",
+            }
+          : sourceType === "reference"
+            ? {
+                name: "Reference",
+                icon: "🔗",
+              }
+            : {
+                name: "My Script",
+                icon: "✎",
+              };
+
+    if (format === "prefix") {
+      return source.name + " · ";
+    }
+
+    if (format === "badge") {
+      return (
+        source.icon +
+        " " +
+        source.name.toUpperCase()
+      );
+    }
+
+    return source.name;
+  }
+
   function normalizeStudioSourceTitle(
     value: string | null | undefined
   ): string {
@@ -4758,9 +5280,9 @@ export default function Home() {
   function findExistingStudioProject(
     sourceVideoId: string,
     sourceVideoTitle = ""
-  ): SavedYoutubeProject | null {
+  ): StudioSourceStatusProject | null {
     const exactIdMatches =
-      savedYoutubeProjects.filter(
+      studioSourceStatusProjects.filter(
         (project) =>
           project.source_video_id ===
           sourceVideoId
@@ -4773,7 +5295,7 @@ export default function Home() {
 
     const exactTitleMatches =
       normalizedTitle.length >= 8
-        ? savedYoutubeProjects.filter(
+        ? studioSourceStatusProjects.filter(
             (project) =>
               normalizeStudioSourceTitle(
                 project.source_video_title
@@ -4781,10 +5303,17 @@ export default function Home() {
           )
         : [];
 
+    const hasReliableVideoId =
+      /^[A-Za-z0-9_-]{11}$/.test(
+        sourceVideoId
+      );
+
     const matchingProjects =
       exactIdMatches.length > 0
         ? exactIdMatches
-        : exactTitleMatches;
+        : hasReliableVideoId
+          ? []
+          : exactTitleMatches;
 
     return (
       matchingProjects.find(
@@ -7470,11 +7999,10 @@ export default function Home() {
                                 key={project.id}
                                 value={project.id}
                               >
-                                {project.source_type === "growth"
-                                  ? "Growth · "
-                                  : project.source_type === "trends"
-                                    ? "Trends · "
-                                    : "My Script · "}
+                                {getStudioSourceLabel(
+                                  project.source_type,
+                                  "prefix"
+                                )}
                                 {project.render_result
                                   ?.publishMetadata?.title ||
                                   project.generated_script?.title ||
@@ -13730,7 +14258,7 @@ export default function Home() {
             <div
               style={{
                 padding: "24px",
-                marginBottom: "22px",
+                marginBottom: "18px",
                 borderRadius: "20px",
                 border:
                   "1px solid rgba(124,58,237,0.18)",
@@ -13740,97 +14268,246 @@ export default function Home() {
                   "0 10px 30px rgba(76,29,149,0.05)",
               }}
             >
-              <div
+              <span className="cardEyebrow">
+                START FROM A YOUTUBE VIDEO
+              </span>
+
+              <h3 style={{ marginTop: "8px" }}>
+                Create from YouTube Video
+              </h3>
+
+              <p
+                style={{
+                  marginTop: "8px",
+                  marginBottom: 0,
+                  maxWidth: "780px",
+                  opacity: 0.76,
+                  lineHeight: 1.55,
+                }}
+              >
+                Paste a YouTube link and let Brahma build
+                a fresh, original production around its
+                topic.
+              </p>
+
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void analyzeYoutubeReference();
+                }}
                 style={{
                   display: "flex",
-                  justifyContent: "space-between",
-                  gap: "20px",
                   alignItems: "center",
+                  gap: "10px",
+                  marginTop: "16px",
                   flexWrap: "wrap",
                 }}
               >
-                <div style={{ flex: "1 1 520px" }}>
-                  <span className="cardEyebrow">
-                    START FROM YOUR OWN SCRIPT
-                  </span>
-
-                  <h3 style={{ marginTop: "8px" }}>
-                    Create from My Script
-                  </h3>
-
-                  <p
-                    style={{
-                      marginTop: "8px",
-                      maxWidth: "720px",
-                      opacity: 0.76,
-                    }}
-                  >
-                    Bring your own script and let Brahma turn
-                    it into a complete production with scene
-                    planning, narration, visuals, background
-                    music and final rendering.
-                  </p>
-
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: "8px",
-                      flexWrap: "wrap",
-                      marginTop: "14px",
-                    }}
-                  >
-                    {[
-                      "Your script",
-                      "Scene plan",
-                      "Voice",
-                      "Music",
-                      "Visuals",
-                      "Render",
-                    ].map((label) => (
-                      <span
-                        key={label}
-                        style={{
-                          padding: "6px 9px",
-                          borderRadius: "999px",
-                          background:
-                            "rgba(124,58,237,0.08)",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                        }}
-                      >
-                        {label}
-                      </span>
-                    ))}
-                  </div>
-                </div>
+                <input
+                  value={youtubeReferenceUrl}
+                  onChange={(event) => {
+                    setYoutubeReferenceUrl(
+                      event.target.value
+                    );
+                    setYoutubeReferenceVideo(
+                      null
+                    );
+                    setYoutubeReferenceError(
+                      ""
+                    );
+                  }}
+                  placeholder="Paste YouTube video link"
+                  aria-label="YouTube video link"
+                  style={{
+                    flex: "1 1 480px",
+                    minWidth: 0,
+                    minHeight: "44px",
+                    padding: "11px 14px",
+                    borderRadius: "12px",
+                    border:
+                      "1px solid rgba(148,163,184,0.26)",
+                    background: "#ffffff",
+                    fontSize: "14px",
+                    outline: "none",
+                  }}
+                />
 
                 <button
-                  type="button"
+                  type="submit"
                   className="primaryButton"
-                  disabled={manualProjectCreating}
-                  onClick={() =>
-                    void createManualAIStudioProject()
+                  disabled={
+                    youtubeReferenceAnalyzing ||
+                    !youtubeReferenceUrl.trim()
                   }
                   style={{
-                    minWidth: "210px",
+                    flex: "0 0 auto",
+                    minWidth: "180px",
                     minHeight: "44px",
                   }}
                 >
-                  {manualProjectCreating
-                    ? "Creating project..."
-                    : "Create from My Script →"}
+                  {youtubeReferenceAnalyzing
+                    ? "Analyzing video..."
+                    : "Analyze Video →"}
                 </button>
+              </form>
+
+              <div
+                style={{
+                  display: "flex",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                  marginTop: "14px",
+                }}
+              >
+                {[
+                  "Video link",
+                  "Topic analysis",
+                  "Original concept",
+                  "Full production",
+                ].map((label) => (
+                  <span
+                    key={label}
+                    style={{
+                      padding: "6px 9px",
+                      borderRadius: "999px",
+                      background:
+                        "rgba(37,99,235,0.075)",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {label}
+                  </span>
+                ))}
               </div>
 
-              {manualProjectCreateError && (
+              {youtubeReferenceVideo && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "14px",
+                    marginTop: "16px",
+                    padding: "13px",
+                    borderRadius: "14px",
+                    border:
+                      "1px solid rgba(37,99,235,0.14)",
+                    background:
+                      "rgba(255,255,255,0.76)",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <img
+                    src={
+                      youtubeReferenceVideo.thumbnail
+                    }
+                    alt={
+                      youtubeReferenceVideo.title
+                    }
+                    style={{
+                      width: "160px",
+                      maxWidth: "100%",
+                      aspectRatio: "16 / 9",
+                      objectFit: "cover",
+                      borderRadius: "10px",
+                    }}
+                  />
+
+                  <div
+                    style={{
+                      flex: "1 1 320px",
+                      minWidth: 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: "#047857",
+                        fontSize: "11px",
+                        fontWeight: 800,
+                      }}
+                    >
+                      VIDEO FOUND ✓
+                    </span>
+
+                    <strong
+                      style={{
+                        display: "block",
+                        marginTop: "6px",
+                        fontSize: "15px",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {youtubeReferenceVideo.title}
+                    </strong>
+
+                    <div
+                      style={{
+                        marginTop: "4px",
+                        fontSize: "12px",
+                        opacity: 0.65,
+                      }}
+                    >
+                      {
+                        youtubeReferenceVideo
+                          .channelTitle
+                      }
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="primaryButton"
+                    disabled={
+                      youtubeReferenceCreating
+                    }
+                    onClick={() =>
+                      void createYoutubeReferenceProject()
+                    }
+                    style={{
+                      flex: "0 0 auto",
+                      minHeight: "42px",
+                      background:
+                        getExistingPublishedVideoId(
+                          youtubeReferenceVideo.id,
+                          youtubeReferenceVideo.title
+                        )
+                          ? "linear-gradient(135deg, #059669, #047857)"
+                          : findExistingStudioProject(
+                                youtubeReferenceVideo.id,
+                                youtubeReferenceVideo.title
+                              )
+                            ? "linear-gradient(135deg, #2563eb, #4f46e5)"
+                            : undefined,
+                    }}
+                  >
+                    {youtubeReferenceCreating
+                      ? "Creating project..."
+                      : getExistingPublishedVideoId(
+                            youtubeReferenceVideo.id,
+                            youtubeReferenceVideo.title
+                          )
+                        ? "Published ✓ · Open ↗"
+                        : findExistingStudioProject(
+                              youtubeReferenceVideo.id,
+                              youtubeReferenceVideo.title
+                            )
+                          ? "In AI Studio ✓ · Open →"
+                          : "Create in AI Studio ✦"}
+                  </button>
+                </div>
+              )}
+
+              {youtubeReferenceError && (
                 <div
                   className="emptyState errorState"
+                  role="alert"
                   style={{
-                    marginTop: "16px",
+                    marginTop: "14px",
+                    minHeight: "auto",
                     textAlign: "left",
                   }}
                 >
-                  {manualProjectCreateError}
+                  {youtubeReferenceError}
                 </div>
               )}
             </div>
@@ -13849,7 +14526,7 @@ export default function Home() {
                 </h3>
 
                 <p>
-                  Switch between Growth, Trends, My Script and Published Videos.
+                  Switch between Growth, Trends, References, My Script and Published Videos.
                   Only projects from the selected library are shown below.
                 </p>
               </div>
@@ -13895,17 +14572,174 @@ export default function Home() {
                 <button
                   type="button"
                   className={
-                    aiStudioLibrarySource === "manual"
+                    aiStudioLibrarySource === "reference"
                       ? "primaryButton"
                       : "secondaryButton"
                   }
                   onClick={() => {
-                    setAiStudioLibrarySource("manual");
-                    setAiStudioLibrarySearch("");
+                    setAiStudioLibrarySource(
+                      "reference"
+                    );
+                    setAiStudioLibrarySearch(
+                      ""
+                    );
+                    setMyScriptMenuOpen(
+                      false
+                    );
                   }}
                 >
-                  ✎ My Script
+                  🔗 References
                 </button>
+
+                <div
+                  style={{
+                    position: "relative",
+                    display: "grid",
+                    gap: "6px",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={
+                      aiStudioLibrarySource === "manual"
+                        ? "primaryButton"
+                        : "secondaryButton"
+                    }
+                    aria-expanded={
+                      myScriptMenuOpen
+                    }
+                    onClick={() =>
+                      setMyScriptMenuOpen(
+                        (current) => !current
+                      )
+                    }
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent:
+                        "space-between",
+                      gap: "8px",
+                    }}
+                  >
+                    <span>✎ My Script</span>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        fontSize: "10px",
+                        opacity: 0.72,
+                      }}
+                    >
+                      {myScriptMenuOpen
+                        ? "▲"
+                        : "▼"}
+                    </span>
+                  </button>
+
+                  {myScriptMenuOpen && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: "calc(100% + 8px)",
+                        left: 0,
+                        zIndex: 40,
+                        width: "220px",
+                        padding: "7px",
+                        borderRadius: "13px",
+                        border:
+                          "1px solid rgba(15,23,42,0.12)",
+                        background: "#ffffff",
+                        boxShadow:
+                          "0 18px 42px rgba(15,23,42,0.16)",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiStudioLibrarySource(
+                            "manual"
+                          );
+                          setAiStudioLibrarySearch(
+                            ""
+                          );
+                          setMyScriptMenuOpen(
+                            false
+                          );
+                        }}
+                        style={{
+                          width: "100%",
+                          padding: "10px 11px",
+                          border:
+                          "1px solid rgba(148,163,184,0.18)",
+                          borderRadius: "9px",
+                          textAlign: "left",
+                          color: "#334155",
+                          background:
+                            "rgba(248,250,252,0.96)",
+                          cursor: "pointer",
+                          fontSize: "13px",
+                          fontWeight: 700,
+                        }}
+                      >
+                        View My Script projects
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={
+                          manualProjectCreating
+                        }
+                        onClick={() => {
+                          setMyScriptMenuOpen(
+                            false
+                          );
+                          void createManualAIStudioProject();
+                        }}
+                        style={{
+                          width: "100%",
+                          marginTop: "4px",
+                          padding: "10px 11px",
+                          border:
+                          "1px solid rgba(124,58,237,0.18)",
+                          borderRadius: "9px",
+                          textAlign: "left",
+                          color: "#5b21b6",
+                          background:
+                            "rgba(124,58,237,0.075)",
+                          cursor:
+                            manualProjectCreating
+                              ? "wait"
+                              : "pointer",
+                          fontSize: "13px",
+                          fontWeight: 800,
+                        }}
+                      >
+                        {manualProjectCreating
+                          ? "Creating script project..."
+                          : "Create a new script →"}
+                      </button>
+                    </div>
+                  )}
+
+                  {manualProjectCreateError && (
+                    <span
+                      role="alert"
+                      style={{
+                        position: "absolute",
+                        top: "calc(100% + 6px)",
+                        left: 0,
+                        zIndex: 35,
+                        width: "220px",
+                        color: "#b91c1c",
+                        fontSize: "10px",
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      {
+                        manualProjectCreateError
+                      }
+                    </span>
+                  )}
+                </div>
 
                 <button
                   type="button"
@@ -13990,7 +14824,9 @@ export default function Home() {
                           ? "Search trend projects"
                           : aiStudioLibrarySource === "published"
                             ? "Search published videos"
-                            : "Search my script projects"
+                            : aiStudioLibrarySource === "reference"
+                        ? "Search reference projects"
+                        : "Search my script projects"
                     }
                     aria-label="Search AI Studio projects"
                     style={{
@@ -14046,7 +14882,9 @@ export default function Home() {
                         ? "TREND VIDEOS"
                         : aiStudioLibrarySource === "published"
                           ? "PUBLISHED VIDEOS"
-                          : "MY SCRIPT PROJECTS"}
+                          : aiStudioLibrarySource === "reference"
+                        ? "REFERENCE PROJECTS"
+                        : "MY SCRIPT PROJECTS"}
                   </span>
 
                   <h3 style={{ marginTop: "6px" }}>
@@ -14056,6 +14894,8 @@ export default function Home() {
                         ? "Trend projects"
                         : aiStudioLibrarySource === "published"
                           ? "Published video library"
+                          : aiStudioLibrarySource === "reference"
+                          ? "Reference projects"
                           : "My Script projects"}
                   </h3>
                 </div>
@@ -14081,7 +14921,9 @@ export default function Home() {
                         ? "Trend"
                         : aiStudioLibrarySource === "published"
                           ? "published video"
-                          : "My Script"}{" "}
+                          : aiStudioLibrarySource === "reference"
+                            ? "Reference"
+                            : "My Script"}{" "}
                     projects yet.
                   </div>
                 )}
@@ -14286,11 +15128,10 @@ export default function Home() {
                               backdropFilter: "blur(8px)",
                             }}
                           >
-                            {project.source_type === "growth"
-                              ? "↗ GROWTH"
-                              : project.source_type === "manual"
-                                ? "✎ MY SCRIPT"
-                                : "⌁ TRENDS"}
+                            {getStudioSourceLabel(
+                              project.source_type,
+                              "badge"
+                            )}
                           </span>
                         </div>
                         <div style={{ padding: "12px 4px 4px" }}>

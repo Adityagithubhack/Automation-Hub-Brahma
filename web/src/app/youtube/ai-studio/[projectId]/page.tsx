@@ -151,7 +151,7 @@ type VoiceSettings = {
 
 type Project = {
   id: string;
-  source_type: "growth" | "trends" | "manual" | null;
+  source_type: "growth" | "trends" | "reference" | "manual" | null;
   source_video_id: string;
   source_video_title: string;
   source_channel_title: string;
@@ -3942,7 +3942,9 @@ export default function YouTubeAIStudioProjectPage() {
                 ? "MY SCRIPT"
                 : project.source_type === "growth"
                   ? "GROWTH"
-                  : "TRENDS"}
+                  : project.source_type === "reference"
+                    ? "REFERENCE"
+                    : "TRENDS"}
             </span>
 
             <h1>

@@ -67,10 +67,49 @@ export async function GET(request: Request) {
       );
     }
 
+    const requestUrl =
+      new URL(request.url);
+
     const projectId =
-      new URL(request.url).searchParams
+      requestUrl.searchParams
         .get("projectId")
         ?.trim() ?? "";
+
+    const mode =
+      requestUrl.searchParams
+        .get("mode")
+        ?.trim() ?? "";
+
+    if (mode === "source-status") {
+      const {
+        data: statusProjects,
+        error: statusError,
+      } = await supabase
+        .from("youtube_ai_projects")
+        .select(`
+          id,
+          source_type,
+          source_video_id,
+          source_video_title,
+          published_video_id,
+          render_result,
+          updated_at
+        `)
+        .eq("user_id", user.id)
+        .neq("source_video_id", "manual")
+        .order("updated_at", {
+          ascending: false,
+        })
+        .limit(1000);
+
+      if (statusError) {
+        throw statusError;
+      }
+
+      return NextResponse.json({
+        projects: statusProjects ?? [],
+      });
+    }
 
     const projectFields = `
         id,
@@ -401,7 +440,11 @@ export async function POST(request: Request) {
     }
 
     const sourceType =
-      body?.sourceType === "growth" ? "growth" : "trends";
+      body?.sourceType === "growth"
+        ? "growth"
+        : body?.sourceType === "reference"
+          ? "reference"
+          : "trends";
 
     const video = body?.video;
     const strategy = body?.strategy;
@@ -419,6 +462,63 @@ export async function POST(request: Request) {
         },
         { status: 400 }
       );
+    }
+
+    const {
+      data: existingSourceProjects,
+      error: existingSourceError,
+    } = await supabase
+      .from("youtube_ai_projects")
+      .select(`
+        id,
+        published_video_id,
+        render_result,
+        updated_at
+      `)
+      .eq("user_id", user.id)
+      .eq(
+        "source_video_id",
+        String(video.id)
+      )
+      .order("updated_at", {
+        ascending: false,
+      })
+      .limit(20);
+
+    if (existingSourceError) {
+      throw existingSourceError;
+    }
+
+    const existingProject =
+      existingSourceProjects?.find(
+        (item) =>
+          Boolean(
+            item.published_video_id ||
+              (
+                item.render_result as {
+                  publishedVideoId?: string;
+                } | null
+              )?.publishedVideoId
+          )
+      ) ??
+      existingSourceProjects?.[0] ??
+      null;
+
+    if (existingProject) {
+      const existingRender =
+        existingProject.render_result as {
+          publishedVideoId?: string;
+        } | null;
+
+      return NextResponse.json({
+        success: true,
+        existing: true,
+        projectId: existingProject.id,
+        publishedVideoId:
+          existingProject.published_video_id ??
+          existingRender?.publishedVideoId ??
+          null,
+      });
     }
 
     const { data, error } = await supabase

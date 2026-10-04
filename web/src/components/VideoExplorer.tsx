@@ -26,6 +26,16 @@ type ExplorerVideo = {
   comments: number;
 };
 
+type ExplorerStudioProject = {
+  id: string;
+  source_video_id: string;
+  source_video_title?: string | null;
+  published_video_id?: string | null;
+  render_result?: {
+    publishedVideoId?: string;
+  } | null;
+};
+
 type ExplorerChannel = {
   type: "channel";
   id: string;
@@ -572,6 +582,72 @@ export default function VideoExplorer() {
 
   const [copied, setCopied] =
     useState(false);
+
+  const [
+    copyActionsOpen,
+    setCopyActionsOpen,
+  ] = useState(false);
+
+  const [
+    explorerStudioProjects,
+    setExplorerStudioProjects,
+  ] = useState<ExplorerStudioProject[]>([]);
+
+  const [
+    explorerStudioCreatingId,
+    setExplorerStudioCreatingId,
+  ] = useState<string | null>(null);
+
+  const [
+    explorerStudioError,
+    setExplorerStudioError,
+  ] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadSourceStatuses() {
+      try {
+        const response = await fetch(
+          "/api/youtube/ai-studio/projects?mode=source-status",
+          {
+            cache: "no-store",
+          }
+        );
+
+        const data =
+          await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data?.error ??
+              "Could not load AI Studio status."
+          );
+        }
+
+        if (!cancelled) {
+          setExplorerStudioProjects(
+            Array.isArray(data?.projects)
+              ? data.projects
+              : []
+          );
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.warn(
+            "Explorer AI Studio status unavailable:",
+            error
+          );
+        }
+      }
+    }
+
+    void loadSourceStatuses();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [
     resultFilter,
@@ -2155,6 +2231,239 @@ export default function VideoExplorer() {
     );
   }
 
+  function findExplorerStudioProject(
+    videoId: string
+  ) {
+    const matches =
+      explorerStudioProjects.filter(
+        (project) =>
+          project.source_video_id ===
+          videoId
+      );
+
+    return (
+      matches.find(
+        (project) =>
+          Boolean(
+            project.published_video_id ||
+              project.render_result
+                ?.publishedVideoId
+          )
+      ) ??
+      matches[0] ??
+      null
+    );
+  }
+
+  function getExplorerPublishedVideoId(
+    videoId: string
+  ) {
+    const project =
+      findExplorerStudioProject(
+        videoId
+      );
+
+    return (
+      project?.published_video_id ??
+      project?.render_result
+        ?.publishedVideoId ??
+      null
+    );
+  }
+
+  async function openOrCreateExplorerProject(
+    video: ExplorerVideo
+  ) {
+    const existingProject =
+      findExplorerStudioProject(
+        video.id
+      );
+
+    const publishedVideoId =
+      getExplorerPublishedVideoId(
+        video.id
+      );
+
+    if (publishedVideoId) {
+      window.open(
+        "https://youtu.be/" +
+          publishedVideoId,
+        "_blank",
+        "noopener,noreferrer"
+      );
+
+      setCopyActionsOpen(false);
+      return;
+    }
+
+    if (existingProject) {
+      window.location.assign(
+        "/youtube/ai-studio/" +
+          existingProject.id
+      );
+      return;
+    }
+
+    setExplorerStudioCreatingId(
+      video.id
+    );
+    setExplorerStudioError("");
+
+    try {
+      const publishedTime =
+        video.publishedAt
+          ? new Date(
+              video.publishedAt
+            ).getTime()
+          : 0;
+
+      const ageHours =
+        publishedTime > 0
+          ? Math.max(
+              1,
+              (Date.now() -
+                publishedTime) /
+                3_600_000
+            )
+          : 1;
+
+      const viewsPerHour =
+        Math.round(
+          video.views / ageHours
+        );
+
+      const engagementRate =
+        video.views > 0
+          ? Number(
+              (
+                ((video.likes +
+                  video.comments) /
+                  video.views) *
+                100
+              ).toFixed(2)
+            )
+          : 0;
+
+      const clusterKeywords =
+        video.title
+          .split(/s+/)
+          .map((word) =>
+            word.replace(
+              /[^p{L}p{N}]/gu,
+              ""
+            )
+          )
+          .filter(
+            (word) =>
+              word.length >= 4
+          )
+          .slice(0, 10);
+
+      const strategyResponse =
+        await fetch(
+          "/api/youtube/ai-studio/generate",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type":
+                "application/json",
+            },
+            body: JSON.stringify({
+              title: video.title,
+              channelTitle:
+                video.channelTitle,
+              trendScore: 0,
+              momentum:
+                "Creator-selected reference",
+              freshness:
+                video.publishedAt ??
+                "Unknown",
+              opportunity:
+                "Direct YouTube video reference selected by the creator",
+              saturation: "Unknown",
+              clusterKeywords,
+              viewsPerHour,
+              engagementRate,
+            }),
+          }
+        );
+
+      const strategyData =
+        await strategyResponse.json();
+
+      if (!strategyResponse.ok) {
+        throw new Error(
+          strategyData?.error ??
+            "AI concept generation failed."
+        );
+      }
+
+      const projectResponse =
+        await fetch(
+          "/api/youtube/ai-studio/projects",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type":
+                "application/json",
+            },
+            body: JSON.stringify({
+              sourceType: "reference",
+              video: {
+                id: video.id,
+                title: video.title,
+                channelTitle:
+                  video.channelTitle,
+                trendScore: 0,
+                momentum:
+                  "Creator-selected reference",
+                freshness:
+                  video.publishedAt ??
+                  null,
+                opportunity:
+                  "Creator-selected reference",
+                saturation: null,
+                clusterKeywords,
+              },
+              strategy:
+                strategyData.strategy,
+            }),
+          }
+        );
+
+      const projectData =
+        await projectResponse.json();
+
+      if (!projectResponse.ok) {
+        throw new Error(
+          projectData?.error ??
+            "AI Studio project creation failed."
+        );
+      }
+
+      if (!projectData?.projectId) {
+        throw new Error(
+          "AI Studio did not return a project ID."
+        );
+      }
+
+      window.location.assign(
+        "/youtube/ai-studio/" +
+          projectData.projectId
+      );
+    } catch (error) {
+      setExplorerStudioError(
+        error instanceof Error
+          ? error.message
+          : "Could not create AI Studio project."
+      );
+    } finally {
+      setExplorerStudioCreatingId(
+        null
+      );
+    }
+  }
+
   function openResult(
     result: ExplorerResult
   ) {
@@ -2991,23 +3300,168 @@ export default function VideoExplorer() {
                   : "＋ Save"}
               </button>
 
-              <button
-                type="button"
-                className="secondaryButton"
-                onClick={() =>
-                  void copyVideoLink()
-                }
+              <div
                 style={{
-                  minHeight: "40px",
-                  padding: "9px 13px",
-                  borderRadius: "10px",
-                  whiteSpace: "nowrap",
+                  position: "relative",
                 }}
               >
-                {copied
-                  ? "Copied ✓"
-                  : "Copy link"}
-              </button>
+                <button
+                  type="button"
+                  className="secondaryButton"
+                  onClick={() => {
+                    setCopyActionsOpen(
+                      (current) =>
+                        !current
+                    );
+                    setExplorerStudioError(
+                      ""
+                    );
+                  }}
+                  aria-expanded={
+                    copyActionsOpen
+                  }
+                  style={{
+                    minHeight: "40px",
+                    padding: "9px 13px",
+                    borderRadius: "10px",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {copied
+                    ? "Copied ✓"
+                    : "Copy / use ▾"}
+                </button>
+
+                {copyActionsOpen && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      right: 0,
+                      bottom: "calc(100% + 8px)",
+                      zIndex: 30,
+                      width: "250px",
+                      padding: "8px",
+                      borderRadius: "14px",
+                      border:
+                        "1px solid rgba(15,23,42,0.12)",
+                      background: "#ffffff",
+                      boxShadow:
+                        "0 18px 45px rgba(15,23,42,0.18)",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void copyVideoLink();
+                        setCopyActionsOpen(
+                          false
+                        );
+                      }}
+                      style={{
+                        width: "100%",
+                        padding: "11px 12px",
+                        border:
+                          "1px solid rgba(148,163,184,0.18)",
+                        borderRadius: "10px",
+                        textAlign: "left",
+                        background:
+                          "rgba(248,250,252,0.96)",
+                        cursor: "pointer",
+                        fontWeight: 750,
+                      }}
+                    >
+                      Copy video link
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={
+                        explorerStudioCreatingId ===
+                        selectedVideo.id
+                      }
+                      onClick={() =>
+                        void openOrCreateExplorerProject(
+                          selectedVideo
+                        )
+                      }
+                      style={{
+                        width: "100%",
+                        marginTop: "4px",
+                        padding: "11px 12px",
+                        border:
+                          getExplorerPublishedVideoId(
+                            selectedVideo.id
+                          )
+                            ? "1px solid rgba(5,150,105,0.18)"
+                            : findExplorerStudioProject(
+                                  selectedVideo.id
+                                )
+                              ? "1px solid rgba(37,99,235,0.18)"
+                              : "1px solid rgba(124,58,237,0.18)",
+                        borderRadius: "10px",
+                        textAlign: "left",
+                        color:
+                          getExplorerPublishedVideoId(
+                            selectedVideo.id
+                          )
+                            ? "#047857"
+                            : findExplorerStudioProject(
+                                  selectedVideo.id
+                                )
+                              ? "#1d4ed8"
+                              : "#5b21b6",
+                        background:
+                          getExplorerPublishedVideoId(
+                            selectedVideo.id
+                          )
+                            ? "rgba(5,150,105,0.075)"
+                            : findExplorerStudioProject(
+                                  selectedVideo.id
+                                )
+                              ? "rgba(37,99,235,0.075)"
+                              : "rgba(124,58,237,0.075)",
+                        cursor:
+                          explorerStudioCreatingId ===
+                          selectedVideo.id
+                            ? "wait"
+                            : "pointer",
+                        fontWeight: 850,
+                      }}
+                    >
+                      {explorerStudioCreatingId ===
+                      selectedVideo.id
+                        ? "Creating AI Studio project..."
+                        : getExplorerPublishedVideoId(
+                              selectedVideo.id
+                            )
+                          ? "Published ✓ · Open Video ↗"
+                          : findExplorerStudioProject(
+                                selectedVideo.id
+                              )
+                            ? "In AI Studio ✓ · Open →"
+                            : "Create in AI Studio ✦"}
+                    </button>
+
+                    {explorerStudioError && (
+                      <div
+                        role="alert"
+                        style={{
+                          marginTop: "8px",
+                          padding: "8px 10px",
+                          borderRadius: "9px",
+                          color: "#b91c1c",
+                          background:
+                            "rgba(239,68,68,0.08)",
+                          fontSize: "11px",
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        {explorerStudioError}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <a
                 className="primaryButton"
