@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import VideoExplorerHome from "./VideoExplorerHome";
+import VideoExplorerLibrary from "./VideoExplorerLibrary";
 
 type ExplorerVideo = {
   type: "video";
@@ -79,6 +80,12 @@ const SAVED_KEY =
 
 const HISTORY_KEY =
   "brahma-video-explorer-history";
+
+const SAVED_PLAYLISTS_KEY =
+  "brahma-video-explorer-saved-playlists-v1";
+
+const SAVED_NAMES_KEY =
+  "brahma-video-explorer-custom-names-v1";
 
 const EXPLORER_STATE_KEY =
   "brahma-video-explorer-session-v1";
@@ -241,6 +248,36 @@ function loadYouTubePlayerApi() {
         }, 50);
     }
   );
+}
+
+function readStoredPlaylists(
+  key: string
+) {
+  try {
+    const raw =
+      window.localStorage.getItem(
+        key
+      );
+
+    if (!raw) {
+      return [];
+    }
+
+    const parsed = JSON.parse(raw);
+
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (item) =>
+            item &&
+            item.type ===
+              "playlist" &&
+            typeof item.id ===
+              "string"
+        )
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function identifyYouTubeInput(
@@ -500,6 +537,33 @@ export default function VideoExplorer() {
   const [history, setHistory] =
     useState<ExplorerVideo[]>([]);
 
+  const [
+    savedPlaylists,
+    setSavedPlaylists,
+  ] =
+    useState<ExplorerPlaylist[]>([]);
+
+  const [
+    pendingSaveItem,
+    setPendingSaveItem,
+  ] = useState<
+    | ExplorerVideo
+    | ExplorerPlaylist
+    | null
+  >(null);
+
+  const [
+    saveNameMode,
+    setSaveNameMode,
+  ] = useState<
+    "original" | "custom"
+  >("original");
+
+  const [
+    customSaveName,
+    setCustomSaveName,
+  ] = useState("");
+
   const [loading, setLoading] =
     useState(false);
 
@@ -698,9 +762,9 @@ export default function VideoExplorer() {
     libraryView,
     setLibraryView,
   ] =
-    useState<"saved" | "history">(
-      "saved"
-    );
+    useState<
+      "home" | "saved" | "history"
+    >("home");
 
   useEffect(() => {
     setSavedVideos(
@@ -709,6 +773,12 @@ export default function VideoExplorer() {
 
     setHistory(
       readStoredVideos(HISTORY_KEY)
+    );
+
+    setSavedPlaylists(
+      readStoredPlaylists(
+        SAVED_PLAYLISTS_KEY
+      )
     );
 
     try {
@@ -833,6 +903,19 @@ export default function VideoExplorer() {
             saved.activeFilterQuery
           );
         }
+
+        if (
+          saved.libraryView ===
+            "home" ||
+          saved.libraryView ===
+            "saved" ||
+          saved.libraryView ===
+            "history"
+        ) {
+          setLibraryView(
+            saved.libraryView
+          );
+        }
       }
     } catch {
       window.sessionStorage.removeItem(
@@ -862,6 +945,7 @@ export default function VideoExplorer() {
       channelPage,
       playlistPage,
       activeFilterQuery,
+      libraryView,
     };
 
     window.sessionStorage.setItem(
@@ -881,6 +965,7 @@ export default function VideoExplorer() {
     channelPage,
     playlistPage,
     activeFilterQuery,
+    libraryView,
     explorerStateHydrated,
   ]);
 
@@ -1052,6 +1137,23 @@ export default function VideoExplorer() {
       [savedVideos, selectedVideo]
     );
 
+  const selectedPlaylistIsSaved =
+    useMemo(
+      () =>
+        Boolean(
+          playlistPage &&
+            savedPlaylists.some(
+              (playlist) =>
+                playlist.id ===
+                playlistPage.playlist.id
+            )
+        ),
+      [
+        playlistPage,
+        savedPlaylists,
+      ]
+    );
+
   const filteredResults =
     useMemo(
       () => {
@@ -1116,6 +1218,161 @@ export default function VideoExplorer() {
     );
   }
 
+  function persistSavedPlaylists(
+    playlists: ExplorerPlaylist[]
+  ) {
+    const seen =
+      new Set<string>();
+
+    const next =
+      playlists.filter(
+        (playlist) => {
+          if (
+            !playlist.id ||
+            seen.has(playlist.id)
+          ) {
+            return false;
+          }
+
+          seen.add(playlist.id);
+          return true;
+        }
+      );
+
+    setSavedPlaylists(next);
+
+    window.localStorage.setItem(
+      SAVED_PLAYLISTS_KEY,
+      JSON.stringify(next)
+    );
+  }
+
+  function openSaveDialog(
+    item:
+      | ExplorerVideo
+      | ExplorerPlaylist
+  ) {
+    setPendingSaveItem(item);
+    setSaveNameMode("original");
+    setCustomSaveName(
+      item.title
+    );
+  }
+
+  function closeSaveDialog() {
+    setPendingSaveItem(null);
+    setSaveNameMode("original");
+    setCustomSaveName("");
+  }
+
+  function persistSavedName(
+    item:
+      | ExplorerVideo
+      | ExplorerPlaylist,
+    customName: string
+  ) {
+    try {
+      const raw =
+        window.localStorage.getItem(
+          SAVED_NAMES_KEY
+        );
+
+      const current =
+        raw
+          ? JSON.parse(raw)
+          : {};
+
+      const names =
+        current &&
+        typeof current ===
+          "object" &&
+        !Array.isArray(current)
+          ? current
+          : {};
+
+      const key =
+        item.type +
+        ":" +
+        item.id;
+
+      const nextName =
+        customName
+          .trim()
+          .slice(0, 80);
+
+      if (
+        nextName &&
+        nextName !== item.title
+      ) {
+        names[key] = nextName;
+      } else {
+        delete names[key];
+      }
+
+      window.localStorage.setItem(
+        SAVED_NAMES_KEY,
+        JSON.stringify(names)
+      );
+    } catch {
+      // Saving the item still succeeds.
+    }
+  }
+
+  function confirmSaveItem() {
+    if (!pendingSaveItem) {
+      return;
+    }
+
+    const chosenName =
+      saveNameMode === "custom"
+        ? customSaveName.trim()
+        : "";
+
+    if (
+      saveNameMode === "custom" &&
+      !chosenName
+    ) {
+      return;
+    }
+
+    if (
+      pendingSaveItem.type ===
+      "playlist"
+    ) {
+      persistSavedPlaylists([
+        pendingSaveItem,
+        ...savedPlaylists,
+      ]);
+    } else {
+      persistSaved([
+        pendingSaveItem,
+        ...savedVideos,
+      ]);
+    }
+
+    persistSavedName(
+      pendingSaveItem,
+      chosenName
+    );
+
+    closeSaveDialog();
+  }
+
+  function togglePlaylistSaved() {
+    if (!playlistPage) {
+      return;
+    }
+
+    if (selectedPlaylistIsSaved) {
+      setLibraryView("saved");
+      return;
+    }
+
+    openSaveDialog(
+      playlistPage.playlist
+    );
+  }
+
   function playVideo(
     video: ExplorerVideo
   ) {
@@ -1147,15 +1404,26 @@ export default function VideoExplorer() {
     );
 
     window.setTimeout(() => {
-      document
-        .getElementById(
+      const player =
+        document.getElementById(
           "brahma-video-player"
-        )
-        ?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-    }, 80);
+        );
+
+      if (!player) {
+        return;
+      }
+
+      const top =
+        player.getBoundingClientRect()
+          .top +
+        window.scrollY -
+        16;
+
+      window.scrollTo({
+        top: Math.max(0, top),
+        behavior: "smooth",
+      });
+    }, 120);
   }
 
   async function loadEndpoint(
@@ -1830,6 +2098,7 @@ export default function VideoExplorer() {
   ]);
 
   function openHome() {
+    setLibraryView("home");
     setQuery("");
     setLastSearchQuery("");
     setResults([]);
@@ -1859,21 +2128,13 @@ export default function VideoExplorer() {
     }
 
     if (selectedIsSaved) {
-      persistSaved(
-        savedVideos.filter(
-          (video) =>
-            video.id !==
-            selectedVideo.id
-        )
-      );
-
+      setLibraryView("saved");
       return;
     }
 
-    persistSaved([
-      selectedVideo,
-      ...savedVideos,
-    ]);
+    openSaveDialog(
+      selectedVideo
+    );
   }
 
   async function copyVideoLink() {
@@ -1913,7 +2174,7 @@ export default function VideoExplorer() {
   }
 
   const libraryVideos =
-    libraryView === "saved"
+    (libraryView as string) === "saved"
       ? savedVideos
       : history;
 
@@ -1922,8 +2183,444 @@ export default function VideoExplorer() {
     channelPage?.videos ??
     [];
 
+  if (libraryView !== "home") {
+    return (
+      <VideoExplorerLibrary
+        view={libraryView}
+        savedVideos={savedVideos}
+        savedPlaylists={
+          savedPlaylists
+        }
+        history={history}
+        onNavigate={(view) => {
+          if (view === "home") {
+            openHome();
+            return;
+          }
+
+          setLibraryView(view);
+        }}
+        onOpen={(item) => {
+          setLibraryView("home");
+
+          window.setTimeout(() => {
+            openResult(item);
+          }, 0);
+        }}
+        onRemove={(
+          item,
+          sourceView
+        ) => {
+          if (
+            sourceView ===
+            "history"
+          ) {
+            const next =
+              history.filter(
+                (video) =>
+                  video.id !==
+                  item.id
+              );
+
+            setHistory(next);
+
+            window.localStorage.setItem(
+              HISTORY_KEY,
+              JSON.stringify(next)
+            );
+
+            return;
+          }
+
+          if (
+            item.type ===
+            "playlist"
+          ) {
+            persistSavedPlaylists(
+              savedPlaylists.filter(
+                (playlist) =>
+                  playlist.id !==
+                  item.id
+              )
+            );
+
+            return;
+          }
+
+          persistSaved(
+            savedVideos.filter(
+              (video) =>
+                video.id !==
+                item.id
+            )
+          );
+        }}
+        onClearHistory={() => {
+          setHistory([]);
+
+          window.localStorage.removeItem(
+            HISTORY_KEY
+          );
+        }}
+      />
+    );
+  }
+
   return (
     <section className="contentSection">
+      {pendingSaveItem && (
+        <div
+          role="presentation"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10000,
+            display: "grid",
+            placeItems: "center",
+            padding: "20px",
+            background:
+              "rgba(15,23,42,0.62)",
+            backdropFilter:
+              "blur(7px)",
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-library-title"
+            style={{
+              width: "100%",
+              maxWidth: "460px",
+              overflow: "hidden",
+              borderRadius: "20px",
+              border:
+                "1px solid rgba(255,255,255,0.20)",
+              background: "#ffffff",
+              boxShadow:
+                "0 30px 90px rgba(15,23,42,0.38)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                padding: "18px 20px",
+                background:
+                  "linear-gradient(135deg, rgba(239,246,255,0.98), rgba(245,243,255,0.98))",
+                borderBottom:
+                  "1px solid rgba(99,102,241,0.12)",
+              }}
+            >
+              <div
+                style={{
+                  width: "42px",
+                  height: "42px",
+                  display: "grid",
+                  placeItems: "center",
+                  flex: "0 0 42px",
+                  borderRadius: "13px",
+                  color: "#2563eb",
+                  background:
+                    "rgba(37,99,235,0.12)",
+                  fontSize: "21px",
+                  fontWeight: 900,
+                }}
+              >
+                ＋
+              </div>
+
+              <div>
+                <span
+                  style={{
+                    display: "block",
+                    color: "#4f46e5",
+                    fontSize: "10px",
+                    fontWeight: 900,
+                    letterSpacing:
+                      "0.12em",
+                  }}
+                >
+                  SAVE TO LIBRARY
+                </span>
+
+                <h3
+                  id="save-library-title"
+                  style={{
+                    margin: "3px 0 0",
+                    color: "#0f172a",
+                    fontSize: "18px",
+                  }}
+                >
+                  Choose its library name
+                </h3>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Close save dialog"
+                onClick={
+                  closeSaveDialog
+                }
+                style={{
+                  width: "34px",
+                  height: "34px",
+                  display: "grid",
+                  placeItems: "center",
+                  marginLeft: "auto",
+                  borderRadius: "10px",
+                  border:
+                    "1px solid rgba(148,163,184,0.20)",
+                  color: "#64748b",
+                  background:
+                    "rgba(255,255,255,0.72)",
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: "20px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  padding: "10px",
+                  borderRadius: "13px",
+                  border:
+                    "1px solid rgba(148,163,184,0.16)",
+                  background: "#f8fafc",
+                }}
+              >
+                <img
+                  src={
+                    pendingSaveItem.thumbnail
+                  }
+                  alt=""
+                  style={{
+                    width: "104px",
+                    flex: "0 0 104px",
+                    aspectRatio: "16 / 9",
+                    objectFit: "cover",
+                    borderRadius: "9px",
+                    background: "#0f172a",
+                  }}
+                />
+
+                <div
+                  style={{
+                    minWidth: 0,
+                  }}
+                >
+                  <strong
+                    style={{
+                      display:
+                        "-webkit-box",
+                      overflow: "hidden",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient:
+                        "vertical",
+                      color: "#0f172a",
+                      fontSize: "13px",
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {
+                      pendingSaveItem.title
+                    }
+                  </strong>
+
+                  <small
+                    style={{
+                      display: "block",
+                      marginTop: "5px",
+                      color: "#64748b",
+                    }}
+                  >
+                    {
+                      pendingSaveItem.channelTitle
+                    }
+                  </small>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns:
+                    "repeat(2, minmax(0, 1fr))",
+                  gap: "9px",
+                  marginTop: "16px",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSaveNameMode(
+                      "original"
+                    )
+                  }
+                  style={{
+                    padding: "12px",
+                    borderRadius: "11px",
+                    border:
+                      saveNameMode ===
+                      "original"
+                        ? "1px solid #2563eb"
+                        : "1px solid rgba(148,163,184,0.22)",
+                    color:
+                      saveNameMode ===
+                      "original"
+                        ? "#1d4ed8"
+                        : "#475569",
+                    background:
+                      saveNameMode ===
+                      "original"
+                        ? "rgba(37,99,235,0.08)"
+                        : "#ffffff",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                >
+                  Keep original title
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSaveNameMode(
+                      "custom"
+                    )
+                  }
+                  style={{
+                    padding: "12px",
+                    borderRadius: "11px",
+                    border:
+                      saveNameMode ===
+                      "custom"
+                        ? "1px solid #7c3aed"
+                        : "1px solid rgba(148,163,184,0.22)",
+                    color:
+                      saveNameMode ===
+                      "custom"
+                        ? "#6d28d9"
+                        : "#475569",
+                    background:
+                      saveNameMode ===
+                      "custom"
+                        ? "rgba(124,58,237,0.08)"
+                        : "#ffffff",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                >
+                  Use custom name
+                </button>
+              </div>
+
+              {saveNameMode ===
+                "custom" && (
+                <div
+                  style={{
+                    marginTop: "14px",
+                  }}
+                >
+                  <label
+                    style={{
+                      display: "block",
+                      marginBottom: "6px",
+                      color: "#475569",
+                      fontSize: "11px",
+                      fontWeight: 900,
+                    }}
+                  >
+                    CUSTOM NAME
+                  </label>
+
+                  <input
+                    autoFocus
+                    value={
+                      customSaveName
+                    }
+                    maxLength={80}
+                    onChange={(event) =>
+                      setCustomSaveName(
+                        event.target.value
+                      )
+                    }
+                    onKeyDown={(event) => {
+                      if (
+                        event.key ===
+                        "Enter"
+                      ) {
+                        confirmSaveItem();
+                      }
+                    }}
+                    placeholder="Enter an easy-to-find name"
+                    style={{
+                      width: "100%",
+                      padding: "12px",
+                      borderRadius: "10px",
+                      border:
+                        "1px solid rgba(124,58,237,0.30)",
+                      boxSizing:
+                        "border-box",
+                      outline: "none",
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent:
+                  "flex-end",
+                gap: "9px",
+                padding:
+                  "14px 20px 18px",
+                borderTop:
+                  "1px solid rgba(148,163,184,0.12)",
+                background:
+                  "rgba(248,250,252,0.72)",
+              }}
+            >
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={
+                  closeSaveDialog
+                }
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                className="primaryButton"
+                disabled={
+                  saveNameMode ===
+                    "custom" &&
+                  !customSaveName.trim()
+                }
+                onClick={
+                  confirmSaveItem
+                }
+              >
+                Save item
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {!fullResultsView && (
       <div
         className="pageIntro"
@@ -1959,17 +2656,41 @@ export default function VideoExplorer() {
             flexWrap: "wrap",
           }}
         >
-          <button
-            type="button"
-            className="secondaryButton"
-            onClick={openHome}
-            style={{
-              flex: "0 0 auto",
-              padding: "12px 16px",
-            }}
-          >
-            Home
-          </button>
+          {(
+            [
+              ["home", "Home"],
+              ["saved", "Saved"],
+              ["history", "History"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className="secondaryButton"
+              onClick={() => {
+                if (id === "home") {
+                  openHome();
+                  return;
+                }
+
+                setLibraryView(id);
+              }}
+              style={{
+                flex: "0 0 auto",
+                padding: "12px 15px",
+                color:
+                  (libraryView as string) === id
+                    ? "#ffffff"
+                    : undefined,
+                background:
+                  (libraryView as string) === id
+                    ? "linear-gradient(135deg, #2563eb, #7c3aed)"
+                    : undefined,
+              }}
+            >
+              {label}
+            </button>
+          ))}
 
           <input
             value={query}
@@ -2023,17 +2744,6 @@ export default function VideoExplorer() {
         )}
       </div>
       )}
-
-      {!lastSearchQuery &&
-        results.length === 0 &&
-        previewResults.length === 0 &&
-        !channelPage &&
-        !playlistPage &&
-        !fullResultsView && (
-          <VideoExplorerHome
-            onPlay={playVideo}
-          />
-        )}
 
       {selectedVideo && (
         <section
@@ -2127,78 +2837,140 @@ export default function VideoExplorer() {
           <div
             style={{
               display: "flex",
+              alignItems: "center",
               justifyContent:
                 "space-between",
-              gap: "16px",
-              marginTop: "17px",
+              gap: "18px",
+              marginTop: "15px",
+              padding: "2px 2px 0",
               flexWrap: "wrap",
             }}
           >
             <div
               style={{
-                flex: "1 1 480px",
+                flex: "1 1 520px",
+                minWidth: 0,
               }}
             >
-              <span className="cardEyebrow">
+              <span
+                className="cardEyebrow"
+                style={{
+                  display: "block",
+                  marginBottom: "6px",
+                  color:
+                    "rgba(71,85,105,0.72)",
+                }}
+              >
                 NOW PLAYING
               </span>
 
               <h3
+                title={
+                  selectedVideo.title
+                }
                 style={{
-                  margin:
-                    "7px 0 7px",
-                  fontSize: "21px",
+                  display:
+                    "-webkit-box",
+                  margin: 0,
+                  overflow: "hidden",
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient:
+                    "vertical",
+                  color: "#0f172a",
+                  fontSize:
+                    "clamp(17px, 2vw, 22px)",
                   lineHeight: 1.35,
+                  letterSpacing:
+                    "-0.01em",
                 }}
               >
                 {selectedVideo.title}
               </h3>
 
-              <button
-                type="button"
-                onClick={() =>
-                  void openChannel(
-                    selectedVideo.channelId
-                  )
-                }
-                disabled={
-                  !selectedVideo.channelId
-                }
+              <div
                 style={{
-                  padding: 0,
-                  border: 0,
-                  background:
-                    "transparent",
-                  cursor:
-                    selectedVideo.channelId
-                      ? "pointer"
-                      : "default",
-                  fontWeight: 800,
-                  color: "#2563eb",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "7px",
+                  marginTop: "8px",
+                  flexWrap: "wrap",
+                  color: "#64748b",
+                  fontSize: "13px",
                 }}
               >
-                {
-                  selectedVideo.channelTitle
-                }
-              </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void openChannel(
+                      selectedVideo.channelId
+                    )
+                  }
+                  disabled={
+                    !selectedVideo.channelId
+                  }
+                  style={{
+                    padding: 0,
+                    border: 0,
+                    color: "#2563eb",
+                    background:
+                      "transparent",
+                    fontSize: "13px",
+                    fontWeight: 800,
+                    cursor:
+                      selectedVideo.channelId
+                        ? "pointer"
+                        : "default",
+                  }}
+                >
+                  {
+                    selectedVideo.channelTitle
+                  }
+                </button>
 
-              <span
-                style={{
-                  marginLeft: "8px",
-                  opacity: 0.65,
-                }}
-              >
-                ·{" "}
-                {formatNumber(
-                  selectedVideo.views
-                )}{" "}
-                views
-              </span>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    opacity: 0.45,
+                  }}
+                >
+                  •
+                </span>
+
+                <span>
+                  {formatNumber(
+                    selectedVideo.views
+                  )}{" "}
+                  views
+                </span>
+
+                <span
+                  style={{
+                    padding:
+                      "4px 7px",
+                    borderRadius:
+                      "999px",
+                    color: "#475569",
+                    background:
+                      "rgba(148,163,184,0.12)",
+                    fontSize: "10px",
+                    fontWeight: 900,
+                    letterSpacing:
+                      "0.06em",
+                  }}
+                >
+                  {isShortVideo(
+                    selectedVideo
+                  )
+                    ? "SHORTS"
+                    : "VIDEO"}
+                </span>
+              </div>
             </div>
 
             <div
               style={{
                 display: "flex",
+                alignItems: "center",
                 gap: "8px",
                 flexWrap: "wrap",
               }}
@@ -2207,10 +2979,16 @@ export default function VideoExplorer() {
                 type="button"
                 className="secondaryButton"
                 onClick={toggleSaved}
+                style={{
+                  minHeight: "40px",
+                  padding: "9px 13px",
+                  borderRadius: "10px",
+                  whiteSpace: "nowrap",
+                }}
               >
                 {selectedIsSaved
                   ? "Saved ✓"
-                  : "Save video"}
+                  : "＋ Save"}
               </button>
 
               <button
@@ -2219,6 +2997,12 @@ export default function VideoExplorer() {
                 onClick={() =>
                   void copyVideoLink()
                 }
+                style={{
+                  minHeight: "40px",
+                  padding: "9px 13px",
+                  borderRadius: "10px",
+                  whiteSpace: "nowrap",
+                }}
               >
                 {copied
                   ? "Copied ✓"
@@ -2227,19 +3011,47 @@ export default function VideoExplorer() {
 
               <a
                 className="primaryButton"
-                href={`https://www.youtube.com/watch?v=${selectedVideo.id}`}
+                href={
+                  "https://www.youtube.com/watch?v=" +
+                  selectedVideo.id
+                }
                 target="_blank"
                 rel="noreferrer"
                 style={{
+                  minHeight: "40px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent:
+                    "center",
+                  boxSizing:
+                    "border-box",
+                  padding: "9px 14px",
+                  borderRadius: "10px",
                   textDecoration: "none",
+                  whiteSpace: "nowrap",
+                  background:
+                    "linear-gradient(135deg, #dc2626, #b91c1c)",
+                  boxShadow:
+                    "0 8px 20px rgba(220,38,38,0.18)",
                 }}
               >
-                YouTube ↗
+                Watch on YouTube ↗
               </a>
             </div>
           </div>
         </section>
       )}
+
+      {!lastSearchQuery &&
+        results.length === 0 &&
+        previewResults.length === 0 &&
+        !channelPage &&
+        !playlistPage &&
+        !fullResultsView && (
+          <VideoExplorerHome
+            onPlay={playVideo}
+          />
+        )}
 
       {playlistPage && (
         <section
@@ -3553,6 +4365,23 @@ export default function VideoExplorer() {
                     ? "Videos in this playlist"
                     : "Latest from this channel"}
                 </h2>
+
+                {playlistPage && (
+                  <button
+                    type="button"
+                    className="secondaryButton"
+                    onClick={
+                      togglePlaylistSaved
+                    }
+                    style={{
+                      marginTop: "8px",
+                    }}
+                  >
+                    {selectedPlaylistIsSaved
+                      ? "Playlist saved ✓"
+                      : "Save playlist"}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -3648,10 +4477,7 @@ export default function VideoExplorer() {
       <section
         style={{
           marginTop: "32px",
-          display:
-            fullResultsView
-              ? "none"
-              : "block",
+          display: "none",
         }}
       >
         <div
@@ -3713,12 +4539,12 @@ export default function VideoExplorer() {
                   fontWeight:
                     800,
                   color:
-                    libraryView ===
+                    (libraryView as string) ===
                     id
                       ? "#ffffff"
                       : "#475569",
                   background:
-                    libraryView ===
+                    (libraryView as string) ===
                     id
                       ? "linear-gradient(135deg, #2563eb, #7c3aed)"
                       : "transparent",
@@ -3738,7 +4564,7 @@ export default function VideoExplorer() {
             }}
           >
             <h3>
-              {libraryView === "saved"
+              {(libraryView as string) === "saved"
                 ? "No saved videos yet."
                 : "No watch history yet."}
             </h3>

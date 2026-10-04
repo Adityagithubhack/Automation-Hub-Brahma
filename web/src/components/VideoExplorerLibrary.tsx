@@ -1,0 +1,1513 @@
+"use client";
+
+import {
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+type LibraryVideo = {
+  type: "video";
+  id: string;
+  title: string;
+  description: string;
+  channelTitle: string;
+  channelId: string;
+  publishedAt: string | null;
+  thumbnail: string;
+  duration: string | null;
+  views: number;
+  likes: number;
+  comments: number;
+};
+
+type LibraryPlaylist = {
+  type: "playlist";
+  id: string;
+  title: string;
+  description: string;
+  channelTitle: string;
+  channelId: string;
+  publishedAt: string | null;
+  thumbnail: string;
+  itemCount: number;
+};
+
+type LibraryItem =
+  | LibraryVideo
+  | LibraryPlaylist;
+
+type LibraryView =
+  | "saved"
+  | "history";
+
+const SAVED_NAMES_KEY =
+  "brahma-video-explorer-custom-names-v1";
+
+const LIBRARY_STATE_KEY =
+  "brahma-video-explorer-library-state-v1";
+
+type LibraryFilter =
+  | "all"
+  | "video"
+  | "shorts"
+  | "playlist";
+
+type Props = {
+  view: LibraryView;
+  savedVideos: LibraryVideo[];
+  savedPlaylists: LibraryPlaylist[];
+  history: LibraryVideo[];
+  onNavigate: (
+    view: "home" | LibraryView
+  ) => void;
+  onOpen: (item: LibraryItem) => void;
+  onRemove: (
+    item: LibraryItem,
+    source: LibraryView
+  ) => void;
+  onClearHistory: () => void;
+};
+
+function durationSeconds(
+  duration: string | null
+) {
+  if (!duration) return 0;
+
+  const match =
+    /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(
+      duration
+    );
+
+  if (!match) return 0;
+
+  return (
+    Number(match[1] ?? 0) * 3600 +
+    Number(match[2] ?? 0) * 60 +
+    Number(match[3] ?? 0)
+  );
+}
+
+function isShort(
+  item: LibraryItem
+) {
+  return (
+    item.type === "video" &&
+    durationSeconds(item.duration) > 0 &&
+    durationSeconds(item.duration) < 240
+  );
+}
+
+function formatNumber(value: number) {
+  return new Intl.NumberFormat(
+    "en-IN",
+    {
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }
+  ).format(value);
+}
+
+export default function VideoExplorerLibrary({
+  view,
+  savedVideos,
+  savedPlaylists,
+  history,
+  onNavigate,
+  onOpen,
+  onRemove,
+  onClearHistory,
+}: Props) {
+  const [search, setSearch] =
+    useState("");
+
+  const [filter, setFilter] =
+    useState<LibraryFilter>("all");
+
+  const [
+    loadedLibraryView,
+    setLoadedLibraryView,
+  ] = useState<LibraryView | null>(
+    null
+  );
+
+  const [
+    customNames,
+    setCustomNames,
+  ] = useState<
+    Record<string, string>
+  >({});
+
+  const [
+    editingKey,
+    setEditingKey,
+  ] = useState<string | null>(
+    null
+  );
+
+  const [
+    editingName,
+    setEditingName,
+  ] = useState("");
+
+  const [
+    pendingRemoval,
+    setPendingRemoval,
+  ] =
+    useState<LibraryItem | null>(
+      null
+    );
+
+  const [
+    confirmClearHistory,
+    setConfirmClearHistory,
+  ] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw =
+        window.localStorage.getItem(
+          SAVED_NAMES_KEY
+        );
+
+      if (raw) {
+        const parsed =
+          JSON.parse(raw);
+
+        if (
+          parsed &&
+          typeof parsed ===
+            "object" &&
+          !Array.isArray(parsed)
+        ) {
+          setCustomNames(parsed);
+        }
+      }
+    } catch {
+      window.localStorage.removeItem(
+        SAVED_NAMES_KEY
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const raw =
+        window.sessionStorage.getItem(
+          LIBRARY_STATE_KEY
+        );
+
+      const saved =
+        raw
+          ? JSON.parse(raw)
+          : {};
+
+      const viewState =
+        saved?.[view];
+
+      const nextSearch =
+        typeof viewState?.search ===
+          "string"
+          ? viewState.search
+          : "";
+
+      const nextFilter =
+        viewState?.filter ===
+          "video" ||
+        viewState?.filter ===
+          "shorts" ||
+        viewState?.filter ===
+          "playlist"
+          ? viewState.filter
+          : "all";
+
+      setSearch(nextSearch);
+
+      setFilter(
+        view === "history" &&
+        nextFilter === "playlist"
+          ? "all"
+          : nextFilter
+      );
+    } catch {
+      setSearch("");
+      setFilter("all");
+    } finally {
+      setLoadedLibraryView(view);
+    }
+  }, [view]);
+
+  useEffect(() => {
+    if (
+      loadedLibraryView !== view
+    ) {
+      return;
+    }
+
+    try {
+      const raw =
+        window.sessionStorage.getItem(
+          LIBRARY_STATE_KEY
+        );
+
+      const saved =
+        raw
+          ? JSON.parse(raw)
+          : {};
+
+      window.sessionStorage.setItem(
+        LIBRARY_STATE_KEY,
+        JSON.stringify({
+          ...saved,
+          [view]: {
+            search,
+            filter,
+          },
+        })
+      );
+    } catch {
+      // Library state is optional.
+    }
+  }, [
+    view,
+    search,
+    filter,
+    loadedLibraryView,
+  ]);
+
+  const items =
+    view === "saved"
+      ? [
+          ...savedVideos,
+          ...savedPlaylists,
+        ]
+      : history;
+
+  const filteredItems =
+    useMemo(() => {
+      const normalized =
+        search.trim().toLowerCase();
+
+      return items.filter((item) => {
+        if (
+          filter === "video" &&
+          (item.type !== "video" ||
+            isShort(item))
+        ) {
+          return false;
+        }
+
+        if (
+          filter === "shorts" &&
+          !isShort(item)
+        ) {
+          return false;
+        }
+
+        if (
+          filter === "playlist" &&
+          item.type !== "playlist"
+        ) {
+          return false;
+        }
+
+        if (!normalized) {
+          return true;
+        }
+
+        const itemKey =
+          item.type + ":" + item.id;
+
+        const searchable = [
+          customNames[itemKey] ?? "",
+          item.title,
+          item.description,
+          item.channelTitle,
+        ]
+          .join(" ")
+          .toLowerCase();
+
+        return searchable.includes(
+          normalized
+        );
+      });
+    }, [
+      items,
+      filter,
+      search,
+      customNames,
+    ]);
+
+  function itemKey(
+    item: LibraryItem
+  ) {
+    return (
+      item.type + ":" + item.id
+    );
+  }
+
+  function persistCustomNames(
+    next: Record<string, string>
+  ) {
+    setCustomNames(next);
+
+    window.localStorage.setItem(
+      SAVED_NAMES_KEY,
+      JSON.stringify(next)
+    );
+  }
+
+  function beginRename(
+    item: LibraryItem
+  ) {
+    const key = itemKey(item);
+
+    setEditingKey(key);
+
+    setEditingName(
+      customNames[key] ??
+        item.title
+    );
+  }
+
+  function cancelRename() {
+    setEditingKey(null);
+    setEditingName("");
+  }
+
+  function saveCustomName(
+    item: LibraryItem
+  ) {
+    const key = itemKey(item);
+
+    const value =
+      editingName.trim().slice(
+        0,
+        80
+      );
+
+    const next = {
+      ...customNames,
+    };
+
+    if (
+      !value ||
+      value === item.title
+    ) {
+      delete next[key];
+    } else {
+      next[key] = value;
+    }
+
+    persistCustomNames(next);
+    cancelRename();
+  }
+
+  function removeItem(
+    item: LibraryItem
+  ) {
+    if (view === "saved") {
+      const key = itemKey(item);
+
+      if (customNames[key]) {
+        const next = {
+          ...customNames,
+        };
+
+        delete next[key];
+
+        persistCustomNames(next);
+      }
+    }
+
+    onRemove(item, view);
+  }
+
+  return (
+    <section className="contentSection">
+      <div
+        style={{
+          display: "flex",
+          justifyContent:
+            "space-between",
+          alignItems: "center",
+          gap: "14px",
+          flexWrap: "wrap",
+          marginBottom: "20px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            gap: "7px",
+            padding: "5px",
+            borderRadius: "14px",
+            background:
+              "rgba(148,163,184,0.10)",
+            border:
+              "1px solid rgba(148,163,184,0.12)",
+          }}
+        >
+          {(
+            [
+              ["home", "Home"],
+              ["saved", "Saved"],
+              ["history", "History"],
+            ] as const
+          ).map(([id, label]) => {
+            const active =
+              id === view;
+
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() =>
+                  onNavigate(id)
+                }
+                style={{
+                  padding:
+                    "9px 15px",
+                  border: 0,
+                  borderRadius:
+                    "10px",
+                  color: active
+                    ? "#ffffff"
+                    : "#475569",
+                  background: active
+                    ? "linear-gradient(135deg, #2563eb, #7c3aed)"
+                    : "transparent",
+                  fontSize: "12px",
+                  fontWeight: 900,
+                  cursor: "pointer",
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {view === "history" &&
+          history.length > 0 && (
+            <button
+              type="button"
+              className="secondaryButton"
+              onClick={() =>
+                setConfirmClearHistory(
+                  true
+                )
+              }
+            >
+              Clear history
+            </button>
+          )}
+      </div>
+
+      <div
+        style={{
+          padding: "24px",
+          borderRadius: "22px",
+          background:
+            "linear-gradient(135deg, rgba(37,99,235,0.09), rgba(124,58,237,0.07))",
+          border:
+            "1px solid rgba(37,99,235,0.13)",
+        }}
+      >
+        <span className="cardEyebrow">
+          {view === "saved"
+            ? "YOUR LIBRARY"
+            : "WATCH ACTIVITY"}
+        </span>
+
+        <h2
+          style={{
+            margin:
+              "8px 0 6px",
+          }}
+        >
+          {view === "saved"
+            ? "Saved items"
+            : "Watch history"}
+        </h2>
+
+        <p
+          style={{
+            margin: 0,
+            opacity: 0.7,
+          }}
+        >
+          {view === "saved"
+            ? "Find and manage your saved videos, Shorts and playlists."
+            : "Videos you recently watched inside Brahma."}
+        </p>
+
+        <input
+          type="search"
+          value={search}
+          onChange={(event) =>
+            setSearch(
+              event.target.value
+            )
+          }
+          placeholder={
+            view === "saved"
+              ? "Search saved items"
+              : "Search watch history"
+          }
+          style={{
+            width: "100%",
+            marginTop: "18px",
+            padding: "13px 15px",
+            borderRadius: "12px",
+            border:
+              "1px solid rgba(148,163,184,0.28)",
+            background: "#ffffff",
+            fontSize: "14px",
+            outline: "none",
+            boxSizing:
+              "border-box",
+          }}
+        />
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: "8px",
+          marginTop: "18px",
+          overflowX: "auto",
+          paddingBottom: "6px",
+        }}
+      >
+        {(
+          view === "saved"
+            ? ([
+                ["all", "All"],
+                ["video", "Videos"],
+                ["shorts", "Shorts"],
+                [
+                  "playlist",
+                  "Playlists",
+                ],
+              ] as const)
+            : ([
+                ["all", "All"],
+                ["video", "Videos"],
+                ["shorts", "Shorts"],
+              ] as const)
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() =>
+              setFilter(id)
+            }
+            style={{
+              flex: "0 0 auto",
+              padding: "8px 13px",
+              borderRadius: "9px",
+              border:
+                filter === id
+                  ? "1px solid #0f172a"
+                  : "1px solid rgba(148,163,184,0.20)",
+              color:
+                filter === id
+                  ? "#ffffff"
+                  : "#475569",
+              background:
+                filter === id
+                  ? "#0f172a"
+                  : "#ffffff",
+              fontSize: "12px",
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div
+        style={{
+          marginTop: "8px",
+          marginBottom: "15px",
+          color: "#64748b",
+          fontSize: "12px",
+          fontWeight: 700,
+        }}
+      >
+        {filteredItems.length}{" "}
+        {filteredItems.length === 1
+          ? "item"
+          : "items"}
+      </div>
+
+      {filteredItems.length === 0 ? (
+        <div className="youtubeComingSoon">
+          <h3>
+            {search
+              ? "No matching items found."
+              : view === "saved"
+                ? "Nothing saved yet."
+                : "No watch history yet."}
+          </h3>
+
+          <p>
+            {search
+              ? "Try another title, channel or keyword."
+              : "Open content in Video Explorer to build this library."}
+          </p>
+        </div>
+      ) : (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns:
+              view === "history"
+                ? "minmax(0, 1fr)"
+                : "repeat(auto-fill, minmax(230px, 1fr))",
+            gap:
+              view === "history"
+                ? "12px"
+                : "18px",
+            alignItems: "start",
+          }}
+        >
+          {filteredItems.map(
+            (item) => (
+              <article
+                key={
+                  item.type +
+                  "-" +
+                  item.id
+                }
+                style={{
+                  display:
+                    view === "history"
+                      ? "flex"
+                      : "block",
+                  alignItems:
+                    view === "history"
+                      ? "center"
+                      : undefined,
+                  minWidth: 0,
+                  overflow: "hidden",
+                  borderRadius:
+                    "16px",
+                  border:
+                    "1px solid rgba(148,163,184,0.18)",
+                  background:
+                    "#ffffff",
+                  boxShadow:
+                    "0 10px 28px rgba(15,23,42,0.05)",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpen(item)
+                  }
+                  style={{
+                    display:
+                      view === "history"
+                        ? "flex"
+                        : "block",
+                    alignItems:
+                      view === "history"
+                        ? "center"
+                        : undefined,
+                    flex:
+                      view === "history"
+                        ? "1 1 auto"
+                        : undefined,
+                    minWidth: 0,
+                    width: "100%",
+                    padding: 0,
+                    border: 0,
+                    textAlign:
+                      "left",
+                    background:
+                      "transparent",
+                    cursor:
+                      "pointer",
+                  }}
+                >
+                  <div
+                    style={{
+                      position:
+                        "relative",
+                      flex:
+                        view === "history"
+                          ? "0 0 220px"
+                          : undefined,
+                      width:
+                        view === "history"
+                          ? "220px"
+                          : "100%",
+                      aspectRatio:
+                        view === "history"
+                          ? "16 / 9"
+                          : isShort(item)
+                            ? "9 / 16"
+                            : "16 / 9",
+                      maxHeight:
+                        view === "saved" &&
+                        isShort(item)
+                          ? "390px"
+                          : undefined,
+                      overflow:
+                        "hidden",
+                      background:
+                        "#0f172a",
+                    }}
+                  >
+                    <img
+                      src={item.thumbnail}
+                      data-fallback={
+                        item.thumbnail
+                      }
+                      onError={(event) => {
+                        const fallback =
+                          event.currentTarget
+                            .dataset.fallback;
+
+                        if (
+                          fallback &&
+                          event.currentTarget
+                            .src !== fallback
+                        ) {
+                          event.currentTarget.src =
+                            fallback;
+                        }
+                      }}
+                      alt={
+                        item.title
+                      }
+                      loading="lazy"
+                      style={{
+                        width: "100%",
+                        height:
+                          "100%",
+                        objectFit:
+                          "cover",
+                      }}
+                    />
+
+                    <span
+                      style={{
+                        position:
+                          "absolute",
+                        left: "9px",
+                        top: "9px",
+                        padding:
+                          "5px 8px",
+                        borderRadius:
+                          "7px",
+                        color:
+                          "#ffffff",
+                        background:
+                          item.type ===
+                          "playlist"
+                            ? "#7c3aed"
+                            : isShort(
+                                  item
+                                )
+                              ? "#dc2626"
+                              : "rgba(0,0,0,0.78)",
+                        fontSize:
+                          "10px",
+                        fontWeight:
+                          900,
+                      }}
+                    >
+                      {item.type ===
+                      "playlist"
+                        ? "PLAYLIST"
+                        : isShort(
+                              item
+                            )
+                          ? "SHORTS"
+                          : "VIDEO"}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      flex:
+                        view === "history"
+                          ? "1 1 auto"
+                          : undefined,
+                      minWidth: 0,
+                      padding:
+                        view === "history"
+                          ? "14px 16px"
+                          : "13px 13px 8px",
+                    }}
+                  >
+                    <strong
+                      style={{
+                        display:
+                          "-webkit-box",
+                        overflow:
+                          "hidden",
+                        WebkitLineClamp:
+                          2,
+                        WebkitBoxOrient:
+                          "vertical",
+                        lineHeight:
+                          1.4,
+                      }}
+                    >
+                      {customNames[
+                        itemKey(item)
+                      ] ?? item.title}
+                    </strong>
+
+                    {customNames[
+                      itemKey(item)
+                    ] && (
+                      <small
+                        title={
+                          item.title
+                        }
+                        style={{
+                          display:
+                            "-webkit-box",
+                          marginTop:
+                            "5px",
+                          overflow:
+                            "hidden",
+                          WebkitLineClamp:
+                            1,
+                          WebkitBoxOrient:
+                            "vertical",
+                          color:
+                            "#94a3b8",
+                          fontSize:
+                            "11px",
+                        }}
+                      >
+                        Original:{" "}
+                        {item.title}
+                      </small>
+                    )}
+
+                    <small
+                      style={{
+                        display:
+                          "block",
+                        marginTop:
+                          "7px",
+                        color:
+                          "#64748b",
+                      }}
+                    >
+                      {
+                        item.channelTitle
+                      }
+                      {" · "}
+                      {item.type ===
+                      "playlist"
+                        ? item.itemCount +
+                          " videos"
+                        : formatNumber(
+                            item.views
+                          ) +
+                          " views"}
+                    </small>
+                  </div>
+                </button>
+
+                {view === "saved" &&
+                  editingKey ===
+                    itemKey(item) && (
+                    <div
+                      style={{
+                        padding:
+                          "10px 13px",
+                        borderTop:
+                          "1px solid rgba(148,163,184,0.14)",
+                        background:
+                          "rgba(248,250,252,0.92)",
+                      }}
+                    >
+                      <label
+                        style={{
+                          display:
+                            "block",
+                          marginBottom:
+                            "6px",
+                          color:
+                            "#475569",
+                          fontSize:
+                            "11px",
+                          fontWeight:
+                            900,
+                        }}
+                      >
+                        CUSTOM LIBRARY NAME
+                      </label>
+
+                      <input
+                        autoFocus
+                        value={
+                          editingName
+                        }
+                        maxLength={80}
+                        onChange={(
+                          event
+                        ) =>
+                          setEditingName(
+                            event
+                              .target
+                              .value
+                          )
+                        }
+                        onKeyDown={(
+                          event
+                        ) => {
+                          if (
+                            event.key ===
+                            "Enter"
+                          ) {
+                            saveCustomName(
+                              item
+                            );
+                          }
+
+                          if (
+                            event.key ===
+                            "Escape"
+                          ) {
+                            cancelRename();
+                          }
+                        }}
+                        placeholder="Enter a custom name"
+                        style={{
+                          width:
+                            "100%",
+                          padding:
+                            "10px 11px",
+                          borderRadius:
+                            "9px",
+                          border:
+                            "1px solid rgba(148,163,184,0.30)",
+                          boxSizing:
+                            "border-box",
+                          outline:
+                            "none",
+                        }}
+                      />
+
+                      <div
+                        style={{
+                          display:
+                            "flex",
+                          gap: "7px",
+                          marginTop:
+                            "8px",
+                          flexWrap:
+                            "wrap",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="primaryButton"
+                          onClick={() =>
+                            saveCustomName(
+                              item
+                            )
+                          }
+                          style={{
+                            padding:
+                              "7px 11px",
+                          }}
+                        >
+                          Save name
+                        </button>
+
+                        <button
+                          type="button"
+                          className="secondaryButton"
+                          onClick={
+                            cancelRename
+                          }
+                          style={{
+                            padding:
+                              "7px 11px",
+                          }}
+                        >
+                          Cancel
+                        </button>
+
+                        {customNames[
+                          itemKey(item)
+                        ] && (
+                          <button
+                            type="button"
+                            className="secondaryButton"
+                            onClick={() => {
+                              const next = {
+                                ...customNames,
+                              };
+
+                              delete next[
+                                itemKey(
+                                  item
+                                )
+                              ];
+
+                              persistCustomNames(
+                                next
+                              );
+
+                              cancelRename();
+                            }}
+                            style={{
+                              padding:
+                                "7px 11px",
+                              color:
+                                "#b91c1c",
+                            }}
+                          >
+                            Reset name
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection:
+                      view === "history"
+                        ? "column"
+                        : "row",
+                    justifyContent:
+                      view === "history"
+                        ? "center"
+                        : "space-between",
+                    alignItems:
+                      view === "history"
+                        ? "stretch"
+                        : "center",
+                    flex:
+                      view === "history"
+                        ? "0 0 auto"
+                        : undefined,
+                    gap: "8px",
+                    padding:
+                      view === "history"
+                        ? "12px"
+                        : "6px 13px 13px",
+                    borderLeft:
+                      view === "history"
+                        ? "1px solid rgba(148,163,184,0.14)"
+                        : undefined,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="secondaryButton"
+                    onClick={() =>
+                      onOpen(item)
+                    }
+                    style={{
+                      padding:
+                        "7px 11px",
+                    }}
+                  >
+                    Open
+                  </button>
+
+                  {view === "saved" && (
+                    <button
+                      type="button"
+                      className="secondaryButton"
+                      onClick={() =>
+                        beginRename(
+                          item
+                        )
+                      }
+                      style={{
+                        padding:
+                          "7px 11px",
+                      }}
+                    >
+                      Rename
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingRemoval(
+                        item
+                      )
+                    }
+                    style={{
+                      padding:
+                        "7px 11px",
+                      borderRadius:
+                        "9px",
+                      border:
+                        "1px solid rgba(220,38,38,0.18)",
+                      color:
+                        "#b91c1c",
+                      background:
+                        "rgba(254,242,242,0.82)",
+                      fontSize:
+                        "12px",
+                      fontWeight:
+                        800,
+                      cursor:
+                        "pointer",
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </article>
+            )
+          )}
+        </div>
+      )}
+      {(pendingRemoval ||
+        confirmClearHistory) && (
+        <div
+          role="presentation"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10000,
+            display: "grid",
+            placeItems: "center",
+            padding: "20px",
+            background:
+              "rgba(15,23,42,0.62)",
+            backdropFilter:
+              "blur(7px)",
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="library-warning-title"
+            style={{
+              position: "relative",
+              width: "100%",
+              maxWidth: "420px",
+              overflow: "hidden",
+              borderRadius: "20px",
+              border:
+                "1px solid rgba(255,255,255,0.20)",
+              background: "#ffffff",
+              boxShadow:
+                "0 30px 90px rgba(15,23,42,0.38)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                padding: "18px 20px",
+                background:
+                  "linear-gradient(135deg, rgba(254,242,242,0.96), rgba(255,247,237,0.96))",
+                borderBottom:
+                  "1px solid rgba(248,113,113,0.12)",
+              }}
+            >
+              <div
+                style={{
+                  width: "42px",
+                  height: "42px",
+                  flex: "0 0 42px",
+                  display: "grid",
+                  placeItems: "center",
+                  borderRadius: "13px",
+                  color: "#b45309",
+                  background:
+                    "rgba(245,158,11,0.14)",
+                  fontSize: "21px",
+                  fontWeight: 900,
+                }}
+              >
+                ⚠
+              </div>
+
+              <div
+                style={{
+                  minWidth: 0,
+                }}
+              >
+                <span
+                  style={{
+                    display: "block",
+                    color: "#b91c1c",
+                    fontSize: "10px",
+                    fontWeight: 900,
+                    letterSpacing:
+                      "0.12em",
+                  }}
+                >
+                  CONFIRM ACTION
+                </span>
+
+                <h3
+                  id="library-warning-title"
+                  style={{
+                    margin: "3px 0 0",
+                    color: "#0f172a",
+                    fontSize: "18px",
+                    lineHeight: 1.3,
+                  }}
+                >
+                  {confirmClearHistory
+                    ? "Clear watch history?"
+                    : view === "saved"
+                      ? "Remove saved item?"
+                      : "Remove from history?"}
+                </h3>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Close warning"
+                onClick={() => {
+                  setPendingRemoval(
+                    null
+                  );
+
+                  setConfirmClearHistory(
+                    false
+                  );
+                }}
+                style={{
+                  width: "34px",
+                  height: "34px",
+                  flex: "0 0 34px",
+                  display: "grid",
+                  placeItems: "center",
+                  marginLeft: "auto",
+                  borderRadius: "10px",
+                  border:
+                    "1px solid rgba(148,163,184,0.20)",
+                  color: "#64748b",
+                  background:
+                    "rgba(255,255,255,0.72)",
+                  fontSize: "16px",
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: "20px",
+              }}
+            >
+              {pendingRemoval && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "12px",
+                    padding: "10px",
+                    borderRadius: "13px",
+                    border:
+                      "1px solid rgba(148,163,184,0.16)",
+                    background:
+                      "#f8fafc",
+                  }}
+                >
+                  <img
+                    src={
+                      pendingRemoval.thumbnail
+                    }
+                    alt=""
+                    style={{
+                      width: "96px",
+                      flex: "0 0 96px",
+                      aspectRatio: "16 / 9",
+                      objectFit: "cover",
+                      borderRadius: "9px",
+                      background:
+                        "#0f172a",
+                    }}
+                  />
+
+                  <div
+                    style={{
+                      minWidth: 0,
+                    }}
+                  >
+                    <strong
+                      style={{
+                        display:
+                          "-webkit-box",
+                        overflow:
+                          "hidden",
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient:
+                          "vertical",
+                        color: "#0f172a",
+                        fontSize: "13px",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {customNames[
+                        itemKey(
+                          pendingRemoval
+                        )
+                      ] ??
+                        pendingRemoval.title}
+                    </strong>
+
+                    <small
+                      style={{
+                        display: "block",
+                        marginTop: "5px",
+                        color: "#64748b",
+                      }}
+                    >
+                      {pendingRemoval.type ===
+                      "playlist"
+                        ? "Saved playlist"
+                        : isShort(
+                              pendingRemoval
+                            )
+                          ? "Saved Short"
+                          : "Saved video"}
+                    </small>
+                  </div>
+                </div>
+              )}
+
+              <p
+                style={{
+                  margin:
+                    pendingRemoval
+                      ? "16px 0 0"
+                      : 0,
+                  color: "#475569",
+                  fontSize: "14px",
+                  lineHeight: 1.6,
+                }}
+              >
+                {confirmClearHistory
+                  ? "Every video in your Brahma watch history will be removed."
+                  : view === "saved"
+                    ? "This item will be removed from your saved library."
+                    : "This video will be removed from your watch history."}
+              </p>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "7px",
+                  marginTop: "10px",
+                  color: "#94a3b8",
+                  fontSize: "11px",
+                }}
+              >
+                <span>ⓘ</span>
+                <span>
+                  Nothing will be deleted
+                  from YouTube.
+                </span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent:
+                  "flex-end",
+                gap: "9px",
+                padding:
+                  "14px 20px 18px",
+                background:
+                  "rgba(248,250,252,0.72)",
+                borderTop:
+                  "1px solid rgba(148,163,184,0.12)",
+              }}
+            >
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={() => {
+                  setPendingRemoval(
+                    null
+                  );
+
+                  setConfirmClearHistory(
+                    false
+                  );
+                }}
+                style={{
+                  minWidth: "86px",
+                }}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    confirmClearHistory
+                  ) {
+                    onClearHistory();
+
+                    setConfirmClearHistory(
+                      false
+                    );
+
+                    return;
+                  }
+
+                  if (pendingRemoval) {
+                    removeItem(
+                      pendingRemoval
+                    );
+
+                    setPendingRemoval(
+                      null
+                    );
+                  }
+                }}
+                style={{
+                  minWidth: "96px",
+                  padding:
+                    "10px 15px",
+                  borderRadius: "10px",
+                  border:
+                    "1px solid #b91c1c",
+                  color: "#ffffff",
+                  background:
+                    "linear-gradient(135deg, #dc2626, #b91c1c)",
+                  fontWeight: 900,
+                  cursor: "pointer",
+                  boxShadow:
+                    "0 8px 20px rgba(220,38,38,0.18)",
+                }}
+              >
+                {confirmClearHistory
+                  ? "Clear all"
+                  : "Remove"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </section>
+  );
+}

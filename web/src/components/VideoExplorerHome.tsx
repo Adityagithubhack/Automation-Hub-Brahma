@@ -25,6 +25,9 @@ type Props = {
   onPlay: (video: HomeVideo) => void;
 };
 
+const HOME_STATE_KEY =
+  "brahma-video-explorer-home-state-v1";
+
 const CATEGORIES = [
   { id: "", label: "All" },
   { id: "10", label: "Music" },
@@ -205,7 +208,72 @@ export default function VideoExplorerHome({
   const [error, setError] =
     useState("");
 
+  const [
+    showAllShorts,
+    setShowAllShorts,
+  ] = useState(false);
+
+  const [
+    homeStateHydrated,
+    setHomeStateHydrated,
+  ] = useState(false);
+
   useEffect(() => {
+    try {
+      const raw =
+        window.sessionStorage.getItem(
+          HOME_STATE_KEY
+        );
+
+      if (raw) {
+        const saved =
+          JSON.parse(raw);
+
+        if (
+          typeof saved.categoryId ===
+          "string"
+        ) {
+          setCategoryId(
+            saved.categoryId
+          );
+        }
+
+        if (
+          Array.isArray(
+            saved.videos
+          )
+        ) {
+          setVideos(
+            saved.videos
+          );
+        }
+
+        setNextPageToken(
+          typeof saved.nextPageToken ===
+            "string"
+            ? saved.nextPageToken
+            : null
+        );
+
+        setShowAllShorts(
+          saved.showAllShorts ===
+            true
+        );
+      }
+    } catch {
+      window.sessionStorage.removeItem(
+        HOME_STATE_KEY
+      );
+    } finally {
+      setHomeStateHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!homeStateHydrated) {
+      return;
+    }
+
     const controller =
       new AbortController();
 
@@ -290,7 +358,33 @@ export default function VideoExplorerHome({
     return () => {
       controller.abort();
     };
-  }, [categoryId]);
+  }, [
+    categoryId,
+    homeStateHydrated,
+  ]);
+
+  useEffect(() => {
+    if (!homeStateHydrated) {
+      return;
+    }
+
+    window.sessionStorage.setItem(
+      HOME_STATE_KEY,
+      JSON.stringify({
+        categoryId,
+        videos:
+          videos.slice(0, 150),
+        nextPageToken,
+        showAllShorts,
+      })
+    );
+  }, [
+    categoryId,
+    videos,
+    nextPageToken,
+    showAllShorts,
+    homeStateHydrated,
+  ]);
 
   async function loadMore() {
     if (
@@ -367,24 +461,25 @@ export default function VideoExplorerHome({
     }
   }
 
-  const shorts =
+  const allShorts =
     useMemo(
       () =>
-        videos
-          .filter((video) => {
-            const seconds =
-              durationSeconds(
-                video.duration
-              );
-
-            return (
-              seconds > 0 &&
-              seconds < 240
+        videos.filter((video) => {
+          const seconds =
+            durationSeconds(
+              video.duration
             );
-          })
-          .slice(0, 8),
+
+          return (
+            seconds > 0 &&
+            seconds < 240
+          );
+        }),
       [videos]
     );
+
+  const shorts =
+    allShorts.slice(0, 8);
 
   const regularVideos =
     useMemo(() => {
@@ -405,6 +500,242 @@ export default function VideoExplorerHome({
         ? longVideos
         : videos;
     }, [videos]);
+
+  if (showAllShorts) {
+    return (
+      <section
+        aria-label="All Shorts"
+        style={{
+          marginTop: "22px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent:
+              "space-between",
+            gap: "14px",
+            flexWrap: "wrap",
+            marginBottom: "20px",
+          }}
+        >
+          <div>
+            <span className="cardEyebrow">
+              VIDEO EXPLORER
+            </span>
+
+            <h2
+              style={{
+                margin:
+                  "7px 0 4px",
+              }}
+            >
+              Shorts
+            </h2>
+
+            <p
+              style={{
+                margin: 0,
+                opacity: 0.68,
+              }}
+            >
+              Quick videos from your
+              current Home feed.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="secondaryButton"
+            onClick={() =>
+              setShowAllShorts(false)
+            }
+          >
+            ← Back to Home
+          </button>
+        </div>
+
+        {allShorts.length === 0 ? (
+          <div className="youtubeComingSoon">
+            <h3>
+              No Shorts available yet
+            </h3>
+            <p>
+              Load another page to find
+              more quick videos.
+            </p>
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns:
+                "repeat(auto-fill, minmax(165px, 1fr))",
+              gap: "22px 14px",
+              alignItems: "start",
+            }}
+          >
+            {allShorts.map(
+              (video) => (
+                <button
+                  key={video.id}
+                  type="button"
+                  onClick={() =>
+                    onPlay(video)
+                  }
+                  style={{
+                    minWidth: 0,
+                    padding: 0,
+                    border: 0,
+                    textAlign:
+                      "left",
+                    background:
+                      "transparent",
+                    cursor:
+                      "pointer",
+                  }}
+                >
+                  <div
+                    style={{
+                      position:
+                        "relative",
+                      aspectRatio:
+                        "9 / 16",
+                      maxHeight:
+                        "420px",
+                      overflow:
+                        "hidden",
+                      borderRadius:
+                        "14px",
+                      background:
+                        "#0f172a",
+                    }}
+                  >
+                    <img
+                      src={video.thumbnail}
+                      data-fallback={
+                        video.thumbnail
+                      }
+                      onError={(event) => {
+                        const fallback =
+                          event.currentTarget
+                            .dataset.fallback;
+
+                        if (
+                          fallback &&
+                          event.currentTarget
+                            .src !== fallback
+                        ) {
+                          event.currentTarget.src =
+                            fallback;
+                        }
+                      }}
+                      alt={video.title}
+                      loading="lazy"
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit:
+                          "cover",
+                      }}
+                    />
+
+                    <span
+                      style={{
+                        position:
+                          "absolute",
+                        right: "8px",
+                        bottom: "8px",
+                        padding:
+                          "4px 7px",
+                        borderRadius:
+                          "6px",
+                        color:
+                          "#ffffff",
+                        background:
+                          "rgba(0,0,0,0.80)",
+                        fontSize:
+                          "10px",
+                        fontWeight:
+                          900,
+                      }}
+                    >
+                      SHORTS
+                    </span>
+                  </div>
+
+                  <strong
+                    style={{
+                      display:
+                        "-webkit-box",
+                      marginTop:
+                        "9px",
+                      overflow:
+                        "hidden",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient:
+                        "vertical",
+                      color:
+                        "#0f172a",
+                      fontSize:
+                        "14px",
+                      lineHeight:
+                        1.35,
+                    }}
+                  >
+                    {video.title}
+                  </strong>
+
+                  <span
+                    style={{
+                      display:
+                        "block",
+                      marginTop:
+                        "5px",
+                      color:
+                        "#64748b",
+                      fontSize:
+                        "12px",
+                    }}
+                  >
+                    {compactNumber(
+                      video.views
+                    )}{" "}
+                    views
+                  </span>
+                </button>
+              )
+            )}
+          </div>
+        )}
+
+        {nextPageToken && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent:
+                "center",
+              marginTop: "28px",
+            }}
+          >
+            <button
+              type="button"
+              className="secondaryButton"
+              disabled={loadingMore}
+              onClick={() =>
+                void loadMore()
+              }
+            >
+              {loadingMore
+                ? "Loading Shorts..."
+                : "Load more Shorts"}
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section
@@ -601,6 +932,21 @@ export default function VideoExplorerHome({
               >
                 Shorts
               </h3>
+
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={() =>
+                  setShowAllShorts(true)
+                }
+                style={{
+                  marginLeft: "auto",
+                  padding: "8px 12px",
+                  borderRadius: "9px",
+                }}
+              >
+                See more →
+              </button>
             </div>
 
             <div
@@ -652,9 +998,24 @@ export default function VideoExplorerHome({
                       }}
                     >
                       <img
-                        src={
+                        src={video.thumbnail}
+                        data-fallback={
                           video.thumbnail
                         }
+                        onError={(event) => {
+                          const fallback =
+                            event.currentTarget
+                              .dataset.fallback;
+
+                          if (
+                            fallback &&
+                            event.currentTarget
+                              .src !== fallback
+                          ) {
+                            event.currentTarget.src =
+                              fallback;
+                          }
+                        }}
                         alt={
                           video.title
                         }
