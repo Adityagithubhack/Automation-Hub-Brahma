@@ -4738,6 +4738,82 @@ export default function Home() {
     }
   }
 
+
+  function findExistingStudioProject(
+    sourceVideoId: string
+  ): SavedYoutubeProject | null {
+    const matchingProjects =
+      savedYoutubeProjects.filter(
+        (project) =>
+          project.source_video_id ===
+          sourceVideoId
+      );
+
+    return (
+      matchingProjects.find(
+        (project) =>
+          Boolean(
+            project.published_video_id ||
+              project.render_result
+                ?.publishedVideoId
+          )
+      ) ??
+      matchingProjects[0] ??
+      null
+    );
+  }
+
+  function getExistingPublishedVideoId(
+    sourceVideoId: string
+  ): string | null {
+    const existingProject =
+      findExistingStudioProject(
+        sourceVideoId
+      );
+
+    return (
+      existingProject?.published_video_id ||
+      existingProject?.render_result
+        ?.publishedVideoId ||
+      null
+    );
+  }
+
+  function openExistingStudioProject(
+    sourceVideoId: string
+  ): boolean {
+    const existingProject =
+      findExistingStudioProject(
+        sourceVideoId
+      );
+
+    if (!existingProject) {
+      return false;
+    }
+
+    const publishedVideoId =
+      existingProject.published_video_id ||
+      existingProject.render_result
+        ?.publishedVideoId ||
+      null;
+
+    if (publishedVideoId) {
+      window.open(
+        `https://youtu.be/${publishedVideoId}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+
+      return true;
+    }
+
+    router.push(
+      `/youtube/ai-studio/${existingProject.id}`
+    );
+
+    return true;
+  }
+
   const growthLearningEvidence: SavedYoutubeProject[] =
     savedYoutubeProjects.flatMap((project) => {
         const memoryVideos =
@@ -9721,19 +9797,49 @@ export default function Home() {
                                     <button
                                       className="primaryButton"
                                       disabled={
+                                        !findExistingStudioProject(
+                                          recommendation.video.id
+                                        ) &&
                                         growthAiProjectCreatingId ===
-                                        recommendation.video.id
+                                          recommendation.video.id
                                       }
-                                      onClick={() =>
+                                      title={
+                                        getExistingPublishedVideoId(
+                                          recommendation.video.id
+                                        )
+                                          ? "This video has already been published"
+                                          : findExistingStudioProject(
+                                                recommendation.video.id
+                                              )
+                                            ? "This opportunity is already in AI Studio"
+                                            : "Create this opportunity in AI Studio"
+                                      }
+                                      onClick={() => {
+                                        if (
+                                          openExistingStudioProject(
+                                            recommendation.video.id
+                                          )
+                                        ) {
+                                          return;
+                                        }
+
                                         void openGrowthIdeaInAIStudio(
                                           recommendation
-                                        )
-                                      }
+                                        );
+                                      }}
                                     >
-                                      {growthAiProjectCreatingId ===
-                                      recommendation.video.id
-                                        ? "Creating project..."
-                                        : "Create in AI Studio →"}
+                                      {getExistingPublishedVideoId(
+                                        recommendation.video.id
+                                      )
+                                        ? "Published ✓ · Watch on YouTube ↗"
+                                        : findExistingStudioProject(
+                                              recommendation.video.id
+                                            )
+                                          ? "Already in AI Studio ✓ · Open →"
+                                          : growthAiProjectCreatingId ===
+                                                recommendation.video.id
+                                            ? "Creating project..."
+                                            : "Create in AI Studio →"}
                                     </button>
                                   </div>
                                 </div>
@@ -12620,24 +12726,109 @@ export default function Home() {
                           className="draftCard"
                           key={video.id}
                         >
+                          {/* brahma-trend-project-badge */}
                           {video.thumbnail && (
-                            <a
-                              href={`https://www.youtube.com/watch?v=${video.id}`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <div
+                              style={{
+                                position: "relative",
+                                marginBottom: "18px",
+                              }}
                             >
-                              <img
-                                src={video.thumbnail}
-                                alt={video.title}
-                                style={{
-                                  width: "100%",
-                                  maxHeight: "320px",
-                                  objectFit: "cover",
-                                  borderRadius: "14px",
-                                  marginBottom: "18px",
-                                }}
-                              />
-                            </a>
+                              <a
+                                href={`https://www.youtube.com/watch?v=${video.id}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <img
+                                  src={video.thumbnail}
+                                  alt={video.title}
+                                  style={{
+                                    width: "100%",
+                                    maxHeight: "320px",
+                                    objectFit: "cover",
+                                    borderRadius: "14px",
+                                    display: "block",
+                                  }}
+                                />
+                              </a>
+
+                              {findExistingStudioProject(
+                                video.id
+                              ) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openExistingStudioProject(
+                                      video.id
+                                    )
+                                  }
+                                  aria-label={
+                                    getExistingPublishedVideoId(
+                                      video.id
+                                    )
+                                      ? "Watch published video on YouTube"
+                                      : "Open existing AI Studio project"
+                                  }
+                                  style={{
+                                    position: "absolute",
+                                    top: "14px",
+                                    right: "14px",
+                                    zIndex: 2,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "7px",
+                                    padding: "9px 13px",
+                                    border: getExistingPublishedVideoId(
+                                      video.id
+                                    )
+                                      ? "1px solid rgba(255,255,255,0.38)"
+                                      : "1px solid rgba(255,255,255,0.32)",
+                                    borderRadius: "999px",
+                                    color: "#ffffff",
+                                    background:
+                                      getExistingPublishedVideoId(
+                                        video.id
+                                      )
+                                        ? "linear-gradient(135deg, #059669, #047857)"
+                                        : "linear-gradient(135deg, #2563eb, #4f46e5)",
+                                    boxShadow:
+                                      "0 10px 28px rgba(15,23,42,0.28)",
+                                    backdropFilter:
+                                      "blur(10px)",
+                                    fontSize: "12px",
+                                    fontWeight: 900,
+                                    letterSpacing: "0.04em",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      width: "18px",
+                                      height: "18px",
+                                      display: "grid",
+                                      placeItems: "center",
+                                      borderRadius: "999px",
+                                      color:
+                                        getExistingPublishedVideoId(
+                                          video.id
+                                        )
+                                          ? "#047857"
+                                          : "#2563eb",
+                                      background: "#ffffff",
+                                      fontSize: "11px",
+                                    }}
+                                  >
+                                    ✓
+                                  </span>
+
+                                  {getExistingPublishedVideoId(
+                                    video.id
+                                  )
+                                    ? "PUBLISHED ↗"
+                                    : "IN AI STUDIO →"}
+                                </button>
+                              )}
+                            </div>
                           )}
 
                           <div className="draftHeader">
@@ -12772,17 +12963,69 @@ export default function Home() {
                             </button>
 
                             <button
+                              type="button"
                               className="primaryButton"
-                              disabled={aiGenerating}
+                              disabled={
+                                !findExistingStudioProject(
+                                  video.id
+                                ) &&
+                                aiGenerating
+                              }
                               onClick={() => {
-                                setSelectedTrendVideo(video);
-                                void generateTrendVideoIdea(video);
+                                if (
+                                  openExistingStudioProject(
+                                    video.id
+                                  )
+                                ) {
+                                  return;
+                                }
+
+                                setSelectedTrendVideo(
+                                  video
+                                );
+
+                                void generateTrendVideoIdea(
+                                  video
+                                );
+                              }}
+                              style={{
+                                background:
+                                  getExistingPublishedVideoId(
+                                    video.id
+                                  )
+                                    ? "linear-gradient(135deg, #059669, #047857)"
+                                    : findExistingStudioProject(
+                                          video.id
+                                        )
+                                      ? "linear-gradient(135deg, #2563eb, #4f46e5)"
+                                      : undefined,
+                                borderColor:
+                                  getExistingPublishedVideoId(
+                                    video.id
+                                  )
+                                    ? "#047857"
+                                    : undefined,
+                                boxShadow:
+                                  findExistingStudioProject(
+                                    video.id
+                                  )
+                                    ? "0 8px 22px rgba(15,23,42,0.16)"
+                                    : undefined,
                               }}
                             >
-                              {aiGenerating &&
-                              trendStudioVideo?.id === video.id
-                                ? "Generating concept..."
-                                : "Generate AI Concept ✦"}
+                              {getExistingPublishedVideoId(
+                                video.id
+                              )
+                                ? "Published ✓ · Open Video ↗"
+                                : findExistingStudioProject(
+                                      video.id
+                                    )
+                                  ? "In AI Studio ✓ · Open →"
+                                  : aiGenerating &&
+                                      trendStudioVideo?.id ===
+                                        video.id
+                                    ? "Generating concept..."
+                                    : "Generate AI Concept ✦"}
                             </button>
                           </div>
 
@@ -12930,7 +13173,9 @@ export default function Home() {
                                         className="secondaryButton"
                                         disabled={aiGenerating}
                                         onClick={() =>
-                                          void generateTrendVideoIdea(video)
+                                          void generateTrendVideoIdea(
+                                            video
+                                          )
                                         }
                                       >
                                         {aiGenerating
@@ -12940,29 +13185,92 @@ export default function Home() {
 
                                       <button
                                         className="primaryButton"
-                                        disabled={aiApprovalLoading}
-                                        onClick={() =>
-                                          void createTrendAIStudioProject(video)
+                                        style={{
+                                          display:
+                                            findExistingStudioProject(
+                                              video.id
+                                            )
+                                              ? "none"
+                                              : undefined,
+                                        }}
+                                        disabled={
+                                          !findExistingStudioProject(
+                                            video.id
+                                          ) &&
+                                          aiApprovalLoading
                                         }
+                                        onClick={() => {
+                                          if (
+                                            openExistingStudioProject(
+                                              video.id
+                                            )
+                                          ) {
+                                            return;
+                                          }
+
+                                          void createTrendAIStudioProject(
+                                            video
+                                          );
+                                        }}
                                       >
-                                        {aiApprovalLoading
-                                          ? "Creating..."
-                                          : "Create in AI Studio →"}
+                                        {getExistingPublishedVideoId(
+                                          video.id
+                                        )
+                                          ? "Published ✓ · Watch on YouTube ↗"
+                                          : findExistingStudioProject(
+                                                video.id
+                                              )
+                                            ? "Already in AI Studio ✓ · Open →"
+                                            : aiApprovalLoading
+                                              ? "Creating..."
+                                              : "Create in AI Studio →"}
                                       </button>
                                     </div>
                                   </div>
                                 ) : (
                                   <button
                                     className="primaryButton"
-                                    disabled={aiGenerating}
-                                    onClick={() =>
-                                      void generateTrendVideoIdea(video)
+                                    style={{
+                                      display:
+                                        findExistingStudioProject(
+                                          video.id
+                                        )
+                                          ? "none"
+                                          : undefined,
+                                    }}
+                                    disabled={
+                                      !findExistingStudioProject(
+                                        video.id
+                                      ) &&
+                                      aiGenerating
                                     }
+                                    onClick={() => {
+                                      if (
+                                        openExistingStudioProject(
+                                          video.id
+                                        )
+                                      ) {
+                                        return;
+                                      }
+
+                                      void generateTrendVideoIdea(
+                                        video
+                                      );
+                                    }}
                                   >
-                                    {aiGenerating &&
-                                    trendStudioVideo?.id === video.id
-                                      ? "Generating concept..."
-                                      : "Generate AI Concept ✦"}
+                                    {getExistingPublishedVideoId(
+                                      video.id
+                                    )
+                                      ? "Published ✓ · Watch on YouTube ↗"
+                                      : findExistingStudioProject(
+                                            video.id
+                                          )
+                                        ? "Already in AI Studio ✓ · Open →"
+                                        : aiGenerating &&
+                                            trendStudioVideo?.id ===
+                                              video.id
+                                          ? "Generating concept..."
+                                          : "Generate AI Concept ✦"}
                                   </button>
                                 )}
 
