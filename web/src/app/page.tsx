@@ -5670,12 +5670,36 @@ export default function Home() {
     );
 
 
+  /*
+   * Channel × Market Fit must compare only fresh opportunities.
+   * Published projects, AI Studio selections and duplicate titles
+   * have already been removed here.
+   */
+  const marketFitGrowthRecommendations =
+    availableGrowthRecommendations.filter(
+      (recommendation, index, items) => {
+        const normalizedTitle =
+          normalizeStudioSourceTitle(
+            recommendation.video.title
+          );
+
+        return (
+          items.findIndex(
+            (candidate) =>
+              normalizeStudioSourceTitle(
+                candidate.video.title
+              ) === normalizedTitle
+          ) === index
+        );
+      }
+    );
+
   const channelMarketFit = (() => {
-    if (!allGrowthRecommendations.length) {
+    if (!marketFitGrowthRecommendations.length) {
       return null;
     }
 
-    const top = allGrowthRecommendations.slice(0, 10);
+    const top = marketFitGrowthRecommendations.slice(0, 10);
 
     const averageFit =
       top.reduce(
@@ -5683,7 +5707,7 @@ export default function Home() {
         0
       ) / top.length;
 
-    const autoBest = [...allGrowthRecommendations]
+    const autoBest = [...marketFitGrowthRecommendations]
       .sort(
         (a, b) =>
           b.channelFit - a.channelFit ||
@@ -5692,7 +5716,7 @@ export default function Home() {
 
     const manualBest =
       manualMarketFitVideoId
-        ? allGrowthRecommendations.find(
+        ? marketFitGrowthRecommendations.find(
             (item) =>
               item.video.id === manualMarketFitVideoId
           ) ?? null
@@ -8851,7 +8875,7 @@ export default function Home() {
                             Compare another opportunity...
                           </option>
 
-                          {allGrowthRecommendations
+                          {marketFitGrowthRecommendations
                             .slice(0, 30)
                             .map((item) => (
                               <option
@@ -8863,7 +8887,7 @@ export default function Home() {
                             ))}
                         </select>
 
-                        {manualMarketFitVideoId && (
+                        {manualMarketFitVideoId && channelMarketFit.isManual && (
                           <button
                             type="button"
                             className="secondaryButton"
