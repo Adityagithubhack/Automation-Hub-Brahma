@@ -4739,15 +4739,49 @@ export default function Home() {
   }
 
 
+  function normalizeStudioSourceTitle(
+    value: string | null | undefined
+  ): string {
+    return (
+      String(value ?? "")
+        .normalize("NFKD")
+        .toLocaleLowerCase()
+        .match(/[\p{L}\p{N}]+/gu)
+        ?.join(" ")
+        .trim() ?? ""
+    );
+  }
+
   function findExistingStudioProject(
-    sourceVideoId: string
+    sourceVideoId: string,
+    sourceVideoTitle = ""
   ): SavedYoutubeProject | null {
-    const matchingProjects =
+    const exactIdMatches =
       savedYoutubeProjects.filter(
         (project) =>
           project.source_video_id ===
           sourceVideoId
       );
+
+    const normalizedTitle =
+      normalizeStudioSourceTitle(
+        sourceVideoTitle
+      );
+
+    const exactTitleMatches =
+      normalizedTitle.length >= 8
+        ? savedYoutubeProjects.filter(
+            (project) =>
+              normalizeStudioSourceTitle(
+                project.source_video_title
+              ) === normalizedTitle
+          )
+        : [];
+
+    const matchingProjects =
+      exactIdMatches.length > 0
+        ? exactIdMatches
+        : exactTitleMatches;
 
     return (
       matchingProjects.find(
@@ -4764,11 +4798,13 @@ export default function Home() {
   }
 
   function getExistingPublishedVideoId(
-    sourceVideoId: string
+    sourceVideoId: string,
+    sourceVideoTitle = ""
   ): string | null {
     const existingProject =
       findExistingStudioProject(
-        sourceVideoId
+        sourceVideoId,
+        sourceVideoTitle
       );
 
     return (
@@ -4780,11 +4816,13 @@ export default function Home() {
   }
 
   function openExistingStudioProject(
-    sourceVideoId: string
+    sourceVideoId: string,
+    sourceVideoTitle = ""
   ): boolean {
     const existingProject =
       findExistingStudioProject(
-        sourceVideoId
+        sourceVideoId,
+        sourceVideoTitle
       );
 
     if (!existingProject) {
@@ -5577,32 +5615,59 @@ export default function Home() {
 
   const growthRecommendationBatchSize = 5;
 
-  const growthRecommendationPageCount = Math.max(
-    1,
-    Math.ceil(
-      allGrowthRecommendations.length /
-        growthRecommendationBatchSize
-    )
-  );
+  /*
+   * Growth must surface only genuinely new opportunities.
+   * Anything already selected in AI Studio or published is
+   * removed before ranking, pagination and next-best selection.
+   */
+  /*
+   * Only genuinely new opportunities are eligible.
+   * Rank #1 is featured in the hero and excluded from
+   * the ranked grid to avoid showing the same card twice.
+   */
+  const availableGrowthRecommendations =
+    allGrowthRecommendations.filter(
+      (recommendation) =>
+        !findExistingStudioProject(
+          recommendation.video.id,
+          recommendation.video.title
+        )
+    );
 
-  const safeGrowthRecommendationPage = Math.min(
-    growthRecommendationPage,
-    growthRecommendationPageCount - 1
-  );
+  const nextGrowthRecommendation =
+    availableGrowthRecommendations.find(
+      (item) => item.channelFit >= 25
+    ) ?? null;
+
+  const rankedGrowthRecommendations =
+    availableGrowthRecommendations.filter(
+      (recommendation) =>
+        recommendation.video.id !==
+        nextGrowthRecommendation?.video.id
+    );
+
+  const growthRecommendationPageCount =
+    Math.max(
+      1,
+      Math.ceil(
+        rankedGrowthRecommendations.length /
+          growthRecommendationBatchSize
+      )
+    );
+
+  const safeGrowthRecommendationPage =
+    Math.min(
+      growthRecommendationPage,
+      growthRecommendationPageCount - 1
+    );
 
   const growthRecommendations =
-    allGrowthRecommendations.slice(
+    rankedGrowthRecommendations.slice(
       safeGrowthRecommendationPage *
         growthRecommendationBatchSize,
       (safeGrowthRecommendationPage + 1) *
         growthRecommendationBatchSize
     );
-
-
-  const nextGrowthRecommendation =
-    allGrowthRecommendations.find(
-      (item) => item.channelFit >= 25
-    ) ?? null;
 
 
   const channelMarketFit = (() => {
@@ -9127,6 +9192,8 @@ export default function Home() {
                         alt={nextGrowthRecommendation.video.title}
                         style={{
                           width: "100%",
+                          height: "auto",
+                          alignSelf: "start",
                           aspectRatio: "16 / 9",
                           objectFit: "cover",
                           borderRadius: "12px",
@@ -9183,22 +9250,260 @@ export default function Home() {
                           type="button"
                           className="primaryButton"
                           disabled={
+                            !findExistingStudioProject(
+                              nextGrowthRecommendation.video.id,
+                              nextGrowthRecommendation.video.title
+                            ) &&
                             growthAiGeneratingId ===
-                            nextGrowthRecommendation.video.id
+                              nextGrowthRecommendation.video.id
                           }
-                          onClick={() =>
-                            generateGrowthVideoIdea(
+                          onClick={() => {
+                            if (
+                              openExistingStudioProject(
+                                nextGrowthRecommendation.video.id,
+                                nextGrowthRecommendation.video.title
+                              )
+                            ) {
+                              return;
+                            }
+
+                            void generateGrowthVideoIdea(
                               nextGrowthRecommendation
-                            )
-                          }
+                            );
+                          }}
+                          style={{
+                            background:
+                              getExistingPublishedVideoId(
+                                nextGrowthRecommendation.video.id,
+                                nextGrowthRecommendation.video.title
+                              )
+                                ? "linear-gradient(135deg, #059669, #047857)"
+                                : findExistingStudioProject(
+                                      nextGrowthRecommendation.video.id,
+                                      nextGrowthRecommendation.video.title
+                                    )
+                                  ? "linear-gradient(135deg, #2563eb, #4f46e5)"
+                                  : undefined,
+                            borderColor:
+                              getExistingPublishedVideoId(
+                                nextGrowthRecommendation.video.id,
+                                nextGrowthRecommendation.video.title
+                              )
+                                ? "#047857"
+                                : undefined,
+                          }}
                         >
-                          {growthAiGeneratingId ===
-                          nextGrowthRecommendation.video.id
-                            ? "Generating..."
-                            : "Generate AI Concept ✦"}
+                          {getExistingPublishedVideoId(
+                            nextGrowthRecommendation.video.id,
+                            nextGrowthRecommendation.video.title
+                          )
+                            ? "Published ✓ · Open Video ↗"
+                            : findExistingStudioProject(
+                                  nextGrowthRecommendation.video.id,
+                                  nextGrowthRecommendation.video.title
+                                )
+                              ? "In AI Studio ✓ · Open →"
+                              : growthAiGeneratingId ===
+                                    nextGrowthRecommendation.video.id
+                                ? "Generating..."
+                                : "Generate AI Concept ✦"}
                         </button>
+
+
                       </div>
                     </div>
+
+                        {/* brahma-best-growth-concept-panel */}
+                        {growthAiStrategyVideoId ===
+                          nextGrowthRecommendation.video.id &&
+                          growthAiError && (
+                            <div
+                              className="emptyState errorState"
+                              style={{
+                                marginTop: "14px",
+                              }}
+                            >
+                              {growthAiError}
+                            </div>
+                          )}
+
+                        {growthAiStrategy &&
+                          growthAiStrategyVideoId ===
+                            nextGrowthRecommendation.video.id && (
+                            <div
+                              className="commentBox"
+                              style={{
+                                marginTop: "16px",
+                                padding: "18px",
+                                textAlign: "left",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: "12px",
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                <span className="cardEyebrow">
+                                  AI VIDEO CONCEPT
+                                </span>
+
+                                <button
+                                  type="button"
+                                  className="secondaryButton"
+                                  aria-label="Close AI video concept"
+                                  onClick={() => {
+                                    setGrowthAiStrategy(
+                                      null
+                                    );
+                                    setGrowthAiStrategyVideoId(
+                                      null
+                                    );
+                                    setGrowthAiError("");
+                                  }}
+                                  style={{
+                                    minHeight: "auto",
+                                    padding: "7px 11px",
+                                    borderRadius: "9px",
+                                    fontSize: "12px",
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  Close ✕
+                                </button>
+                              </div>
+
+                              <h3
+                                style={{
+                                  marginTop: "10px",
+                                  marginBottom: "8px",
+                                }}
+                              >
+                                {
+                                  growthAiStrategy.recommendedAngle
+                                }
+                              </h3>
+
+                              <p
+                                style={{
+                                  lineHeight: 1.65,
+                                }}
+                              >
+                                {
+                                  growthAiStrategy.whyThisAngle
+                                }
+                              </p>
+
+                              {Array.isArray(
+                                growthAiStrategy.titles
+                              ) &&
+                                growthAiStrategy.titles.length >
+                                  0 && (
+                                  <div
+                                    style={{
+                                      marginTop: "16px",
+                                    }}
+                                  >
+                                    <strong>
+                                      Title ideas
+                                    </strong>
+
+                                    {growthAiStrategy.titles.map(
+                                      (
+                                        title: string,
+                                        titleIndex: number
+                                      ) => (
+                                        <p
+                                          key={`best-growth-title-${titleIndex}`}
+                                        >
+                                          {titleIndex + 1}.{" "}
+                                          {title}
+                                        </p>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+
+                              {Array.isArray(
+                                growthAiStrategy.hooks
+                              ) &&
+                                growthAiStrategy.hooks.length >
+                                  0 && (
+                                  <div
+                                    style={{
+                                      marginTop: "16px",
+                                    }}
+                                  >
+                                    <strong>
+                                      Opening hooks
+                                    </strong>
+
+                                    {growthAiStrategy.hooks.map(
+                                      (
+                                        hook: string,
+                                        hookIndex: number
+                                      ) => (
+                                        <p
+                                          key={`best-growth-hook-${hookIndex}`}
+                                        >
+                                          {hookIndex + 1}.{" "}
+                                          {hook}
+                                        </p>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+
+                              <div
+                                className="draftActions"
+                                style={{
+                                  marginTop: "18px",
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  className="secondaryButton"
+                                  disabled={
+                                    growthAiGeneratingId !==
+                                    null
+                                  }
+                                  onClick={() =>
+                                    void generateGrowthVideoIdea(
+                                      nextGrowthRecommendation
+                                    )
+                                  }
+                                >
+                                  {growthAiGeneratingId ===
+                                  nextGrowthRecommendation.video.id
+                                    ? "Regenerating..."
+                                    : "Regenerate Concept"}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="primaryButton"
+                                  disabled={
+                                    growthAiProjectCreatingId ===
+                                    nextGrowthRecommendation.video.id
+                                  }
+                                  onClick={() =>
+                                    void openGrowthIdeaInAIStudio(
+                                      nextGrowthRecommendation
+                                    )
+                                  }
+                                >
+                                  {growthAiProjectCreatingId ===
+                                  nextGrowthRecommendation.video.id
+                                    ? "Creating project..."
+                                    : "Create in AI Studio →"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
                   </section>
                 )}
 
@@ -9472,7 +9777,7 @@ export default function Home() {
                                 safeGrowthRecommendationPage *
                                   growthRecommendationBatchSize +
                                 index +
-                                1
+                                2
                               } ·{" "}
                               {recommendation.video.title}
                             </span>
@@ -9673,22 +9978,67 @@ export default function Home() {
                               style={{ marginTop: "14px" }}
                             >
                               <button
+                                type="button"
                                 className="primaryButton"
                                 disabled={
+                                  !findExistingStudioProject(
+                                    recommendation.video.id,
+                                    recommendation.video.title
+                                  ) &&
                                   growthAiGeneratingId !== null
                                 }
-                                onClick={() =>
+                                onClick={() => {
+                                  if (
+                                    openExistingStudioProject(
+                                      recommendation.video.id,
+                                      recommendation.video.title
+                                    )
+                                  ) {
+                                    return;
+                                  }
+
                                   void generateGrowthVideoIdea(
                                     recommendation
-                                  )
-                                }
+                                  );
+                                }}
+                                style={{
+                                  background:
+                                    getExistingPublishedVideoId(
+                                      recommendation.video.id,
+                                      recommendation.video.title
+                                    )
+                                      ? "linear-gradient(135deg, #059669, #047857)"
+                                      : findExistingStudioProject(
+                                            recommendation.video.id,
+                                            recommendation.video.title
+                                          )
+                                        ? "linear-gradient(135deg, #2563eb, #4f46e5)"
+                                        : undefined,
+                                  borderColor:
+                                    getExistingPublishedVideoId(
+                                      recommendation.video.id,
+                                      recommendation.video.title
+                                    )
+                                      ? "#047857"
+                                      : undefined,
+                                }}
                               >
-                                {growthAiGeneratingId ===
-                                recommendation.video.id
-                                  ? "Generating idea..."
-                                  : isRecommended
-                                    ? "Generate Next Video Idea ✦"
-                                    : "Explore Video Idea ✦"}
+                                {getExistingPublishedVideoId(
+                                  recommendation.video.id,
+                                  recommendation.video.title
+                                )
+                                  ? "Published ✓ · Open Video ↗"
+                                  : findExistingStudioProject(
+                                        recommendation.video.id,
+                                        recommendation.video.title
+                                      )
+                                    ? "In AI Studio ✓ · Open →"
+                                    : growthAiGeneratingId ===
+                                          recommendation.video.id
+                                      ? "Generating idea..."
+                                      : isRecommended
+                                        ? "Generate Next Video Idea ✦"
+                                        : "Explore Video Idea ✦"}
                               </button>
                             </div>
 
@@ -9710,9 +10060,43 @@ export default function Home() {
                                   className="commentBox"
                                   style={{ marginTop: "16px" }}
                                 >
-                                  <span className="cardEyebrow">
-                                    NEXT VIDEO IDEA
-                                  </span>
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      justifyContent: "space-between",
+                                      gap: "10px",
+                                      flexWrap: "wrap",
+                                    }}
+                                  >
+                                    <span className="cardEyebrow">
+                                      NEXT VIDEO IDEA
+                                    </span>
+
+                                    <button
+                                      type="button"
+                                      className="secondaryButton"
+                                      aria-label="Close ranked AI video concept"
+                                      onClick={() => {
+                                        setGrowthAiStrategy(
+                                          null
+                                        );
+                                        setGrowthAiStrategyVideoId(
+                                          null
+                                        );
+                                        setGrowthAiError("");
+                                      }}
+                                      style={{
+                                        minHeight: "auto",
+                                        padding: "6px 9px",
+                                        borderRadius: "8px",
+                                        fontSize: "11px",
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      Close ✕
+                                    </button>
+                                  </div>
 
                                   <h3
                                     style={{
