@@ -1,5 +1,8 @@
 "use client";
 
+import VideoExplorer from "@/components/VideoExplorer";
+
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -6016,8 +6019,8 @@ export default function Home() {
             className={`navItem ${activeTab === "comments" ? "active" : ""}`}
             onClick={() => setActiveTab("comments")}
           >
-            <span>◌</span>
-            Comments
+            <span>▶</span>
+            Video Explorer
           </button>
 
           <button
@@ -14457,26 +14460,7 @@ export default function Home() {
         )}
 
         {activeTab === "comments" && (
-          <section className="contentSection">
-            <div className="pageIntro">
-              <span className="cardEyebrow">YOUTUBE COMMENTS</span>
-              <h2>Audience conversations</h2>
-              <p>
-                Review comments from your YouTube channel, identify questions
-                and high-value conversations, and prepare AI-assisted replies.
-              </p>
-            </div>
-
-            <div className="youtubeComingSoon">
-              <span className="cardEyebrow">COMMENT INTELLIGENCE</span>
-              <h3>Connect comment data next.</h3>
-              <p>
-                Latest comments, unanswered questions, sentiment, spam signals,
-                high-engagement conversations and AI reply drafts will appear
-                here using authenticated YouTube data.
-              </p>
-            </div>
-          </section>
+          <VideoExplorer />
         )}
 
         {activeTab === "settings" && (
