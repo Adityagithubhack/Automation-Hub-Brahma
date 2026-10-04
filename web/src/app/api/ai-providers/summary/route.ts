@@ -35,7 +35,7 @@ type UsageEvent = {
   created_at: string;
 };
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const supabase = await createClient();
 
@@ -51,9 +51,90 @@ export async function GET() {
       );
     }
 
-    const since = new Date();
+    type UsageRange =
+      | "24h"
+      | "7d"
+      | "month"
+      | "30d";
 
-    since.setDate(since.getDate() - 30);
+    const requestedRange =
+      new URL(request.url).searchParams
+        .get("range") ?? "month";
+
+    const allowedRanges: UsageRange[] = [
+      "24h",
+      "7d",
+      "month",
+      "30d",
+    ];
+
+    const usageRange: UsageRange =
+      allowedRanges.includes(
+        requestedRange as UsageRange
+      )
+        ? (requestedRange as UsageRange)
+        : "month";
+
+    const now = new Date();
+    let since: Date;
+
+    if (usageRange === "month") {
+      /*
+       * Calendar month in India Standard Time.
+       * The displayed monthly count resets automatically
+       * at midnight IST on the first day of each month.
+       */
+      const indiaOffsetMs =
+        330 * 60 * 1000;
+
+      const indiaNow =
+        new Date(
+          now.getTime() +
+            indiaOffsetMs
+        );
+
+      since = new Date(
+        Date.UTC(
+          indiaNow.getUTCFullYear(),
+          indiaNow.getUTCMonth(),
+          1
+        ) - indiaOffsetMs
+      );
+    } else {
+      const rangeHours =
+        usageRange === "24h"
+          ? 24
+          : usageRange === "7d"
+            ? 7 * 24
+            : 30 * 24;
+
+      since = new Date(
+        now.getTime() -
+          rangeHours * 60 * 60 * 1000
+      );
+    }
+
+    const usageQuery =
+      supabase
+        .from("ai_provider_usage_events")
+        .select(`
+          provider,
+          input_tokens,
+          output_tokens,
+          generated_images,
+          generated_seconds,
+          cost_usd,
+          created_at
+        `)
+        .eq("user_id", user.id)
+        .gte(
+          "created_at",
+          since.toISOString()
+        )
+        .order("created_at", {
+          ascending: false,
+        })
+        .limit(10000);
 
     const [
       credentialsResult,
@@ -78,19 +159,7 @@ export async function GET() {
         `)
         .eq("user_id", user.id),
 
-      supabase
-        .from("ai_provider_usage_events")
-        .select(`
-          provider,
-          input_tokens,
-          output_tokens,
-          generated_images,
-          generated_seconds,
-          cost_usd,
-          created_at
-        `)
-        .eq("user_id", user.id)
-        .gte("created_at", since.toISOString()),
+      usageQuery,
     ]);
 
     if (credentialsResult.error) {
@@ -215,7 +284,8 @@ export async function GET() {
     });
 
     return NextResponse.json({
-      periodDays: 30,
+      usageRange,
+      rangeStart: since.toISOString(),
       providers,
     });
   } catch (error) {
