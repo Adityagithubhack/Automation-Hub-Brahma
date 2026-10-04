@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useMemo,
   useEffect,
   useRef,
   useState,
@@ -352,6 +353,159 @@ export default function YouTubeAIStudioProjectPage() {
 
   const [targetVideoMinutes, setTargetVideoMinutes] =
     useState(10);
+
+  const productionEstimate =
+    useMemo(() => {
+      const minutes =
+        targetVideoMinutes;
+
+      const estimatedScenes =
+        Math.max(
+          3,
+          Math.min(
+            180,
+            Math.round(
+              minutes * 5
+            )
+          )
+        );
+
+      const minimumMinutes =
+        Math.max(
+          3,
+          Math.ceil(
+            1 + minutes * 0.75
+          )
+        );
+
+      const maximumMinutes =
+        Math.max(
+          minimumMinutes + 5,
+          Math.ceil(
+            4 + minutes * 1.8
+          )
+        );
+
+      const formatTime = (
+        value: number
+      ) => {
+        if (value < 60) {
+          return `${value} min`;
+        }
+
+        const hours =
+          Math.floor(value / 60);
+
+        const remainingMinutes =
+          value % 60;
+
+        return remainingMinutes > 0
+          ? `${hours} hr ${remainingMinutes} min`
+          : `${hours} hr`;
+      };
+
+      const level =
+        minutes <= 3
+          ? {
+              label:
+                "Quick production",
+              color: "#2563eb",
+              background:
+                "rgba(37,99,235,0.08)",
+              border:
+                "rgba(37,99,235,0.18)",
+              message:
+                "A short build with fewer scenes and a faster final render.",
+            }
+          : minutes <= 10
+            ? {
+                label:
+                  "Standard production",
+                color: "#047857",
+                background:
+                  "rgba(16,185,129,0.08)",
+                border:
+                  "rgba(16,185,129,0.18)",
+                message:
+                  "A balanced production size for routine videos.",
+              }
+            : minutes <= 20
+              ? {
+                  label:
+                    "Long production",
+                  color: "#b45309",
+                  background:
+                    "rgba(245,158,11,0.09)",
+                  border:
+                    "rgba(245,158,11,0.22)",
+                  message:
+                    "More script batches, voice scenes and visual processing will be required.",
+                }
+              : {
+                  label:
+                    "Extended production",
+                  color: "#c2410c",
+                  background:
+                    "rgba(249,115,22,0.10)",
+                  border:
+                    "rgba(249,115,22,0.24)",
+                  message:
+                    "This is a large build. Visual generation and final rendering may take significantly longer.",
+                };
+
+      return {
+        ...level,
+        estimatedScenes,
+        minimumMinutes,
+        maximumMinutes,
+        totalLabel:
+          `${formatTime(
+            minimumMinutes
+          )}–${formatTime(
+            maximumMinutes
+          )}`,
+
+        scriptLabel:
+          `${Math.max(
+            1,
+            Math.ceil(
+              minutes * 0.07
+            )
+          )}–${Math.ceil(
+            1 + minutes * 0.17
+          )} min`,
+
+        voiceLabel:
+          `${Math.max(
+            1,
+            Math.ceil(
+              minutes * 0.1
+            )
+          )}–${Math.ceil(
+            1 + minutes * 0.23
+          )} min`,
+
+        visualsLabel:
+          `${Math.max(
+            2,
+            Math.ceil(
+              minutes * 0.25
+            )
+          )}–${Math.ceil(
+            2 + minutes * 0.6
+          )} min`,
+
+        renderLabel:
+          `${Math.max(
+            1,
+            Math.ceil(
+              minutes * 0.25
+            )
+          )}–${Math.ceil(
+            2 + minutes * 0.65
+          )} min`,
+      };
+    }, [targetVideoMinutes]);
 
   const [script, setScript] = useState<Script | null>(null);
   const [scriptGenerating, setScriptGenerating] =
@@ -4489,7 +4643,269 @@ export default function YouTubeAIStudioProjectPage() {
               script and video plan around this duration.
             </p>
 
+            <div
+              style={{
+                marginTop: "15px",
+                padding: "16px",
+                borderRadius: "15px",
+                border:
+                  "1px solid rgba(37,99,235,0.18)",
+                background:
+                  "linear-gradient(135deg, rgba(239,246,255,0.94), rgba(245,243,255,0.82))",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent:
+                    "space-between",
+                  gap: "14px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div>
+                  <span
+                    style={{
+                      display: "block",
+                      color: "#2563eb",
+                      fontSize: "10px",
+                      fontWeight: 900,
+                      letterSpacing:
+                        "0.12em",
+                    }}
+                  >
+                    SCRIPT GENERATION ESTIMATE
+                  </span>
 
+                  <strong
+                    style={{
+                      display: "block",
+                      marginTop: "5px",
+                      color: "#0f172a",
+                      fontSize: "21px",
+                    }}
+                  >
+                    Ready in about{" "}
+                    {
+                      productionEstimate.scriptLabel
+                    }
+                  </strong>
+
+                  <span
+                    style={{
+                      display: "block",
+                      marginTop: "4px",
+                      color: "#4f46e5",
+                      fontSize: "12px",
+                      fontWeight: 850,
+                    }}
+                  >
+                    First production step
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    padding: "8px 11px",
+                    borderRadius: "10px",
+                    border:
+                      "1px solid rgba(37,99,235,0.18)",
+                    color: "#2563eb",
+                    background:
+                      "rgba(255,255,255,0.76)",
+                    fontSize: "12px",
+                    fontWeight: 850,
+                  }}
+                >
+                  {targetVideoMinutes ===
+                  0.5
+                    ? "30 sec"
+                    : `${targetVideoMinutes} min`}{" "}
+                  video
+                </div>
+              </div>
+
+              <p
+                style={{
+                  margin:
+                    "11px 0 0",
+                  color: "#475569",
+                  fontSize: "13px",
+                  lineHeight: 1.55,
+                }}
+              >
+                Brahma generates the full script first.
+                Voice, visuals and final rendering happen
+                later as separate approved steps, so you
+                are not waiting for the entire production
+                at once.
+              </p>
+
+              <details
+                style={{
+                  marginTop: "13px",
+                  borderRadius: "11px",
+                  border:
+                    "1px solid rgba(148,163,184,0.16)",
+                  background:
+                    "rgba(255,255,255,0.70)",
+                }}
+              >
+                <summary
+                  style={{
+                    padding: "11px 12px",
+                    color: "#334155",
+                    fontSize: "12px",
+                    fontWeight: 850,
+                    cursor: "pointer",
+                    listStylePosition:
+                      "inside",
+                  }}
+                >
+                  View complete production estimate
+                </summary>
+
+                <div
+                  style={{
+                    padding:
+                      "2px 12px 12px",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent:
+                        "space-between",
+                      gap: "10px",
+                      padding:
+                        "10px 0 11px",
+                      borderBottom:
+                        "1px solid rgba(148,163,184,0.14)",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: "#64748b",
+                        fontSize: "12px",
+                        fontWeight: 800,
+                      }}
+                    >
+                      Typical full workflow
+                    </span>
+
+                    <strong
+                      style={{
+                        color: "#0f172a",
+                        fontSize: "14px",
+                      }}
+                    >
+                      {
+                        productionEstimate.totalLabel
+                      }
+                    </strong>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(125px, 1fr))",
+                      gap: "8px",
+                      marginTop: "11px",
+                    }}
+                  >
+                    {[
+                      [
+                        "Script",
+                        productionEstimate.scriptLabel,
+                      ],
+                      [
+                        "Voice",
+                        productionEstimate.voiceLabel,
+                      ],
+                      [
+                        "Visuals",
+                        productionEstimate.visualsLabel,
+                      ],
+                      [
+                        "Final render",
+                        productionEstimate.renderLabel,
+                      ],
+                    ].map(
+                      ([
+                        label,
+                        value,
+                      ]) => (
+                        <div
+                          key={label}
+                          style={{
+                            padding:
+                              "9px 10px",
+                            borderRadius:
+                              "9px",
+                            background:
+                              "#f8fafc",
+                          }}
+                        >
+                          <span
+                            style={{
+                              display:
+                                "block",
+                              color:
+                                "#64748b",
+                              fontSize:
+                                "9px",
+                              fontWeight:
+                                850,
+                              letterSpacing:
+                                "0.06em",
+                              textTransform:
+                                "uppercase",
+                            }}
+                          >
+                            {label}
+                          </span>
+
+                          <strong
+                            style={{
+                              display:
+                                "block",
+                              marginTop:
+                                "3px",
+                              color:
+                                "#0f172a",
+                              fontSize:
+                                "12px",
+                            }}
+                          >
+                            {value}
+                          </strong>
+                        </div>
+                      )
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: "10px",
+                      color: "#94a3b8",
+                      fontSize: "10px",
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    Approx.{" "}
+                    {
+                      productionEstimate.estimatedScenes
+                    }{" "}
+                    scenes. Provider traffic, retries and
+                    rendering hardware can affect timing.
+                  </div>
+                </div>
+              </details>
+            </div>
 
             {project.source_type !== "manual" ? (
               <div
@@ -4781,6 +5197,62 @@ export default function YouTubeAIStudioProjectPage() {
                 Convert the approved script into timed scenes,
                 narration, visual directions and captions.
               </p>
+
+              <div
+                style={{
+                  marginTop: "14px",
+                  padding: "13px 15px",
+                  borderRadius: "14px",
+                  border: scenePlan
+                    ? "1px solid rgba(16,185,129,0.22)"
+                    : "1px solid rgba(37,99,235,0.18)",
+                  background: scenePlan
+                    ? "rgba(16,185,129,0.055)"
+                    : "rgba(37,99,235,0.055)",
+                }}
+              >
+                <span className="cardEyebrow">
+                  {scenePlan
+                    ? "VIDEO PLAN COMPLETED ✓"
+                    : scenePlanLoading
+                      ? "VIDEO PLAN IN PROGRESS"
+                      : "SCENE PLAN ESTIMATE"}
+                </span>
+
+                <strong
+                  style={{
+                    display: "block",
+                    marginTop: "6px",
+                    fontSize: "15px",
+                  }}
+                >
+                  {scenePlan
+                    ? `${scenePlan.scenes.length} scenes ready`
+                    : scenePlanLoading
+                      ? "Building timed scenes..."
+                      : `Usually ready in about ${
+                          targetVideoMinutes <= 5
+                            ? "under 1 min"
+                            : targetVideoMinutes <= 15
+                              ? "1–2 min"
+                              : "2–4 min"
+                        }`}
+                </strong>
+
+                {!scenePlan && (
+                  <span
+                    style={{
+                      display: "block",
+                      marginTop: "4px",
+                      fontSize: "12px",
+                      opacity: 0.68,
+                    }}
+                  >
+                    Brahma will organize the script into approximately{" "}
+                    {productionEstimate.estimatedScenes} production scenes.
+                  </span>
+                )}
+              </div>
 
               <div
                 className="draftActions"
@@ -5242,6 +5714,58 @@ export default function YouTubeAIStudioProjectPage() {
 
               <div
                 style={{
+                  marginTop: "14px",
+                  padding: "13px 15px",
+                  borderRadius: "14px",
+                  border: voiceoverResult
+                    ? "1px solid rgba(16,185,129,0.22)"
+                    : "1px solid rgba(37,99,235,0.18)",
+                  background: voiceoverResult
+                    ? "rgba(16,185,129,0.055)"
+                    : "rgba(37,99,235,0.055)",
+                }}
+              >
+                <span className="cardEyebrow">
+                  {voiceoverResult
+                    ? "VOICE COMPLETED ✓"
+                    : voiceoverGenerating ||
+                        customVoiceUploading
+                      ? "VOICE IN PROGRESS"
+                      : "VOICE GENERATION ESTIMATE"}
+                </span>
+
+                <strong
+                  style={{
+                    display: "block",
+                    marginTop: "6px",
+                    fontSize: "15px",
+                  }}
+                >
+                  {voiceoverResult
+                    ? "Narration is ready"
+                    : voiceoverGenerating
+                      ? "Generating narration..."
+                      : customVoiceUploading
+                        ? "Preparing your narration..."
+                        : `Ready in about ${productionEstimate.voiceLabel}`}
+                </strong>
+
+                {!voiceoverResult && (
+                  <span
+                    style={{
+                      display: "block",
+                      marginTop: "4px",
+                      fontSize: "12px",
+                      opacity: 0.68,
+                    }}
+                  >
+                    You can continue with visuals after this step finishes.
+                  </span>
+                )}
+              </div>
+
+              <div
+                style={{
                   display: "flex",
                   gap: "8px",
                   flexWrap: "wrap",
@@ -5466,6 +5990,48 @@ export default function YouTubeAIStudioProjectPage() {
                     }}
                   />
                 </label>
+              </div>
+
+              <div
+                style={{
+                  marginTop: "16px",
+                  marginBottom: "12px",
+                  padding: "13px 15px",
+                  borderRadius: "14px",
+                  border:
+                    "1px solid rgba(37,99,235,0.18)",
+                  background:
+                    "rgba(37,99,235,0.055)",
+                }}
+              >
+                <span className="cardEyebrow">
+                  {videoRendering
+                    ? "FINAL RENDER IN PROGRESS"
+                    : "FINAL RENDER ESTIMATE"}
+                </span>
+
+                <strong
+                  style={{
+                    display: "block",
+                    marginTop: "6px",
+                    fontSize: "15px",
+                  }}
+                >
+                  {videoRendering
+                    ? "Building your final video..."
+                    : `Ready in about ${productionEstimate.renderLabel}`}
+                </strong>
+
+                <span
+                  style={{
+                    display: "block",
+                    marginTop: "4px",
+                    fontSize: "12px",
+                    opacity: 0.68,
+                  }}
+                >
+                  Voice, visuals and music are already safe while this runs.
+                </span>
               </div>
 
               <div
@@ -6003,6 +6569,63 @@ export default function YouTubeAIStudioProjectPage() {
                 Review the visuals and soundtrack included in your final video.
               </p>
 
+              <div
+                style={{
+                  marginTop: "14px",
+                  padding: "13px 15px",
+                  borderRadius: "14px",
+                  border:
+                    visualsResolveResult?.failedCount === 0 ||
+                    videoRenderResult
+                      ? "1px solid rgba(16,185,129,0.22)"
+                      : "1px solid rgba(37,99,235,0.18)",
+                  background:
+                    visualsResolveResult?.failedCount === 0 ||
+                    videoRenderResult
+                      ? "rgba(16,185,129,0.055)"
+                      : "rgba(37,99,235,0.055)",
+                }}
+              >
+                <span className="cardEyebrow">
+                  {visualsResolveResult?.failedCount === 0 ||
+                  videoRenderResult
+                    ? "VISUALS COMPLETED ✓"
+                    : visualsResolving
+                      ? "VISUALS IN PROGRESS"
+                      : "VISUAL GENERATION ESTIMATE"}
+                </span>
+
+                <strong
+                  style={{
+                    display: "block",
+                    marginTop: "6px",
+                    fontSize: "15px",
+                  }}
+                >
+                  {visualsResolveResult?.failedCount === 0 ||
+                  videoRenderResult
+                    ? `${voiceoverResult.sceneCount} scenes ready`
+                    : visualsResolving
+                      ? "Preparing scene visuals..."
+                      : `Ready in about ${productionEstimate.visualsLabel}`}
+                </strong>
+
+                {!visualsResolveResult &&
+                  !videoRenderResult &&
+                  !visualsResolving && (
+                    <span
+                      style={{
+                        display: "block",
+                        marginTop: "4px",
+                        fontSize: "12px",
+                        opacity: 0.68,
+                      }}
+                    >
+                      Time varies with scene count and footage availability.
+                    </span>
+                  )}
+              </div>
+
               {videoRenderResult && (
                 <div
                   style={{
@@ -6260,6 +6883,34 @@ export default function YouTubeAIStudioProjectPage() {
                     <h4 style={{ marginTop: "8px" }}>
                       Choose your soundtrack
                     </h4>
+
+                    <div
+                      style={{
+                        marginTop: "12px",
+                        padding: "11px 13px",
+                        borderRadius: "12px",
+                        border: bgmResult
+                          ? "1px solid rgba(16,185,129,0.22)"
+                          : "1px solid rgba(124,58,237,0.18)",
+                        background: bgmResult
+                          ? "rgba(16,185,129,0.055)"
+                          : "rgba(124,58,237,0.045)",
+                      }}
+                    >
+                      <strong
+                        style={{
+                          display: "block",
+                          fontSize: "13px",
+                        }}
+                      >
+                        {bgmResult
+                          ? "Music ready ✓"
+                          : bgmGenerating ||
+                              customMusicUploading
+                            ? "Preparing music..."
+                            : "Usually ready in about 1–2 min"}
+                      </strong>
+                    </div>
 
                     <p
                       style={{
