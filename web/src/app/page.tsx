@@ -6734,15 +6734,6 @@ export default function Home() {
           </button>
         </div>
 
-        <div className="approvalStatus">
-          <div>
-            <strong>Human approval</strong>
-            <span>Always required</span>
-          </div>
-
-          <div className="statusDot" />
-        </div>
-
         <div className="accountSwitcher">
           <button
             className="accountSwitcherTrigger"
@@ -6823,10 +6814,6 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="topbarStatus">
-            <span className="onlineDot" />
-            System operational
-          </div>
         </header>
 
         {activeTab === "growth" && (

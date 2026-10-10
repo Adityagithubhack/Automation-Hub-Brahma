@@ -160,8 +160,7 @@ textarea {
   opacity: 1;
 }
 
-.brahmaPageHero .platformStatus,
-.brahmaPageHero .topbarStatus {
+.brahmaPageHero .platformStatus {
   border-color: rgba(255, 255, 255, 0.18);
   color: #ffffff;
   background: rgba(255, 255, 255, 0.1);
@@ -289,32 +288,6 @@ textarea {
   font-size: 11px;
 }
 
-.approvalStatus {
-  margin-top: auto;
-  margin-bottom: 17px;
-  padding: 13px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.approvalStatus strong {
-  display: block;
-  font-size: 12px;
-  line-height: 1.3;
-}
-
-.approvalStatus span {
-  display: block;
-  margin-top: 4px;
-  color: var(--sidebar-muted);
-  font-size: 10px;
-}
-
-.statusDot,
 .onlineDot {
   width: 7px;
   height: 7px;
@@ -413,15 +386,6 @@ textarea {
   font-size: 25px;
   line-height: 1.2;
   letter-spacing: -0.03em;
-}
-
-.topbarStatus {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #647083;
-  font-size: 11px;
-  padding-top: 8px;
 }
 
 /* =========================
@@ -1288,10 +1252,6 @@ textarea {
 
   .sidebarSection {
     margin-bottom: 10px;
-  }
-
-  .approvalStatus {
-    margin-top: 10px;
   }
 
   .sidebarProfile {
@@ -5150,7 +5110,6 @@ textarea {
   box-shadow: inset 2px 0 0 #60a5fa, 0 8px 20px rgba(2, 6, 23, 0.14);
 }
 
-.approvalStatus,
 .accountSwitcherTrigger {
   border-color: rgba(148, 163, 184, 0.14);
   background: rgba(255, 255, 255, 0.035);
@@ -5199,16 +5158,6 @@ textarea {
   font-weight: 800;
   letter-spacing: 0.11em;
   text-transform: uppercase;
-}
-
-.topbarStatus {
-  align-self: center;
-  padding: 8px 11px;
-  border: 1px solid rgba(16, 185, 129, 0.16);
-  border-radius: 999px;
-  color: #047857;
-  background: rgba(16, 185, 129, 0.065);
-  font-weight: 700;
 }
 
 .contentSection {
@@ -5453,8 +5402,7 @@ textarea:focus {
     display: none;
   }
 
-  .sidebarLabel,
-  .approvalStatus {
+  .sidebarLabel {
     display: none;
   }
 
@@ -5481,9 +5429,6 @@ textarea:focus {
     padding: 22px 18px 48px;
   }
 
-  .topbarStatus {
-    align-self: flex-start;
-  }
 }
 
 @media (max-width: 560px) {
