@@ -157,6 +157,20 @@ export default function OnboardingPage() {
         return;
       }
 
+      const { error: completionError } = await supabase
+        .from("brahma_account_onboarding")
+        .upsert({
+          user_id: user.id,
+          completed_at: new Date().toISOString(),
+        });
+
+      if (completionError) {
+        setError(
+          "Your profile was saved, but setup could not be completed. Please try again."
+        );
+        return;
+      }
+
       router.replace("/");
       router.refresh();
     } catch {

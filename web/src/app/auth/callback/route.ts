@@ -11,9 +11,9 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
-      // New accounts complete their name/username profile here. Existing
-      // complete accounts are redirected to the workspace by middleware.
-      return NextResponse.redirect(`${origin}/onboarding`);
+      // Middleware sends only accounts without a completed onboarding state to
+      // setup. Existing accounts go directly to their workspace.
+      return NextResponse.redirect(`${origin}/`);
     }
   }
 
