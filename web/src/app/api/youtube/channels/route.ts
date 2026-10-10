@@ -208,8 +208,17 @@ async function change(
     );
 
     if (error) {
+      console.error(
+        "Could not activate YouTube channel:",
+        error
+      );
+
       return NextResponse.json(
-        { error: "Could not switch channel" },
+        {
+          error:
+            "Could not switch channel. Refresh and try again.",
+          code: "YOUTUBE_CHANNEL_SWITCH_FAILED",
+        },
         { status: 409 }
       );
     }
