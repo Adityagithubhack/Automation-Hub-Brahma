@@ -5064,9 +5064,50 @@ textarea {
   color: #ffffff;
   background: var(--brand-gradient);
   box-shadow: 0 10px 24px rgba(37, 99, 235, 0.28);
-  font-size: 15px;
-  font-weight: 850;
-  letter-spacing: -0.04em;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.brandMark::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(circle at 32% 20%, rgba(255, 255, 255, 0.28), transparent 46%);
+}
+
+.brandMarkGlyph {
+  width: 25px;
+  height: 25px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.2));
+}
+
+.brandMarkPetal {
+  fill: #ffffff;
+}
+
+.brandMarkPetalSide {
+  opacity: 0.78;
+}
+
+.brandMarkPetalCenter {
+  opacity: 0.98;
+}
+
+.brandMarkCore {
+  fill: #ffffff;
+  stroke: rgba(99, 102, 241, 0.55);
+  stroke-width: 0.7;
+}
+
+.brandMarkBase {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 1.55;
+  stroke-linecap: round;
 }
 
 .sidebarBrand strong {

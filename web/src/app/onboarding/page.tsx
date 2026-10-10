@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import BrahmaMark from "@/components/BrahmaMark";
 
 export default function OnboardingPage() {
   const supabase = createClient();
@@ -137,7 +138,7 @@ export default function OnboardingPage() {
     <main className="loginPage">
       <section className="loginCard onboardingCard">
         <div className="loginBrand">
-          <div className="brandMark" aria-hidden="true">B</div>
+          <BrahmaMark />
 
           <div>
             <strong>BRAHMA</strong>

@@ -3,6 +3,7 @@
 import VideoExplorer from "@/components/VideoExplorer";
 import ChannelAnalytics from "@/components/ChannelAnalytics";
 import BrahmaOverview from "@/components/BrahmaOverview";
+import BrahmaMark from "@/components/BrahmaMark";
 import WorkspaceSettings from "@/components/WorkspaceSettings";
 
 
@@ -6627,7 +6628,7 @@ export default function Home() {
     <div className="appShell">
       <aside className="sidebar">
         <div className="sidebarBrand">
-          <div className="brandMark" aria-hidden="true">B</div>
+          <BrahmaMark />
 
           <div>
             <strong>BRAHMA</strong>

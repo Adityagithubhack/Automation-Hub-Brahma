@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import BrahmaMark from "@/components/BrahmaMark";
 
 type AuthMode = "signin" | "signup";
 
@@ -123,7 +124,7 @@ export default function LoginPage() {
       <section className="loginCard">
         {/* Brand */}
         <div className="loginBrand">
-          <div className="brandMark" aria-hidden="true">B</div>
+          <BrahmaMark />
 
           <div>
             <strong>BRAHMA</strong>
