@@ -1,0 +1,252 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import styles from "./WorkspaceOverview.module.css";
+
+export type WorkspaceTab =
+  | "overview"
+  | "providers"
+  | "provider-controls"
+  | "videos"
+  | "trends"
+  | "ai-studio"
+  | "growth"
+  | "comments"
+  | "analytics"
+  | "settings";
+
+type Props = {
+  onNavigate: (tab: WorkspaceTab) => void;
+};
+
+type Project = {
+  id: string;
+  source_type?: string | null;
+  source_video_title?: string | null;
+  generated_script?: { title?: string } | null;
+  status?: string | null;
+  published_video_id?: string | null;
+  scene_plan?: unknown;
+  voiceover_result?: unknown;
+  render_result?: { publishedVideoId?: string } | null;
+  updated_at?: string | null;
+  media_available?: boolean;
+  media_expires_at?: string | null;
+};
+
+type Provider = {
+  provider: string;
+  connected: boolean;
+  isEnabled: boolean;
+  status: string;
+};
+
+type Analytics = {
+  channel?: { title?: string; subscribers?: number; videoCount?: number };
+  analytics?: {
+    views?: number;
+    estimatedMinutesWatched?: number;
+    netSubscribers?: number;
+  };
+  dataThrough?: string;
+};
+
+const REQUIRED_PROVIDERS = ["groq", "pollinations", "pexels"];
+
+function formatNumber(value: number | null | undefined) {
+  return new Intl.NumberFormat("en-IN", {
+    notation: Math.abs(value ?? 0) >= 10000 ? "compact" : "standard",
+    maximumFractionDigits: 1,
+  }).format(value ?? 0);
+}
+
+function relativeTime(value?: string | null) {
+  if (!value) return "Recently updated";
+  const difference = Date.now() - new Date(value).getTime();
+  const minutes = Math.max(1, Math.round(difference / 60000));
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+function projectTitle(project: Project) {
+  return (
+    project.generated_script?.title ||
+    project.source_video_title ||
+    "Untitled AI Studio project"
+  );
+}
+
+function projectStage(project: Project) {
+  if (project.published_video_id || project.render_result?.publishedVideoId) {
+    return "Published";
+  }
+  if (project.render_result) return "Rendered";
+  if (project.voiceover_result) return "Voice ready";
+  if (project.scene_plan) return "Scenes ready";
+  if (project.generated_script) return "Script ready";
+  return "Concept ready";
+}
+
+async function readJson(url: string) {
+  const response = await fetch(url, { cache: "no-store" });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data?.error ?? "Request failed.");
+  return data;
+}
+
+export default function BrahmaOverview({ onNavigate }: Props) {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [analytics, setAnalytics] = useState<Analytics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  function navigate(tab: WorkspaceTab) {
+    onNavigate(tab);
+
+    window.requestAnimationFrame(() => {
+      window.scrollTo({
+        top: 0,
+        behavior: "smooth",
+      });
+    });
+  }
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    const [projectResult, providerResult, analyticsResult] =
+      await Promise.allSettled([
+        readJson("/api/youtube/ai-studio/projects"),
+        readJson("/api/ai-providers/summary?range=30d"),
+        readJson("/api/youtube/analytics?range=28d&contentType=all"),
+      ]);
+
+    if (projectResult.status === "fulfilled") {
+      setProjects(Array.isArray(projectResult.value.projects) ? projectResult.value.projects : []);
+    }
+    if (providerResult.status === "fulfilled") {
+      setProviders(Array.isArray(providerResult.value.providers) ? providerResult.value.providers : []);
+    }
+    if (analyticsResult.status === "fulfilled") {
+      setAnalytics(analyticsResult.value);
+    }
+
+    const failures = [projectResult, providerResult, analyticsResult].filter(
+      (item) => item.status === "rejected"
+    );
+    if (failures.length === 3) {
+      setError("Workspace summary could not be loaded. Your feature pages are still available.");
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const published = useMemo(
+    () => projects.filter((project) => project.published_video_id || project.render_result?.publishedVideoId),
+    [projects]
+  );
+  const inProgress = useMemo(
+    () => projects.filter((project) => !project.published_video_id && !project.render_result?.publishedVideoId),
+    [projects]
+  );
+  const focusProject = inProgress[0] ?? null;
+  const readyProviders = REQUIRED_PROVIDERS.filter((name) =>
+    providers.some((provider) => provider.provider === name && provider.connected && provider.isEnabled)
+  );
+  const missingProviders = REQUIRED_PROVIDERS.filter((name) => !readyProviders.includes(name));
+  const expiringMedia = projects.filter((project) => {
+    if (!project.media_available || !project.media_expires_at) return false;
+    const remaining = new Date(project.media_expires_at).getTime() - Date.now();
+    return remaining > 0 && remaining <= 12 * 60 * 60 * 1000;
+  });
+
+  return (
+    <section className={`contentSection ${styles.shell}`}>
+      <div className={styles.hero}>
+        <div>
+          <span className={styles.eyebrow}>BRAHMA COMMAND CENTER</span>
+          <h1>{analytics?.channel?.title ? `${analytics.channel.title}, at a glance` : "Your workspace, at a glance"}</h1>
+          <p>Continue important work and spot anything that needs attention. Detailed tools stay in their own sections.</p>
+        </div>
+        <div className={styles.heroActions}>
+          <span className={styles.statusPill}><i className={styles.dot} />{readyProviders.length}/3 core providers ready</span>
+          <button type="button" className={styles.secondary} onClick={() => void load()} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+      </div>
+
+      {error && <div className={styles.notice}><div><h3>Summary unavailable</h3><p>{error}</p></div></div>}
+
+      {loading ? (
+        <div className={styles.stats}>{Array.from({ length: 4 }).map((_, index) => <div className={styles.skeleton} key={index} />)}</div>
+      ) : (
+        <div className={styles.stats}>
+          <div className={styles.stat}><span>28-day views</span><strong>{formatNumber(analytics?.analytics?.views)}</strong><small>Open Analytics for detail</small></div>
+          <div className={styles.stat}><span>Watch time</span><strong>{formatNumber((analytics?.analytics?.estimatedMinutesWatched ?? 0) / 60)}h</strong><small>Last 28 days</small></div>
+          <div className={styles.stat}><span>Net subscribers</span><strong>{(analytics?.analytics?.netSubscribers ?? 0) > 0 ? "+" : ""}{formatNumber(analytics?.analytics?.netSubscribers)}</strong><small>Last 28 days</small></div>
+          <div className={styles.stat}><span>Production pipeline</span><strong>{inProgress.length}</strong><small>{published.length} published projects</small></div>
+        </div>
+      )}
+
+      {(missingProviders.length > 0 || expiringMedia.length > 0) && (
+        <div className={styles.notice}>
+          <div>
+            <span className={styles.eyebrow}>ACTION REQUIRED</span>
+            <h3>{missingProviders.length > 0 ? "Core setup needs attention" : "Project media expires soon"}</h3>
+            <p>{missingProviders.length > 0 ? `Connect or enable ${missingProviders.join(", ")} to keep every Brahma workflow available.` : `${expiringMedia.length} project${expiringMedia.length === 1 ? " has" : "s have"} media expiring within 12 hours.`}</p>
+          </div>
+          <button type="button" className={styles.secondary} onClick={() => navigate(missingProviders.length ? "providers" : "ai-studio")}>Review →</button>
+        </div>
+      )}
+
+      <div className={styles.grid}>
+        <div className={styles.panel}>
+          <div className={styles.panelHeader}>
+            <div><span className={styles.eyebrow}>TODAY&apos;S FOCUS</span><h3>Continue where you left off</h3></div>
+            <button type="button" className={styles.textButton} onClick={() => navigate("ai-studio")}>AI Studio →</button>
+          </div>
+          {focusProject ? (
+            <div className={styles.focus}>
+              <div className={styles.focusMeta}><span>{projectStage(focusProject)}</span><span>{(focusProject.source_type ?? "project").replace("reference", "YouTube reference")}</span><span>{relativeTime(focusProject.updated_at)}</span></div>
+              <h3>{projectTitle(focusProject)}</h3>
+              <p>Resume this production without restarting completed stages.</p>
+              <a className={styles.primary} href={`/youtube/ai-studio/${focusProject.id}`}>Continue project →</a>
+            </div>
+          ) : (
+            <div className={styles.empty}>No unfinished production. Open AI Studio when you are ready to create.</div>
+          )}
+        </div>
+
+        <div className={styles.panel}>
+          <div className={styles.panelHeader}><div><span className={styles.eyebrow}>RECENT ACTIVITY</span><h3>Latest projects</h3></div></div>
+          <div className={styles.list}>
+            {projects.slice(0, 4).map((project) => (
+              <a className={styles.listItem} href={`/youtube/ai-studio/${project.id}`} key={project.id} style={{ textDecoration: "none", color: "inherit" }}>
+                <div><strong>{projectTitle(project)}</strong><span>{relativeTime(project.updated_at)}</span></div>
+                <span className={styles.badge}>{projectStage(project)}</span>
+              </a>
+            ))}
+            {!projects.length && !loading && <div className={styles.empty}>Your latest AI Studio work will appear here.</div>}
+          </div>
+        </div>
+      </div>
+
+      <div className={styles.quickGrid}>
+        <div className={styles.actionCard}><span className={styles.eyebrow}>DISCOVER</span><h3>Find the next topic</h3><p>Explore fresh market signals without repeating the full Trends experience here.</p><button type="button" className={styles.textButton} onClick={() => navigate("trends")}>Open Trends →</button></div>
+        <div className={styles.actionCard}><span className={styles.eyebrow}>CREATE</span><h3>Start or resume production</h3><p>Open your project library, references and complete production workflow.</p><button type="button" className={styles.textButton} onClick={() => navigate("ai-studio")}>Open AI Studio →</button></div>
+        <div className={styles.actionCard}><span className={styles.eyebrow}>MEASURE</span><h3>Review channel performance</h3><p>Use the dedicated Analytics workspace for detailed reports and revenue.</p><button type="button" className={styles.textButton} onClick={() => navigate("analytics")}>Open Analytics →</button></div>
+      </div>
+
+      {analytics?.dataThrough && <p className={styles.muted}>Analytics snapshot includes processed YouTube data through {new Date(`${analytics.dataThrough}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.</p>}
+    </section>
+  );
+}

@@ -2,12 +2,23 @@
 
 import VideoExplorer from "@/components/VideoExplorer";
 import ChannelAnalytics from "@/components/ChannelAnalytics";
+import BrahmaOverview from "@/components/BrahmaOverview";
+import WorkspaceSettings from "@/components/WorkspaceSettings";
 
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
+import {
+  WORKSPACE_LAST_TAB_KEY,
+  WorkspacePreferences,
+  applyWorkspaceAppearance,
+  cacheWorkspacePreferences,
+  isWorkspaceTab,
+  normalizeWorkspacePreferences,
+  readCachedWorkspacePreferences,
+} from "@/lib/workspace-preferences";
 
 type YouTubeChannelSummary = {
   id: string;
@@ -1394,7 +1405,64 @@ export default function Home() {
   const router = useRouter();
   const supabase = createClient();
 
+  // brahma-workspace-preferences-integration
   const [activeTab, setActiveTab] = useState("overview");
+  const [workspacePreferences, setWorkspacePreferences] =
+    useState<WorkspacePreferences | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadWorkspacePreferences() {
+      let preferences = readCachedWorkspacePreferences();
+
+      try {
+        const response = await fetch("/api/workspace/settings", {
+          cache: "no-store",
+        });
+        const data = await response.json();
+
+        if (response.ok) {
+          preferences = normalizeWorkspacePreferences(data.settings);
+          cacheWorkspacePreferences(preferences);
+        }
+      } catch {
+        // Cached preferences keep navigation usable when the network is offline.
+      }
+
+      if (cancelled) return;
+
+      const requestedTab = new URLSearchParams(window.location.search).get("tab");
+      const rememberedTab = preferences.rememberLastTab
+        ? window.sessionStorage.getItem(WORKSPACE_LAST_TAB_KEY)
+        : null;
+      const openingTab = isWorkspaceTab(requestedTab)
+        ? requestedTab
+        : isWorkspaceTab(rememberedTab)
+          ? rememberedTab
+          : preferences.startTab;
+
+      setWorkspacePreferences(preferences);
+      applyWorkspaceAppearance(preferences);
+      setActiveTab(openingTab);
+    }
+
+    void loadWorkspacePreferences();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!workspacePreferences) return;
+
+    if (workspacePreferences.rememberLastTab) {
+      window.sessionStorage.setItem(WORKSPACE_LAST_TAB_KEY, activeTab);
+    } else {
+      window.sessionStorage.removeItem(WORKSPACE_LAST_TAB_KEY);
+    }
+  }, [activeTab, workspacePreferences]);
   const [activeTabHydrated, setActiveTabHydrated] = useState(false);
 
   const [growthView, setGrowthView] = useState<
@@ -4493,7 +4561,7 @@ export default function Home() {
       "settings",
     ];
 
-    if (tab && youtubeTabs.includes(tab)) {
+    if (isWorkspaceTab(tab) && youtubeTabs.includes(tab)) {
       setActiveTab(tab);
     }
 
@@ -13331,22 +13399,7 @@ export default function Home() {
         )}
 
         {activeTab === "overview" && (
-          <section className="platformWorkspace">
-            <div className="youtubeOverviewHero">
-              <div>
-                <span className="cardEyebrow">ACTIVE YOUTUBE CHANNEL</span>
-                <h2>{connectedAccounts.find((account) => account.platform === "youtube")?.platform_username || "Your YouTube channel"}</h2>
-                <p>Everything here is scoped to this channel: videos, trends, AI Studio, publishing and growth insights.</p>
-              </div>
-              <div className="youtubeOverviewStatus"><span className="onlineDot" /><div><strong>Connected</strong><small>Ready for Brahma workflows</small></div></div>
-            </div>
-            <div className="youtubeOverviewNext">
-              <span className="cardEyebrow">CHANNEL WORKSPACE</span>
-              <h3>Turn your channel data into your next video decision.</h3>
-              <p>Use Videos to review performance, Trends to discover opportunities, AI Studio to create, and Growth to see what is working.</p>
-              <div><button className="secondaryButton" onClick={() => setActiveTab("videos")}>Review videos</button><button className="primaryButton" onClick={() => setActiveTab("trends")}>Explore trends</button></div>
-            </div>
-          </section>
+          <BrahmaOverview onNavigate={setActiveTab} />
         )}
 
         {activeTab === "trends" && (
@@ -15380,79 +15433,9 @@ export default function Home() {
         )}
 
         {activeTab === "settings" && (
-          <section className="contentSection">
-            <div className="pageIntro">
-              <span className="cardEyebrow">
-                SETTINGS
-              </span>
-
-              <h2>Workspace settings</h2>
-
-              <p>
-                Control automation behavior and approval
-                requirements.
-              </p>
-            </div>
-
-            <div className="settingsCard">
-              <div className="settingItem">
-                <div>
-                  <strong>Human approval</strong>
-                  <span>
-                    Every publishing action requires your
-                    approval.
-                  </span>
-                </div>
-
-                <div className="settingStatus enabled">
-                  Always required
-                </div>
-              </div>
-
-              <div className="settingItem">
-                <div>
-                  <strong>AI comment drafting</strong>
-                  <span>
-                    Generate contextual comment drafts
-                    for review.
-                  </span>
-                </div>
-
-                <div className="settingStatus enabled">
-                  Enabled
-                </div>
-              </div>
-
-              <div className="settingItem">
-                <div>
-                  <strong>Daily discovery</strong>
-                  <span>
-                    Discover relevant conversations every
-                    day.
-                  </span>
-                </div>
-
-                <div className="settingStatus enabled">
-                  Active
-                </div>
-              </div>
-
-              <div className="settingItem">
-                <div>
-                  <strong>Automatic publishing</strong>
-                  <span>
-                    Posts and comments are never published
-                    automatically.
-                  </span>
-                </div>
-
-                <div className="settingStatus disabled">
-                  Disabled
-                </div>
-              </div>
-            </div>
-          </section>
+          <WorkspaceSettings onNavigate={setActiveTab} />
         )}
+
       </main>
 
       {showLogoutConfirm && (
