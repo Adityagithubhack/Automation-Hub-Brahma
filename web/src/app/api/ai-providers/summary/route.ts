@@ -33,7 +33,69 @@ type UsageEvent = {
   generated_seconds: number | null;
   cost_usd: number | string | null;
   created_at: string;
+  youtube_channel_id: string | null;
+  youtube_channel_title: string | null;
 };
+
+type UsageRange = "24h" | "7d" | "month" | "30d";
+
+function rangeStart(range: UsageRange) {
+  const now = new Date();
+
+  if (range === "month") {
+    // Calendar month in India Standard Time, matching the controls UI.
+    const indiaOffsetMs = 330 * 60 * 1000;
+    const indiaNow = new Date(now.getTime() + indiaOffsetMs);
+
+    return new Date(
+      Date.UTC(
+        indiaNow.getUTCFullYear(),
+        indiaNow.getUTCMonth(),
+        1
+      ) - indiaOffsetMs
+    );
+  }
+
+  const hours =
+    range === "24h" ? 24 : range === "7d" ? 7 * 24 : 30 * 24;
+
+  return new Date(now.getTime() - hours * 60 * 60 * 1000);
+}
+
+function summarizeUsage(events: UsageEvent[]) {
+  return {
+    requests: events.length,
+    inputTokens: events.reduce(
+      (total, event) => total + (event.input_tokens ?? 0),
+      0
+    ),
+    outputTokens: events.reduce(
+      (total, event) => total + (event.output_tokens ?? 0),
+      0
+    ),
+    generatedImages: events.reduce(
+      (total, event) => total + (event.generated_images ?? 0),
+      0
+    ),
+    generatedSeconds: events.reduce(
+      (total, event) => total + Number(event.generated_seconds ?? 0),
+      0
+    ),
+    estimatedCostUsd: Number(
+      events
+        .reduce(
+          (total, event) => total + Number(event.cost_usd ?? 0),
+          0
+        )
+        .toFixed(8)
+    ),
+    lastRequestAt:
+      events
+        .map((event) => event.created_at)
+        .sort()
+        .at(-1) ?? null,
+  };
+}
 
 export async function GET(request: Request) {
   try {
@@ -51,90 +113,15 @@ export async function GET(request: Request) {
       );
     }
 
-    type UsageRange =
-      | "24h"
-      | "7d"
-      | "month"
-      | "30d";
-
-    const requestedRange =
-      new URL(request.url).searchParams
-        .get("range") ?? "month";
-
-    const allowedRanges: UsageRange[] = [
-      "24h",
-      "7d",
-      "month",
-      "30d",
-    ];
-
-    const usageRange: UsageRange =
-      allowedRanges.includes(
-        requestedRange as UsageRange
-      )
-        ? (requestedRange as UsageRange)
+    const requestedRange = new URL(request.url).searchParams.get("range");
+    const range: UsageRange =
+      requestedRange === "24h" ||
+      requestedRange === "7d" ||
+      requestedRange === "month" ||
+      requestedRange === "30d"
+        ? requestedRange
         : "month";
-
-    const now = new Date();
-    let since: Date;
-
-    if (usageRange === "month") {
-      /*
-       * Calendar month in India Standard Time.
-       * The displayed monthly count resets automatically
-       * at midnight IST on the first day of each month.
-       */
-      const indiaOffsetMs =
-        330 * 60 * 1000;
-
-      const indiaNow =
-        new Date(
-          now.getTime() +
-            indiaOffsetMs
-        );
-
-      since = new Date(
-        Date.UTC(
-          indiaNow.getUTCFullYear(),
-          indiaNow.getUTCMonth(),
-          1
-        ) - indiaOffsetMs
-      );
-    } else {
-      const rangeHours =
-        usageRange === "24h"
-          ? 24
-          : usageRange === "7d"
-            ? 7 * 24
-            : 30 * 24;
-
-      since = new Date(
-        now.getTime() -
-          rangeHours * 60 * 60 * 1000
-      );
-    }
-
-    const usageQuery =
-      supabase
-        .from("ai_provider_usage_events")
-        .select(`
-          provider,
-          input_tokens,
-          output_tokens,
-          generated_images,
-          generated_seconds,
-          cost_usd,
-          created_at
-        `)
-        .eq("user_id", user.id)
-        .gte(
-          "created_at",
-          since.toISOString()
-        )
-        .order("created_at", {
-          ascending: false,
-        })
-        .limit(10000);
+    const since = rangeStart(range);
 
     const [
       credentialsResult,
@@ -159,7 +146,23 @@ export async function GET(request: Request) {
         `)
         .eq("user_id", user.id),
 
-      usageQuery,
+      supabase
+        .from("ai_provider_usage_events")
+        .select(`
+          provider,
+          input_tokens,
+          output_tokens,
+          generated_images,
+          generated_seconds,
+          cost_usd,
+          created_at,
+          youtube_channel_id,
+          youtube_channel_title
+        `)
+        .eq("user_id", user.id)
+        .gte("created_at", since.toISOString())
+        .order("created_at", { ascending: false })
+        .limit(10000),
     ]);
 
     if (credentialsResult.error) {
@@ -184,6 +187,26 @@ export async function GET(request: Request) {
       const events = usageEvents.filter(
         (item) => item.provider === provider
       );
+
+      const channelGroups = new Map<string, UsageEvent[]>();
+
+      for (const event of events) {
+        const channelId = event.youtube_channel_id ?? "legacy";
+        const current = channelGroups.get(channelId) ?? [];
+        current.push(event);
+        channelGroups.set(channelId, current);
+      }
+
+      const usageByChannel = [...channelGroups.entries()]
+        .map(([channelId, channelEvents]) => ({
+          channelId: channelId === "legacy" ? null : channelId,
+          channelTitle:
+            channelEvents.find((event) => event.youtube_channel_title)
+              ?.youtube_channel_title ??
+            (channelId === "legacy" ? "Earlier unassigned usage" : "YouTube channel"),
+          ...summarizeUsage(channelEvents),
+        }))
+        .sort((a, b) => b.requests - a.requests);
 
       const expired =
         credential?.status === "connected" &&
@@ -231,60 +254,13 @@ export async function GET(request: Request) {
         consecutiveFailures:
           credential?.consecutive_failures ?? 0,
 
-        usageLast30Days: {
-          requests: events.length,
-
-          inputTokens: events.reduce(
-            (total, event) =>
-              total + (event.input_tokens ?? 0),
-            0
-          ),
-
-          outputTokens: events.reduce(
-            (total, event) =>
-              total + (event.output_tokens ?? 0),
-            0
-          ),
-
-          generatedImages: events.reduce(
-            (total, event) =>
-              total +
-              (event.generated_images ?? 0),
-            0
-          ),
-
-          generatedSeconds: events.reduce(
-            (total, event) =>
-              total +
-              Number(event.generated_seconds ?? 0),
-            0
-          ),
-
-          estimatedCostUsd: Number(
-            events
-              .reduce(
-                (total, event) =>
-                  total +
-                  Number(event.cost_usd ?? 0),
-                0
-              )
-              .toFixed(8)
-          ),
-
-          lastRequestAt:
-            events
-              .map(
-                (event) =>
-                  event.created_at
-              )
-              .sort()
-              .at(-1) ?? null,
-        },
+        usageLast30Days: summarizeUsage(events),
+        usageByChannel,
       };
     });
 
     return NextResponse.json({
-      usageRange,
+      usageRange: range,
       rangeStart: since.toISOString(),
       providers,
     });

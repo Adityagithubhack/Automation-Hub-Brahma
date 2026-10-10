@@ -39,10 +39,13 @@ export async function updateSession(request: NextRequest) {
 
   const isLoginPage = pathname === "/login";
   const isOnboardingPage = pathname === "/onboarding";
+  const isPublicAuthPath =
+    pathname === "/auth/callback" ||
+    pathname === "/api/auth/sign-in";
 
   // User is not logged in
   if (!user) {
-    if (!isLoginPage) {
+    if (!isLoginPage && !isPublicAuthPath) {
       return NextResponse.redirect(new URL("/login", request.url));
     }
 

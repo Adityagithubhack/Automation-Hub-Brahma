@@ -223,7 +223,11 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
 
     try {
       Object.keys(window.localStorage)
-        .filter((key) => key.startsWith("brahma-"))
+        .filter(
+          (key) =>
+            key.startsWith("brahma-") &&
+            !key.startsWith("brahma-scope-v1:")
+        )
         .forEach((key) => window.localStorage.removeItem(key));
 
       Object.keys(window.sessionStorage)
@@ -239,7 +243,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
 
       setConfirmAction(null);
       setMessage(
-        "All Brahma data stored on this device was cleared. Your account and cloud-saved projects remain safe."
+        "Local data for this signed-in workspace was cleared. Other Brahma accounts on this device, your account and cloud-saved projects remain safe."
       );
       await refreshStorageEstimate();
     } catch (clearError) {
@@ -337,7 +341,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
       <div className={styles.dangerPanel}>
         <span className={styles.eyebrow}>STORAGE & DATA</span>
         <h2>Browser storage controls</h2>
-        <p className={styles.description}>These controls only remove data stored on this device. Your account, connected services, published videos and cloud-saved projects remain safe.</p>
+        <p className={styles.description}>These controls only remove browser data for the signed-in workspace. Other Brahma accounts on this device, connected services, published videos and cloud-saved projects remain safe.</p>
 
         <div className={styles.storageSummary}>
           <div>
@@ -368,7 +372,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           {confirmAction === "session" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearSessionData()}>Confirm clear</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("session")}>Clear session</button>}
         </div>
         <div className={styles.dangerRow + " " + styles.criticalRow}>
-          <div><strong>All local Brahma data</strong><p className={styles.note}>Removes saved items, watch history, playback positions, temporary files and interface state from this device. Your account, published videos and cloud-saved projects remain safe.</p></div>
+          <div><strong>Current workspace data</strong><p className={styles.note}>Removes saved items, watch history, playback positions, temporary files and interface state for this signed-in workspace. Other accounts on this device remain separate and safe.</p></div>
           {confirmAction === "all-local" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearAllLocalData()}>{storageBusy ? "Clearing…" : "Yes, clear local data"}</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("all-local")}>Clear all local data</button>}
         </div>
       </div>
