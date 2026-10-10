@@ -305,6 +305,8 @@ textarea {
 }
 
 .profileAvatar {
+  position: relative;
+  overflow: hidden;
   width: 34px;
   height: 34px;
   border-radius: 50%;
@@ -315,6 +317,19 @@ textarea {
   font-size: 12px;
   font-weight: 700;
   flex-shrink: 0;
+}
+
+.profileAvatar > span {
+  line-height: 1;
+}
+
+.profileAvatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
 }
 
 .profileDetails {
@@ -3278,6 +3293,22 @@ textarea {
   background: rgba(255,255,255,.10);
   color: #ffffff;
   font-size: 13px;
+}
+.channelMenuAvatar {
+  position: relative;
+  overflow: hidden;
+  border-radius: 50% !important;
+}
+.channelMenuAvatar > span {
+  line-height: 1;
+}
+.channelMenuAvatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
 }
 .channelMenuRow .accountMenuItem:disabled small {
   color: #93c5fd;

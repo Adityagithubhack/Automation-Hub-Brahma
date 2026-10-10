@@ -31,6 +31,13 @@ type YouTubeChannelSummary = {
   videoCount: number;
 };
 
+type ConnectedYouTubeChannel = {
+  platform_user_id: string;
+  platform_username: string;
+  is_active: boolean;
+  thumbnail: string | null;
+};
+
 type YouTubeUploadedVideo = {
   id: string;
   title: string;
@@ -1476,6 +1483,8 @@ export default function Home() {
   const [profileName, setProfileName] = useState("");
   const [greeting, setGreeting] = useState("Good evening");
   const [connectedAccounts, setConnectedAccounts] = useState<any[]>([]);
+  const [activeYouTubeChannel, setActiveYouTubeChannel] =
+    useState<ConnectedYouTubeChannel | null>(null);
 
   const [groqProvider, setGroqProvider] = useState<any>(null);
   const [groqProviderLoading, setGroqProviderLoading] = useState(false);
@@ -3141,6 +3150,24 @@ export default function Home() {
           .eq("user_id", user.id);
 
         setConnectedAccounts(accounts ?? []);
+
+        const channelsResponse = await fetch(
+          "/api/youtube/channels",
+          { cache: "no-store" }
+        );
+        const channelsData = await channelsResponse.json();
+
+        if (channelsResponse.ok) {
+          const channels = Array.isArray(channelsData?.channels)
+            ? (channelsData.channels as ConnectedYouTubeChannel[])
+            : [];
+
+          setActiveYouTubeChannel(
+            channels.find((channel) => channel.is_active) ?? null
+          );
+        } else {
+          setActiveYouTubeChannel(null);
+        }
 
         const hour = new Date().getHours();
 
@@ -6742,12 +6769,35 @@ export default function Home() {
             }
           >
             <div className="profileAvatar">
-              {profileName.charAt(0).toUpperCase() || "•"}
+              <span aria-hidden="true">
+                {(activeYouTubeChannel?.platform_username || profileName)
+                  .charAt(0)
+                  .toUpperCase() || "•"}
+              </span>
+
+              {activeYouTubeChannel?.thumbnail && (
+                <img
+                  src={activeYouTubeChannel.thumbnail}
+                  alt={`${activeYouTubeChannel.platform_username} YouTube channel`}
+                  referrerPolicy="no-referrer"
+                  onError={(event) => {
+                    event.currentTarget.style.display = "none";
+                  }}
+                />
+              )}
             </div>
 
             <div className="profileDetails">
-              <strong>{profileName || "Your account"}</strong>
-              <span>Brahma workspace</span>
+              <strong>
+                {activeYouTubeChannel?.platform_username ||
+                  profileName ||
+                  "Your account"}
+              </strong>
+              <span>
+                {activeYouTubeChannel
+                  ? "Active YouTube channel"
+                  : "Brahma workspace"}
+              </span>
             </div>
 
             <span className="accountChevron">
