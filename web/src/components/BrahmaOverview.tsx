@@ -224,6 +224,19 @@ export default function BrahmaOverview({ onNavigate }: Props) {
           ) : (
             <div className={styles.empty}>No unfinished production. Open AI Studio when you are ready to create.</div>
           )}
+
+          <div className={styles.workflow}>
+            <div className={styles.workflowHeading}>
+              <span className={styles.eyebrow}>HOW BRAHMA WORKS</span>
+              <strong>One connected creator workflow</strong>
+            </div>
+            <div className={styles.workflowSteps}>
+              <div><b>1</b><span><strong>Discover</strong><small>Trends finds demand; Growth checks channel fit.</small></span></div>
+              <div><b>2</b><span><strong>Create</strong><small>AI Studio turns the chosen idea into a complete video.</small></span></div>
+              <div><b>3</b><span><strong>Publish</strong><small>You review everything before it reaches YouTube.</small></span></div>
+              <div><b>4</b><span><strong>Learn</strong><small>Analytics feeds real performance back into Growth.</small></span></div>
+            </div>
+          </div>
         </div>
 
         <div className={styles.panel}>
@@ -240,10 +253,22 @@ export default function BrahmaOverview({ onNavigate }: Props) {
         </div>
       </div>
 
+      <div className={styles.sectionHeading}>
+        <div>
+          <span className={styles.eyebrow}>YOUR BRAHMA WORKSPACE</span>
+          <h2>Every tool has one clear job</h2>
+          <p>Use this map to move to the right workspace. Detailed data and controls remain inside each dedicated feature.</p>
+        </div>
+      </div>
+
       <div className={styles.quickGrid}>
-        <div className={styles.actionCard}><span className={styles.eyebrow}>DISCOVER</span><h3>Find the next topic</h3><p>Explore fresh market signals without repeating the full Trends experience here.</p><button type="button" className={styles.textButton} onClick={() => navigate("trends")}>Open Trends →</button></div>
-        <div className={styles.actionCard}><span className={styles.eyebrow}>CREATE</span><h3>Start or resume production</h3><p>Open your project library, references and complete production workflow.</p><button type="button" className={styles.textButton} onClick={() => navigate("ai-studio")}>Open AI Studio →</button></div>
-        <div className={styles.actionCard}><span className={styles.eyebrow}>MEASURE</span><h3>Review channel performance</h3><p>Use the dedicated Analytics workspace for detailed reports and revenue.</p><button type="button" className={styles.textButton} onClick={() => navigate("analytics")}>Open Analytics →</button></div>
+        <div className={styles.actionCard}><span className={styles.cardIcon}>▶</span><span className={styles.eyebrow}>MANAGE</span><h3>Your published videos</h3><p>Review uploads, visibility, engagement and individual video performance.</p><button type="button" className={styles.textButton} onClick={() => navigate("videos")}>Open Videos →</button></div>
+        <div className={styles.actionCard}><span className={styles.cardIcon}>↗</span><span className={styles.eyebrow}>DISCOVER</span><h3>What is trending now</h3><p>Find global, regional and niche topics with live market momentum.</p><button type="button" className={styles.textButton} onClick={() => navigate("trends")}>Open Trends →</button></div>
+        <div className={styles.actionCard}><span className={styles.cardIcon}>↑</span><span className={styles.eyebrow}>DECIDE</span><h3>What your channel should make</h3><p>Turn market signals and channel history into ranked opportunities.</p><button type="button" className={styles.textButton} onClick={() => navigate("growth")}>Open Growth →</button></div>
+        <div className={styles.actionCard}><span className={styles.cardIcon}>✦</span><span className={styles.eyebrow}>CREATE</span><h3>Produce the complete video</h3><p>Build script, scenes, voice, visuals, music, render and publishing assets.</p><button type="button" className={styles.textButton} onClick={() => navigate("ai-studio")}>Open AI Studio →</button></div>
+        <div className={styles.actionCard}><span className={styles.cardIcon}>⌕</span><span className={styles.eyebrow}>RESEARCH</span><h3>Explore YouTube deeply</h3><p>Search, watch, save and turn useful YouTube references into projects.</p><button type="button" className={styles.textButton} onClick={() => navigate("comments")}>Open Video Explorer →</button></div>
+        <div className={styles.actionCard}><span className={styles.cardIcon}>▥</span><span className={styles.eyebrow}>MEASURE</span><h3>Understand channel results</h3><p>Study reach, audience, content performance and monetization reports.</p><button type="button" className={styles.textButton} onClick={() => navigate("analytics")}>Open Analytics →</button></div>
+        <div className={styles.actionCard}><span className={styles.cardIcon}>◈</span><span className={styles.eyebrow}>POWER</span><h3>Manage AI connections</h3><p>Connect providers and review which services currently power Brahma.</p><button type="button" className={styles.textButton} onClick={() => navigate("providers")}>Open AI Providers →</button></div>
       </div>
 
       {analytics?.dataThrough && <p className={styles.muted}>Analytics snapshot includes processed YouTube data through {new Date(`${analytics.dataThrough}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.</p>}

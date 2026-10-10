@@ -227,6 +227,65 @@
   box-shadow: none;
 }
 
+.workflow {
+  margin-top: 16px;
+  padding: 17px;
+  border: 1px solid rgba(99, 102, 241, 0.14);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(238, 242, 255, 0.72), rgba(248, 250, 252, 0.88));
+}
+
+.workflowHeading strong {
+  display: block;
+  margin-top: 5px;
+  font-size: 15px;
+}
+
+.workflowSteps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.workflowSteps > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.workflowSteps b {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  color: #4338ca;
+  background: #e0e7ff;
+  font-size: 11px;
+}
+
+.workflowSteps span,
+.workflowSteps strong,
+.workflowSteps small {
+  display: block;
+}
+
+.workflowSteps strong {
+  font-size: 12px;
+}
+
+.workflowSteps small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .list {
   display: grid;
   gap: 10px;
@@ -289,11 +348,33 @@
 
 .quickGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 12px;
 }
 
+.sectionHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 18px;
+  margin-top: 5px;
+}
+
+.sectionHeading h2 {
+  margin: 7px 0 5px;
+  font-size: 23px;
+  letter-spacing: -0.025em;
+}
+
+.sectionHeading p {
+  max-width: 760px;
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
 .actionCard {
+  position: relative;
   padding: 18px;
   text-align: left;
 }
@@ -304,6 +385,19 @@
   color: var(--muted);
   line-height: 1.5;
   font-size: 13px;
+}
+
+.cardIcon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 14px;
+  border-radius: 11px;
+  color: #4338ca;
+  background: linear-gradient(135deg, #eef2ff, #ede9fe);
+  font-size: 15px;
+  font-weight: 850;
 }
 
 .empty {
@@ -336,6 +430,7 @@
   .stats, .quickGrid { grid-template-columns: 1fr; }
   .notice { flex-direction: column; }
   .actionCard p { min-height: auto; }
+  .workflowSteps { grid-template-columns: 1fr; }
 }
 
 :global(html[data-brahma-density="compact"]) .panel,
