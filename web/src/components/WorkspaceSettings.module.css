@@ -250,3 +250,56 @@
 :global(html[data-brahma-density="compact"]) .hero {
   padding: 17px;
 }
+
+
+/* BRAHMA_STORAGE_CONTROLS_V1 */
+.storageSummary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 280px);
+  align-items: center;
+  gap: 18px;
+  margin-top: 18px;
+  padding: 15px 16px;
+  border: 1px solid rgba(37, 99, 235, 0.14);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.065), rgba(124, 58, 237, 0.04));
+}
+
+.storageSummary strong,
+.storageSummary span {
+  display: block;
+}
+
+.storageSummary span {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.storageMeter {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.storageMeter span {
+  height: 100%;
+  margin: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2563eb, #7c3aed);
+  transition: width 220ms ease;
+}
+
+.criticalRow {
+  margin: 0 -10px -7px;
+  padding: 16px 10px 7px;
+  border-radius: 12px;
+  background: rgba(220, 38, 38, 0.025);
+}
+
+@media (max-width: 680px) {
+  .storageSummary {
+    grid-template-columns: 1fr;
+  }
+}

@@ -17,6 +17,21 @@ type Props = {
   onNavigate: (tab: WorkspaceTab) => void;
 };
 
+type ConfirmAction =
+  | "cache"
+  | "explorer"
+  | "session"
+  | "all-local"
+  | null;
+
+function formatStorageBytes(bytes: number | null) {
+  if (bytes === null || !Number.isFinite(bytes)) return "Unavailable";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
 const START_TABS: Array<{ value: WorkspaceTab; label: string }> = [
   { value: "overview", label: "Overview" },
   { value: "videos", label: "Videos" },
@@ -38,7 +53,15 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [confirmAction, setConfirmAction] = useState<"explorer" | "session" | null>(null);
+  // BRAHMA_STORAGE_CONTROLS_V1
+  const [confirmAction, setConfirmAction] =
+    useState<ConfirmAction>(null);
+  const [storageUsage, setStorageUsage] =
+    useState<number | null>(null);
+  const [storageQuota, setStorageQuota] =
+    useState<number | null>(null);
+  const [storageBusy, setStorageBusy] =
+    useState(false);
 
   function navigate(tab: WorkspaceTab) {
     onNavigate(tab);
@@ -81,6 +104,31 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
     void load();
   }, [load]);
 
+  const refreshStorageEstimate = useCallback(async () => {
+    try {
+      if (!navigator.storage?.estimate) {
+        setStorageUsage(null);
+        setStorageQuota(null);
+        return;
+      }
+
+      const estimate = await navigator.storage.estimate();
+      setStorageUsage(
+        typeof estimate.usage === "number" ? estimate.usage : null
+      );
+      setStorageQuota(
+        typeof estimate.quota === "number" ? estimate.quota : null
+      );
+    } catch {
+      setStorageUsage(null);
+      setStorageQuota(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshStorageEstimate();
+  }, [refreshStorageEstimate]);
+
   useEffect(() => {
     applyWorkspaceAppearance(draft);
     return () => applyWorkspaceAppearance(saved);
@@ -111,7 +159,37 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
     }
   }
 
-  function clearExplorerData() {
+  async function clearTemporaryCache() {
+    if (storageBusy) return;
+    setStorageBusy(true);
+    setError("");
+    setMessage("");
+
+    try {
+      if ("caches" in window) {
+        const names = await caches.keys();
+        await Promise.all(
+          names.map((name) => caches.delete(name))
+        );
+      }
+
+      setConfirmAction(null);
+      setMessage(
+        "Temporary app files were cleared. Your account, saved items and cloud-saved projects remain safe."
+      );
+      await refreshStorageEstimate();
+    } catch (cacheError) {
+      setError(
+        cacheError instanceof Error
+          ? cacheError.message
+          : "Temporary cache could not be cleared."
+      );
+    } finally {
+      setStorageBusy(false);
+    }
+  }
+
+  async function clearExplorerData() {
     const keys = Object.keys(window.localStorage).filter((key) =>
       key.startsWith("brahma-video-explorer-")
     );
@@ -121,9 +199,10 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
       .forEach((key) => window.sessionStorage.removeItem(key));
     setConfirmAction(null);
     setMessage("Saved Explorer items and local watch history were cleared from this browser.");
+    await refreshStorageEstimate();
   }
 
-  function clearSessionData() {
+  async function clearSessionData() {
     const preferenceKeys = new Set([
       "brahma-workspace-last-tab-v1",
       "brahma-last-project-editor",
@@ -132,8 +211,54 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
       .filter((key) => key.startsWith("brahma-") || preferenceKeys.has(key))
       .forEach((key) => window.sessionStorage.removeItem(key));
     setConfirmAction(null);
-    setMessage("Temporary browser session state was cleared. Database projects were not changed.");
+    setMessage("Temporary session data was cleared. Projects saved to your account were not changed.");
+    await refreshStorageEstimate();
   }
+
+  async function clearAllLocalData() {
+    if (storageBusy) return;
+    setStorageBusy(true);
+    setError("");
+    setMessage("");
+
+    try {
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith("brahma-"))
+        .forEach((key) => window.localStorage.removeItem(key));
+
+      Object.keys(window.sessionStorage)
+        .filter((key) => key.startsWith("brahma-"))
+        .forEach((key) => window.sessionStorage.removeItem(key));
+
+      if ("caches" in window) {
+        const names = await caches.keys();
+        await Promise.all(
+          names.map((name) => caches.delete(name))
+        );
+      }
+
+      setConfirmAction(null);
+      setMessage(
+        "All Brahma data stored on this device was cleared. Your account and cloud-saved projects remain safe."
+      );
+      await refreshStorageEstimate();
+    } catch (clearError) {
+      setError(
+        clearError instanceof Error
+          ? clearError.message
+          : "Local app data could not be cleared."
+      );
+    } finally {
+      setStorageBusy(false);
+    }
+  }
+
+  const storagePercent =
+    storageUsage !== null &&
+    storageQuota !== null &&
+    storageQuota > 0
+      ? Math.min(100, (storageUsage / storageQuota) * 100)
+      : 0;
 
   return (
     <section className={`contentSection ${styles.shell}`}>
@@ -210,16 +335,41 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
       </div>
 
       <div className={styles.dangerPanel}>
-        <span className={styles.eyebrow}>LOCAL DATA CONTROLS</span>
-        <h2>Browser data</h2>
-        <p className={styles.description}>These actions affect only this browser. They do not delete AI Studio projects, published videos or Supabase records.</p>
+        <span className={styles.eyebrow}>STORAGE & DATA</span>
+        <h2>Browser storage controls</h2>
+        <p className={styles.description}>These controls only remove data stored on this device. Your account, connected services, published videos and cloud-saved projects remain safe.</p>
+
+        <div className={styles.storageSummary}>
+          <div>
+            <strong>Local storage usage</strong>
+            <span>
+              {formatStorageBytes(storageUsage)} used
+              {storageQuota !== null
+                ? ` of approximately ${formatStorageBytes(storageQuota)} available`
+                : " in this browser"}
+            </span>
+          </div>
+          <div className={styles.storageMeter} aria-hidden="true">
+            <span style={{ width: `${Math.max(storagePercent > 0 ? 2 : 0, storagePercent)}%` }} />
+          </div>
+        </div>
+
+        <div className={styles.dangerRow}>
+          <div><strong>Temporary app cache</strong><p className={styles.note}>Removes temporary app files from this device. Your account, saved items and projects remain safe.</p></div>
+          {confirmAction === "cache" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearTemporaryCache()}>{storageBusy ? "Clearing…" : "Confirm clear"}</button></div> : <button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction("cache")}>Clear cache</button>}
+        </div>
+
         <div className={styles.dangerRow}>
           <div><strong>Explorer saved items and watch history</strong><p className={styles.note}>Removes locally saved videos, playlists, custom names and watch history.</p></div>
-          {confirmAction === "explorer" ? <div className={styles.actions}><button type="button" className={styles.secondary} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} onClick={clearExplorerData}>Confirm clear</button></div> : <button type="button" className={styles.danger} onClick={() => setConfirmAction("explorer")}>Clear Explorer data</button>}
+          {confirmAction === "explorer" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearExplorerData()}>Confirm clear</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("explorer")}>Clear Explorer data</button>}
         </div>
         <div className={styles.dangerRow}>
           <div><strong>Temporary session state</strong><p className={styles.note}>Clears current searches, open panels and temporary playback positions.</p></div>
-          {confirmAction === "session" ? <div className={styles.actions}><button type="button" className={styles.secondary} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} onClick={clearSessionData}>Confirm clear</button></div> : <button type="button" className={styles.danger} onClick={() => setConfirmAction("session")}>Clear session</button>}
+          {confirmAction === "session" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearSessionData()}>Confirm clear</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("session")}>Clear session</button>}
+        </div>
+        <div className={styles.dangerRow + " " + styles.criticalRow}>
+          <div><strong>All local Brahma data</strong><p className={styles.note}>Removes saved items, watch history, playback positions, temporary files and interface state from this device. Your account, published videos and cloud-saved projects remain safe.</p></div>
+          {confirmAction === "all-local" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearAllLocalData()}>{storageBusy ? "Clearing…" : "Yes, clear local data"}</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("all-local")}>Clear all local data</button>}
         </div>
       </div>
 
