@@ -262,7 +262,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
 
   return (
     <section className={`contentSection ${styles.shell}`}>
-      <div className={styles.hero}>
+      <div className={`${styles.hero} brahmaPageHero`}>
         <div>
           <span className={styles.eyebrow}>WORKSPACE SETTINGS</span>
           <h1>Make Brahma work your way</h1>
@@ -384,3 +384,4 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
     </section>
   );
 }
+

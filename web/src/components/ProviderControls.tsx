@@ -49,7 +49,7 @@ export default function ProviderControls() {
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
   async function toggle(provider: Provider) { if (MANDATORY.has(provider.provider)) return; setSaving(provider.provider); setError(""); try { const response = await fetch("/api/ai-providers/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: provider.provider, isEnabled: provider.isEnabled === false }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to update provider."); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update provider."); } finally { setSaving(null); } }
   const visible = providers.filter((provider) => provider.connected || ["invalid", "expired"].includes(provider.status)); const required = visible.filter((provider) => MANDATORY.has(provider.provider)); const optional = visible.filter((provider) => !MANDATORY.has(provider.provider)); const busy = loading || saving !== null;
-  return <section className="providerControls" aria-label="AI controls"><header className="pcHero"><div><span className="pcEyebrow">BRAHMA OPERATIONS</span><h2>Usage & controls</h2><p>Monitor the providers currently powering your workspace. Connections are managed in AI Providers.</p></div><div
+  return <section className="providerControls" aria-label="AI controls"><header className="pcHero brahmaPageHero"><div><span className="pcEyebrow">BRAHMA OPERATIONS</span><h2>Usage & controls</h2><p>Monitor the providers currently powering your workspace. Connections are managed in AI Providers.</p></div><div
         style={{
           display: "flex",
           alignItems: "center",
@@ -158,3 +158,4 @@ function ProviderCard({ provider, saving, onToggle }: { provider: Provider; savi
       usage?.generatedImages ?? 0
     )}
   </strong><span>images</span></div></div><div className="pcCardBottom"><span>{provider.lastErrorCode ? `Issue: ${provider.lastErrorCode}` : usedTime(usage?.lastRequestAt || provider.lastUsedAt)}</span>{!mandatory && <button type="button" disabled={saving !== null} onClick={() => void onToggle(provider)}>{saving === provider.provider ? "Saving…" : active ? "Pause" : "Resume"}</button>}</div></article>; }
+

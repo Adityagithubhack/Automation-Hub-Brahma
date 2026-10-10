@@ -741,7 +741,7 @@ export default function ChannelAnalytics() {
     <section className="ca-shell">
       <style>{`
         .ca-shell { --ink:#0f172a; --muted:#64748b; --line:rgba(148,163,184,.2); color:var(--ink); }
-        .ca-hero { padding:26px; border-radius:24px; color:white; background:radial-gradient(circle at 85% 10%,rgba(167,139,250,.45),transparent 25%),linear-gradient(135deg,#172554,#1e3a8a 52%,#5b21b6); box-shadow:0 20px 48px rgba(30,58,138,.22); }
+        .ca-hero { padding:30px 34px; border-radius:20px; color:white; background:var(--page-hero-background); box-shadow:0 20px 48px rgba(30,58,138,.20); }
         .ca-hero-top,.ca-toolbar,.ca-panel-head,.ca-video-head,.ca-revenue-head { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
         .ca-eyebrow { display:block; font-size:11px; font-weight:900; letter-spacing:.14em; opacity:.72; }
         .ca-hero h2 { margin:7px 0 5px; font-size:30px; letter-spacing:-.03em; }
@@ -781,7 +781,7 @@ export default function ChannelAnalytics() {
         @media(max-width:720px){.ca-hero{padding:20px}.ca-hero h2{font-size:25px}.ca-two{grid-template-columns:1fr}.ca-grid{grid-template-columns:1fr 1fr}.ca-content-row{grid-template-columns:58px 1fr}.ca-content-row b{display:none}.ca-detail-grid{grid-template-columns:1fr 1fr}.ca-toolbar{align-items:stretch}.ca-toolbar-group{width:100%}.ca-select{flex:1}.ca-metric-card>strong{font-size:22px}.ca-tabs{scroll-snap-type:x mandatory}.ca-tab{scroll-snap-align:start}.ca-chart-wrap svg{min-width:680px}.ca-chart-wrap{overflow:auto}}
       `}</style>
 
-      <div className="ca-hero">
+      <div className="ca-hero brahmaPageHero">
         <div className="ca-hero-top">
           <div>
             <span className="ca-eyebrow">BRAHMA CHANNEL ANALYTICS</span>
@@ -1044,3 +1044,4 @@ export default function ChannelAnalytics() {
     </section>
   );
 }
+

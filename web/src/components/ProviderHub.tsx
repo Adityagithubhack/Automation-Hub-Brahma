@@ -80,7 +80,7 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
     );
   const visible = catalog.filter(p => (filter === "All" || p.category === filter) && `${p.name} ${p.tasks.join(" ")}`.toLowerCase().includes(search.toLowerCase()));
   return <section className="providerHub" aria-label="AI provider connections">
-    <div className="phHero">
+    <div className="phHero brahmaPageHero">
       <div><span className="phEyebrow">BRAHMA PROVIDER HUB</span><h2>AI Providers</h2><p>Connect the tools behind your YouTube workflow. Your keys stay private to your workspace.</p></div>
       <div className="phHeroStatus"><span className={requiredCount === 3 ? "phDot" : "phDot phAmber"} /><strong>{loading ? "Checking setup…" : `${requiredCount} of 3 ready`}</strong><small>Groq · Pollinations · Pexels</small><button className="phButton phHeroButton" onClick={onControls}>Usage & controls <span>↗</span></button></div>
     </div>
@@ -159,3 +159,4 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
     <p className="phFootnote">Provider capabilities shown here are connected in Brahma. Optional tools do not replace the required setup. Provider billing and plan restrictions still apply.</p>
   </section>;
 }
+

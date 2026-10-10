@@ -21,6 +21,9 @@
   --danger: #dc2626;
   --brand-gradient: linear-gradient(135deg, #2563eb 0%, #4f46e5 58%, #7c3aed 100%);
   --brand-gradient-soft: linear-gradient(135deg, rgba(37, 99, 235, 0.09), rgba(124, 58, 237, 0.055));
+  --page-hero-background:
+    radial-gradient(circle at 88% 12%, rgba(167, 139, 250, 0.38), transparent 25rem),
+    linear-gradient(118deg, #102c66 0%, #1d4ed8 55%, #6d28d9 120%);
   --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-sm: 0 8px 24px rgba(15, 23, 42, 0.055);
   --shadow-md: 0 18px 48px rgba(15, 23, 42, 0.08);
@@ -93,6 +96,90 @@ textarea {
   display: flex;
   width: 100%;
   overflow-x: hidden;
+}
+
+.brahmaPageHero {
+  position: relative;
+  overflow: hidden;
+  min-height: 176px;
+  margin-bottom: 24px;
+  padding: 30px 34px;
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  border-radius: var(--radius-lg) !important;
+  color: #ffffff !important;
+  background: var(--page-hero-background) !important;
+  box-shadow: 0 20px 48px rgba(30, 58, 138, 0.2) !important;
+}
+
+.brahmaPageHero::after {
+  content: "";
+  position: absolute;
+  right: -72px;
+  bottom: -120px;
+  width: 280px;
+  height: 280px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.brahmaPageHero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.brahmaPageHero h1,
+.brahmaPageHero h2,
+.brahmaPageHero h3,
+.brahmaPageHero strong {
+  color: #ffffff;
+}
+
+.brahmaPageHero h1,
+.brahmaPageHero h2 {
+  margin: 8px 0 8px;
+  font-size: clamp(27px, 3vw, 36px);
+  line-height: 1.14;
+  letter-spacing: -0.04em;
+}
+
+.brahmaPageHero p {
+  max-width: 760px;
+  margin: 0;
+  color: rgba(255, 255, 255, 0.76) !important;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.brahmaPageHero .eyebrow,
+.brahmaPageHero .cardEyebrow,
+.brahmaPageHero .phEyebrow,
+.brahmaPageHero .pcEyebrow,
+.brahmaPageHero .ca-eyebrow {
+  color: #bfdbfe !important;
+  opacity: 1;
+}
+
+.brahmaPageHero .platformStatus,
+.brahmaPageHero .topbarStatus {
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(10px);
+}
+
+.brahmaPageHero .secondaryButton {
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+  backdrop-filter: blur(10px);
+}
+
+.brahmaPageHero .secondaryButton:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.38);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.17);
 }
 
 /* =========================
@@ -1174,6 +1261,10 @@ textarea {
 }
 
 @media (max-width: 800px) {
+  .brahmaPageHero {
+    min-height: 0;
+    padding: 24px;
+  }
   .sidebar {
     position: relative;
     width: 100%;
@@ -5355,6 +5446,10 @@ textarea:focus {
 }
 
 @media (max-width: 560px) {
+  .brahmaPageHero {
+    padding: 21px 18px;
+    border-radius: 17px !important;
+  }
   .mainContent {
     padding: 18px 12px 42px;
   }
@@ -5388,6 +5483,174 @@ textarea:focus {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/* Authoritative page-header typography. Kept at the end of the cascade so
+   legacy feature CSS cannot create a different headline treatment. */
+.brahmaPageHero.brahmaPageHero {
+  min-height: 176px;
+  margin-top: 0;
+  margin-bottom: 24px;
+  padding: 30px 34px;
+}
+
+.brahmaPageHero.brahmaPageHero h1,
+.brahmaPageHero.brahmaPageHero h2 {
+  margin: 8px 0 !important;
+  color: #ffffff !important;
+  font-size: clamp(27px, 3vw, 36px) !important;
+  font-weight: 780 !important;
+  line-height: 1.14 !important;
+  letter-spacing: -0.04em !important;
+}
+
+.brahmaPageHero.brahmaPageHero p {
+  max-width: 760px;
+  margin-top: 0;
+  color: rgba(255, 255, 255, 0.76) !important;
+  font-size: 14px !important;
+  line-height: 1.65 !important;
+}
+
+.pcHero.brahmaPageHero [role="group"] {
+  background: rgba(255, 255, 255, 0.1) !important;
+}
+
+.pcHero.brahmaPageHero [role="group"] button:not([style*="linear-gradient"]) {
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+
+.pcHero.brahmaPageHero .pcRefresh {
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.13);
+}
+
+/* Unified action hierarchy across all Brahma feature surfaces. */
+:is(
+  .primaryButton,
+  .phButton:not(.phSecondary):not(.phHeroButton),
+  .primaryLoginButton,
+  .activeScopeButton,
+  .trendScopeToggle button.active,
+  .analyticsPeriodButton.active,
+  .videoFilterOption.active
+) {
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: #ffffff;
+  background: var(--brand-gradient);
+  box-shadow: 0 9px 22px rgba(37, 99, 235, 0.18);
+  font-weight: 750;
+}
+
+:is(
+  .secondaryButton,
+  .phSecondary,
+  .ca-tab:not(.active),
+  .ca-chip:not(.active),
+  .ca-button,
+  .analyticsPeriodButton:not(.active),
+  .trendScopeToggle button:not(.active)
+) {
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  color: var(--text-soft);
+  background: #ffffff;
+  box-shadow: var(--shadow-xs);
+  font-weight: 700;
+}
+
+:is(
+  .primaryButton,
+  .secondaryButton,
+  .phButton,
+  .ca-tab,
+  .ca-chip,
+  .ca-button,
+  .analyticsPeriodButton,
+  .trendScopeToggle button,
+  .videoFilterOption
+):hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+:is(
+  .primaryButton,
+  .secondaryButton,
+  .phButton,
+  .ca-tab,
+  .ca-chip,
+  .ca-button,
+  .analyticsPeriodButton,
+  .trendScopeToggle button,
+  .videoFilterOption
+):disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+  box-shadow: none;
+  transform: none;
+}
+
+.trendScopeToggle {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: rgba(226, 232, 240, 0.58);
+}
+
+.trendScopeToggle button {
+  min-height: 36px;
+  padding: 8px 13px;
+  cursor: pointer;
+  transition: transform 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.trendScopeButtons .activeScopeButton,
+.trendScopeToggle button.active {
+  border-color: transparent;
+  color: #ffffff;
+  background: var(--brand-gradient);
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.18);
+}
+
+.phFilters button {
+  min-height: 36px;
+  border-radius: 10px;
+}
+
+.phFilters button.selected {
+  color: #3730a3;
+  background: #e0e7ff;
+}
+
+.brahmaPageHero .phHeroButton {
+  border-color: rgba(255, 255, 255, 0.72);
+  color: #1e40af;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+}
+
+.brahmaPageHero .phHeroButton:hover:not(:disabled) {
+  color: #1e3a8a;
+  background: #eff6ff;
+}
+
+@media (max-width: 800px) {
+  .brahmaPageHero.brahmaPageHero {
+    min-height: 0;
+    padding: 24px;
+  }
+}
+
+@media (max-width: 560px) {
+  .brahmaPageHero.brahmaPageHero {
+    padding: 21px 18px;
   }
 }
 

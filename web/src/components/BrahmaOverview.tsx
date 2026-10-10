@@ -196,7 +196,7 @@ export default function BrahmaOverview({ onNavigate }: Props) {
 
   return (
     <section className={`contentSection ${styles.shell}`}>
-      <div className={styles.hero}>
+      <div className={`${styles.hero} brahmaPageHero`}>
         <div>
           <span className={styles.eyebrow}>BRAHMA COMMAND CENTER</span>
           <h1>{analytics?.channel?.title ? `${analytics.channel.title}, at a glance` : "Your workspace, at a glance"}</h1>
@@ -301,3 +301,4 @@ export default function BrahmaOverview({ onNavigate }: Props) {
     </section>
   );
 }
+
