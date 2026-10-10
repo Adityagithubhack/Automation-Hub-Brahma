@@ -3156,15 +3156,7 @@ export default function VideoExplorer() {
 
       {!fullResultsView && (
       <div
-        className="pageIntro"
-        style={{
-          padding: "26px",
-          borderRadius: "22px",
-          background:
-            "linear-gradient(135deg, rgba(37,99,235,0.10), rgba(124,58,237,0.08))",
-          border:
-            "1px solid rgba(37,99,235,0.14)",
-        }}
+        className="pageIntro brahmaPageHero"
       >
         <span className="cardEyebrow">
           BRAHMA VIDEO EXPLORER
@@ -5619,3 +5611,4 @@ export default function VideoExplorer() {
     </section>
   );
 }
+

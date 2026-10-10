@@ -6627,7 +6627,7 @@ export default function Home() {
     <div className="appShell">
       <aside className="sidebar">
         <div className="sidebarBrand">
-          <div className="brandMark">A</div>
+          <div className="brandMark" aria-hidden="true">B</div>
 
           <div>
             <strong>BRAHMA</strong>
@@ -6795,7 +6795,7 @@ export default function Home() {
 
       <main className="mainContent">
         <header
-          className={`topbar ${
+          className={`topbar ${activeTab === "overview" ? "topbarOverview" : ""} ${
             activeTab === "videos" &&
             selectedYouTubeAnalyticsVideo
               ? "analyticsTopbarHidden"
@@ -6861,7 +6861,7 @@ export default function Home() {
             {youtubeGrowthData && (
               <>
                 <section
-                  className="contentSection"
+                  className="contentSection brahmaPageHero"
                   style={{
                     padding: "30px 30px",
                     borderRadius: "22px",
@@ -11211,7 +11211,7 @@ export default function Home() {
               <>
                 {!selectedYouTubeAnalyticsVideo && (
                   <>
-                <div className="platformHero">
+                <div className="platformHero brahmaPageHero">
                   <div>
                     <span className="cardEyebrow">
                       CHANNEL VIDEOS
@@ -13454,7 +13454,7 @@ export default function Home() {
 
         {activeTab === "trends" && (
           <section className="contentSection">
-            <div className="pageIntro">
+            <div className="pageIntro brahmaPageHero">
               <span className="cardEyebrow">GLOBAL TREND SCOUT</span>
               <h2>What is winning on YouTube right now</h2>
               <p>
@@ -14419,7 +14419,7 @@ export default function Home() {
 
         {activeTab === "ai-studio" && (
           <section className="contentSection">
-            <div className="pageIntro">
+            <div className="pageIntro brahmaPageHero">
               <span className="cardEyebrow">YOUTUBE AI STUDIO</span>
               <h2>Create your next YouTube video</h2>
               <p>
@@ -15532,3 +15532,4 @@ export default function Home() {
     </div>
   );
 }
+
