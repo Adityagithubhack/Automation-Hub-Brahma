@@ -209,6 +209,11 @@ export default function VideoExplorerHome({
     useState("");
 
   const [
+    reconnectRequired,
+    setReconnectRequired,
+  ] = useState(false);
+
+  const [
     homeRefreshKey,
     setHomeRefreshKey,
   ] = useState(0);
@@ -291,6 +296,7 @@ export default function VideoExplorerHome({
       try {
         setLoading(true);
         setError("");
+        setReconnectRequired(false);
         setVideos([]);
         setNextPageToken(null);
 
@@ -322,11 +328,19 @@ export default function VideoExplorerHome({
           await response.json();
 
         if (!response.ok) {
+          setReconnectRequired(
+            Boolean(
+              data?.reconnectRequired
+            )
+          );
+
           throw new Error(
             data?.error ??
               "Home recommendations could not be loaded."
           );
         }
+
+        setReconnectRequired(false);
 
         setVideos(
           Array.isArray(data.results)
@@ -979,9 +993,30 @@ export default function VideoExplorerHome({
           }}
         >
           <h3>
-            Home feed unavailable
+            {reconnectRequired
+              ? "YouTube connection expired"
+              : "Home feed unavailable"}
           </h3>
-          <p>{error}</p>
+
+          <p>
+            {reconnectRequired
+              ? "Reconnect YouTube to refresh your Home feed."
+              : error}
+          </p>
+
+          {reconnectRequired && (
+            <a
+              href="/api/connect/youtube"
+              className="primaryButton"
+              style={{
+                display: "inline-flex",
+                marginTop: "10px",
+                textDecoration: "none",
+              }}
+            >
+              Reconnect YouTube →
+            </a>
+          )}
         </div>
       )}
 

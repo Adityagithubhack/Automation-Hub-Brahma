@@ -580,6 +580,11 @@ export default function VideoExplorer() {
   const [error, setError] =
     useState("");
 
+  const [
+    reconnectRequired,
+    setReconnectRequired,
+  ] = useState(false);
+
   const [copied, setCopied] =
     useState(false);
 
@@ -1516,11 +1521,19 @@ export default function VideoExplorer() {
       await response.json();
 
     if (!response.ok) {
+      setReconnectRequired(
+        Boolean(
+          data?.reconnectRequired
+        )
+      );
+
       throw new Error(
         data?.error ??
           "YouTube request failed."
       );
     }
+
+    setReconnectRequired(false);
 
     return data;
   }
@@ -3048,7 +3061,41 @@ export default function VideoExplorer() {
               color: "#b91c1c",
             }}
           >
-            {error}
+            <strong
+              style={{
+                display: "block",
+                marginBottom: "6px",
+              }}
+            >
+              {reconnectRequired
+                ? "YouTube connection expired"
+                : "Video Explorer error"}
+            </strong>
+
+            <span>
+              {reconnectRequired
+                ? "Reconnect YouTube to continue searching and watching videos."
+                : error}
+            </span>
+
+            {reconnectRequired && (
+              <div
+                style={{
+                  marginTop: "12px",
+                }}
+              >
+                <a
+                  href="/api/connect/youtube"
+                  className="primaryButton"
+                  style={{
+                    display: "inline-flex",
+                    textDecoration: "none",
+                  }}
+                >
+                  Reconnect YouTube →
+                </a>
+              </div>
+            )}
           </div>
         )}
       </div>

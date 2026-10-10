@@ -1832,6 +1832,11 @@ export default function Home() {
   const [trendLoading, setTrendLoading] = useState(false);
   const [trendError, setTrendError] = useState("");
 
+  const [
+    trendReconnectRequired,
+    setTrendReconnectRequired,
+  ] = useState(false);
+
   useEffect(() => {
     if (activeTab !== "growth") {
       return;
@@ -2909,6 +2914,7 @@ export default function Home() {
     async function loadTrends() {
       setTrendLoading(true);
       setTrendError("");
+      setTrendReconnectRequired(false);
 
       try {
         const trendsUrl =
@@ -2931,11 +2937,19 @@ export default function Home() {
         const data = await response.json();
 
         if (!response.ok) {
+          setTrendReconnectRequired(
+            Boolean(
+              data?.reconnectRequired
+            )
+          );
+
           throw new Error(
             data?.error ||
               "Failed to load YouTube trends"
           );
         }
+
+        setTrendReconnectRequired(false);
 
         setTrendVideos(
           data.videos ?? []
@@ -13674,7 +13688,41 @@ export default function Home() {
 
                 {!trendLoading && trendError && (
                   <div className="commentBox">
-                    {trendError}
+                    <strong
+                      style={{
+                        display: "block",
+                        marginBottom: "6px",
+                      }}
+                    >
+                      {trendReconnectRequired
+                        ? "YouTube connection expired"
+                        : "Trend intelligence unavailable"}
+                    </strong>
+
+                    <span>
+                      {trendReconnectRequired
+                        ? "Reconnect YouTube to load live Global and Regional trends."
+                        : trendError}
+                    </span>
+
+                    {trendReconnectRequired && (
+                      <div
+                        style={{
+                          marginTop: "12px",
+                        }}
+                      >
+                        <a
+                          href="/api/connect/youtube"
+                          className="primaryButton"
+                          style={{
+                            display: "inline-flex",
+                            textDecoration: "none",
+                          }}
+                        >
+                          Reconnect YouTube →
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
 
