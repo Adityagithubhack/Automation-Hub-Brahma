@@ -4648,9 +4648,15 @@ export default function Home() {
   }, [browserScopeReady]);
 
   useEffect(() => {
+    if (!browserScopeReady) {
+      return;
+    }
+
     const params = new URLSearchParams(window.location.search);
 
     const tab = params.get("tab");
+    const channelSwitched =
+      params.get("channel_switched") === "1";
 
     const youtubeTabs = [
       "overview",
@@ -4669,8 +4675,32 @@ export default function Home() {
       setActiveTab(tab);
     }
 
+    if (channelSwitched) {
+      window.history.scrollRestoration = "manual";
+      params.delete("channel_switched");
+
+      const cleanQuery = params.toString();
+      const cleanUrl =
+        window.location.pathname +
+        (cleanQuery ? `?${cleanQuery}` : "");
+
+      window.history.replaceState(
+        window.history.state,
+        "",
+        cleanUrl
+      );
+
+      window.requestAnimationFrame(() => {
+        window.scrollTo({
+          top: 0,
+          left: 0,
+          behavior: "auto",
+        });
+      });
+    }
+
     setActiveTabHydrated(true);
-  }, []);
+  }, [browserScopeReady]);
 
   useEffect(() => {
     const youtubeTabs = [
