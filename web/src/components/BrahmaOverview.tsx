@@ -149,6 +149,32 @@ export default function BrahmaOverview({ onNavigate }: Props) {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        void load();
+      }
+    };
+
+    const timer = window.setInterval(
+      refreshIfVisible,
+      60_000
+    );
+
+    document.addEventListener(
+      "visibilitychange",
+      refreshIfVisible
+    );
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener(
+        "visibilitychange",
+        refreshIfVisible
+      );
+    };
+  }, [load]);
+
   const published = useMemo(
     () => projects.filter((project) => project.published_video_id || project.render_result?.publishedVideoId),
     [projects]
@@ -271,7 +297,7 @@ export default function BrahmaOverview({ onNavigate }: Props) {
         <div className={styles.actionCard}><span className={styles.cardIcon}>◈</span><span className={styles.eyebrow}>POWER</span><h3>Manage AI connections</h3><p>Connect providers and review which services currently power Brahma.</p><button type="button" className={styles.textButton} onClick={() => navigate("providers")}>Open AI Providers →</button></div>
       </div>
 
-      {analytics?.dataThrough && <p className={styles.muted}>Analytics snapshot includes processed YouTube data through {new Date(`${analytics.dataThrough}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.</p>}
+      {analytics?.dataThrough && <p className={styles.muted}><strong>LIVE</strong> channel totals refresh every minute while this page is visible. <strong>PROCESSED</strong> watch-time, audience and revenue data is available through {new Date(`${analytics.dataThrough}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.</p>}
     </section>
   );
 }

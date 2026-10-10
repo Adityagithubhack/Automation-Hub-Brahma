@@ -1757,6 +1757,54 @@ export default function Home() {
   const [youtubeVideosRefreshKey, setYoutubeVideosRefreshKey] =
     useState(0);
 
+  // Refresh only the active YouTube workspace. This keeps live counters
+  // current without running hidden-tab requests or filling the database.
+  const [youtubeLiveRefreshKey, setYoutubeLiveRefreshKey] =
+    useState(0);
+
+  useEffect(() => {
+    const liveTabs = new Set([
+      "videos",
+      "trends",
+      "growth",
+    ]);
+
+    if (!liveTabs.has(activeTab)) {
+      return;
+    }
+
+    const refreshVisibleWorkspace = () => {
+      if (document.visibilityState === "visible") {
+        setYoutubeLiveRefreshKey((current) => current + 1);
+      }
+    };
+
+    // Videos contain lightweight live counters. Trend and Growth refresh
+    // less often because those endpoints aggregate substantially more data.
+    const intervalMs =
+      activeTab === "videos"
+        ? 60_000
+        : 5 * 60_000;
+
+    const timer = window.setInterval(
+      refreshVisibleWorkspace,
+      intervalMs
+    );
+
+    document.addEventListener(
+      "visibilitychange",
+      refreshVisibleWorkspace
+    );
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener(
+        "visibilitychange",
+        refreshVisibleWorkspace
+      );
+    };
+  }, [activeTab]);
+
   const [
     selectedYouTubeAnalyticsVideo,
     setSelectedYouTubeAnalyticsVideo,
@@ -2022,7 +2070,7 @@ export default function Home() {
     loadYouTubeGrowth();
 
     return () => controller.abort();
-  }, [activeTab]);
+  }, [activeTab, youtubeLiveRefreshKey]);
 
   useEffect(() => {
     if (activeTab !== "videos") {
@@ -2089,6 +2137,7 @@ export default function Home() {
   }, [
     activeTab,
     youtubeVideosRefreshKey,
+    youtubeLiveRefreshKey,
   ]);
 
   async function loadYouTubeVideoAnalytics(
@@ -3059,6 +3108,7 @@ export default function Home() {
     trendScope,
     trendRegion,
     trendCategory,
+    youtubeLiveRefreshKey,
   ]);
 
   useEffect(() => {

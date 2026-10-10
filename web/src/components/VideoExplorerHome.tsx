@@ -411,13 +411,24 @@ export default function VideoExplorerHome({
     const timer =
       window.setInterval(
         refreshHomeIfVisible,
-        15 * 60 * 1000
+         5 * 60 * 1000
       );
+
+    // explorer live visibility: applied
+    document.addEventListener(
+      "visibilitychange",
+      refreshHomeIfVisible
+    );
 
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener(
+        "visibilitychange",
+        refreshHomeIfVisible
+      );
     };
   }, [homeStateHydrated]);
+    // explorer cleanup: applied
 
   useEffect(() => {
     if (!homeStateHydrated) {

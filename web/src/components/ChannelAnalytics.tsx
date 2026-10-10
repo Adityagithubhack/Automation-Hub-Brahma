@@ -579,6 +579,34 @@ export default function ChannelAnalytics() {
     };
   }, [loadAnalytics]);
 
+  useEffect(() => {
+    if (!hydrated) return;
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        setRefreshKey((value) => value + 1);
+      }
+    };
+
+    const timer = window.setInterval(
+      refreshIfVisible,
+      60_000
+    );
+
+    document.addEventListener(
+      "visibilitychange",
+      refreshIfVisible
+    );
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener(
+        "visibilitychange",
+        refreshIfVisible
+      );
+    };
+  }, [hydrated]);
+
   const selectedVideo = useMemo(
     () => data?.content.find((item) => item.id === selectedVideoId) ?? null,
     [data, selectedVideoId]
@@ -829,12 +857,16 @@ export default function ChannelAnalytics() {
         {customRangeError && <p className="ca-range-error">{customRangeError}</p>}
         {data && (
           <span className="ca-sync">
-            {data.range.startDate} → {data.range.endDate} · Data through{" "}
-            <strong>{data.dataThrough}</strong>
+            <strong>LIVE</strong> channel totals · Updated{" "}
+            {new Date(data.fetchedAt).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            })}
+            {" · "}<strong>PROCESSED</strong> analytics through {data.dataThrough}
             {data.reportingLagDays > 0
               ? ` · YouTube reporting lag ${data.reportingLagDays} day${data.reportingLagDays === 1 ? "" : "s"}`
               : ""}
-            {" · "}Synced {new Date(data.fetchedAt).toLocaleString()}
           </span>
         )}
       </div>
