@@ -1,6 +1,7 @@
 "use client";
 
 import VideoExplorer from "@/components/VideoExplorer";
+import ChannelAnalytics from "@/components/ChannelAnalytics";
 
 
 import { useEffect, useState } from "react";
@@ -15372,6 +15373,10 @@ export default function Home() {
 
         {activeTab === "comments" && (
           <VideoExplorer />
+        )}
+
+        {activeTab === "analytics" && (
+          <ChannelAnalytics />
         )}
 
         {activeTab === "settings" && (
