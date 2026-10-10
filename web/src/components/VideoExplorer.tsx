@@ -1055,6 +1055,41 @@ export default function VideoExplorer() {
       null
     );
 
+  // BRAHMA_PLAYER_TOOLS_V1
+  const youtubePlayerRef = useRef<any>(null);
+  const playerViewportRef =
+    useRef<HTMLDivElement | null>(null);
+  const sleepTimerRef =
+    useRef<number | null>(null);
+  const playerLockPromptTimerRef =
+    useRef<number | null>(null);
+  const playerLoopRef = useRef(false);
+
+  const [playerIsPlaying, setPlayerIsPlaying] =
+    useState(false);
+  const [playerMuted, setPlayerMuted] =
+    useState(false);
+  const [playerVolume, setPlayerVolume] =
+    useState(100);
+  const [playerRate, setPlayerRate] =
+    useState(1);
+  const [playerLoop, setPlayerLoop] =
+    useState(false);
+  // BRAHMA_PLAYER_LOCK_V1
+  // BRAHMA_PLAYER_LOCK_POLISH_V1
+  const [playerControlsLocked, setPlayerControlsLocked] =
+    useState(false);
+  const [playerLockPromptVisible, setPlayerLockPromptVisible] =
+    useState(false);
+  const [playerTheater, setPlayerTheater] =
+    useState(false);
+  const [playerToolsOpen, setPlayerToolsOpen] =
+    useState(false);
+  const [playerSleepMinutes, setPlayerSleepMinutes] =
+    useState(0);
+  const [availablePlaybackRates, setAvailablePlaybackRates] =
+    useState<number[]>([0.5, 1, 1.25, 1.5, 2]);
+
   const discardPlaybackRef =
     useRef<string | null>(null);
 
@@ -1068,6 +1103,20 @@ export default function VideoExplorer() {
 
     const videoId =
       selectedVideo.id;
+
+    if (sleepTimerRef.current !== null) {
+      window.clearTimeout(sleepTimerRef.current);
+      sleepTimerRef.current = null;
+    }
+    setPlayerSleepMinutes(0);
+    setPlayerToolsOpen(false);
+    setPlayerControlsLocked(false);
+    setPlayerLockPromptVisible(false);
+
+    if (playerLockPromptTimerRef.current !== null) {
+      window.clearTimeout(playerLockPromptTimerRef.current);
+      playerLockPromptTimerRef.current = null;
+    }
 
     let cancelled = false;
     let player: any = null;
@@ -1122,6 +1171,20 @@ export default function VideoExplorer() {
             },
             events: {
               onReady: (event: any) => {
+                youtubePlayerRef.current = event.target;
+                setPlayerMuted(Boolean(event.target.isMuted?.()));
+                setPlayerVolume(Number(event.target.getVolume?.() ?? 100));
+                setPlayerRate(Number(event.target.getPlaybackRate?.() ?? 1));
+
+                const rates = event.target.getAvailablePlaybackRates?.();
+                if (Array.isArray(rates) && rates.length > 0) {
+                  setAvailablePlaybackRates(
+                    rates.filter((rate: unknown) =>
+                      typeof rate === "number"
+                    )
+                  );
+                }
+
                 const savedSeconds =
                   readPlaybackProgress(
                     videoId
@@ -1146,14 +1209,24 @@ export default function VideoExplorer() {
               onStateChange: (
                 event: any
               ) => {
+                setPlayerIsPlaying(
+                  event.data === YT.PlayerState.PLAYING
+                );
+
                 if (
                   event.data ===
                   YT.PlayerState.ENDED
                 ) {
-                  clearPlaybackProgress(
-                    videoId
-                  );
+                  clearPlaybackProgress(videoId);
+
+                  if (playerLoopRef.current) {
+                    event.target.seekTo(0, true);
+                    event.target.playVideo();
+                  }
                 }
+              },
+              onPlaybackRateChange: (event: any) => {
+                setPlayerRate(Number(event.data ?? 1));
               },
             },
           }
@@ -1173,6 +1246,17 @@ export default function VideoExplorer() {
 
     return () => {
       cancelled = true;
+      youtubePlayerRef.current = null;
+
+      if (sleepTimerRef.current !== null) {
+        window.clearTimeout(sleepTimerRef.current);
+        sleepTimerRef.current = null;
+      }
+
+      if (playerLockPromptTimerRef.current !== null) {
+        window.clearTimeout(playerLockPromptTimerRef.current);
+        playerLockPromptTimerRef.current = null;
+      }
 
       window.removeEventListener(
         "pagehide",
@@ -1452,6 +1536,133 @@ export default function VideoExplorer() {
     openSaveDialog(
       playlistPage.playlist
     );
+  }
+
+  function toggleExplorerPlayback() {
+    const player = youtubePlayerRef.current;
+    if (!player) return;
+
+    try {
+      if (Number(player.getPlayerState?.()) === 1) {
+        player.pauseVideo?.();
+      } else {
+        player.playVideo?.();
+      }
+    } catch {
+      // The embedded player may be transitioning.
+    }
+  }
+
+  function toggleExplorerMute() {
+    const player = youtubePlayerRef.current;
+    if (!player) return;
+
+    try {
+      if (player.isMuted?.()) {
+        player.unMute?.();
+        setPlayerMuted(false);
+      } else {
+        player.mute?.();
+        setPlayerMuted(true);
+      }
+    } catch {
+      // The embedded player may be transitioning.
+    }
+  }
+
+  function updateExplorerVolume(volume: number) {
+    const safeVolume = Math.max(0, Math.min(100, volume));
+    setPlayerVolume(safeVolume);
+
+    try {
+      youtubePlayerRef.current?.setVolume?.(safeVolume);
+      if (safeVolume > 0) {
+        youtubePlayerRef.current?.unMute?.();
+        setPlayerMuted(false);
+      }
+    } catch {
+      // The embedded player may be transitioning.
+    }
+  }
+
+  function updateExplorerPlaybackRate(rate: number) {
+    try {
+      youtubePlayerRef.current?.setPlaybackRate?.(rate);
+      setPlayerRate(rate);
+    } catch {
+      // Unsupported rates are ignored by YouTube.
+    }
+  }
+
+  function toggleExplorerLoop() {
+    setPlayerLoop((current) => {
+      const next = !current;
+      playerLoopRef.current = next;
+      return next;
+    });
+  }
+
+  function showExplorerUnlockPrompt() {
+    if (playerLockPromptTimerRef.current !== null) {
+      window.clearTimeout(playerLockPromptTimerRef.current);
+    }
+
+    setPlayerLockPromptVisible(true);
+    playerLockPromptTimerRef.current = window.setTimeout(() => {
+      setPlayerLockPromptVisible(false);
+      playerLockPromptTimerRef.current = null;
+    }, 1800);
+  }
+
+  function lockExplorerControls() {
+    setPlayerToolsOpen(false);
+    setPlayerControlsLocked(true);
+    showExplorerUnlockPrompt();
+  }
+
+  function unlockExplorerControls() {
+    if (playerLockPromptTimerRef.current !== null) {
+      window.clearTimeout(playerLockPromptTimerRef.current);
+      playerLockPromptTimerRef.current = null;
+    }
+
+    setPlayerLockPromptVisible(false);
+    setPlayerControlsLocked(false);
+  }
+
+  function updateExplorerSleepTimer(minutes: number) {
+    if (sleepTimerRef.current !== null) {
+      window.clearTimeout(sleepTimerRef.current);
+      sleepTimerRef.current = null;
+    }
+
+    setPlayerSleepMinutes(minutes);
+
+    if (minutes <= 0) return;
+
+    sleepTimerRef.current = window.setTimeout(() => {
+      try {
+        youtubePlayerRef.current?.pauseVideo?.();
+      } finally {
+        sleepTimerRef.current = null;
+        setPlayerSleepMinutes(0);
+      }
+    }, minutes * 60_000);
+  }
+
+  async function openExplorerFullscreen() {
+    const viewport = playerViewportRef.current;
+    if (!viewport) return;
+
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await viewport.requestFullscreen();
+      }
+    } catch {
+      // Browser may require another direct user gesture.
+    }
   }
 
   function playVideo(
@@ -3116,6 +3327,7 @@ export default function VideoExplorer() {
             position: "relative",
           }}
         >
+          {!playerControlsLocked && (
           <button
             type="button"
             aria-label="Close video player"
@@ -3128,6 +3340,10 @@ export default function VideoExplorer() {
                 selectedVideo.id
               );
 
+              updateExplorerSleepTimer(0);
+              setPlayerToolsOpen(false);
+              setPlayerTheater(false);
+              unlockExplorerControls();
               setSelectedVideo(null);
               setCopied(false);
 
@@ -3168,14 +3384,19 @@ export default function VideoExplorer() {
             ✕ Close player
           </button>
 
+          )}
+
           <div
+            ref={playerViewportRef}
             style={{
               position: "relative",
               width: "100%",
-              aspectRatio: "16 / 9",
+              aspectRatio: playerTheater ? undefined : "16 / 9",
+              height: playerTheater ? "min(78vh, 820px)" : undefined,
               overflow: "hidden",
               borderRadius: "15px",
               background: "#020617",
+              transition: "height 180ms ease",
             }}
           >
             <div
@@ -3188,6 +3409,232 @@ export default function VideoExplorer() {
                 height: "100%",
               }}
             />
+
+            {playerControlsLocked && (
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label="Locked player. Tap to show unlock control."
+                onClick={showExplorerUnlockPrompt}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    showExplorerUnlockPrompt();
+                  }
+                }}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  zIndex: 50,
+                  display: "grid",
+                  placeItems: "center",
+                  background: "transparent",
+                  cursor: "default",
+                }}
+              >
+                {playerLockPromptVisible && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      unlockExplorerControls();
+                    }}
+                    style={{
+                      padding: "11px 16px",
+                      border: "1px solid rgba(255,255,255,0.3)",
+                      borderRadius: "999px",
+                      color: "#ffffff",
+                      background: "rgba(15,23,42,0.86)",
+                      boxShadow: "0 12px 32px rgba(0,0,0,0.28)",
+                      fontWeight: 900,
+                      cursor: "pointer",
+                    }}
+                  >
+                    🔓 Unlock controls
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div
+            aria-label="Player tools"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+              marginTop: "10px",
+              padding: "9px 10px",
+              border: "1px solid rgba(148,163,184,0.16)",
+              borderRadius: "12px",
+              background: "rgba(248,250,252,0.94)",
+              flexWrap: "wrap",
+              position: "relative",
+              overflow: "visible",
+              opacity: playerControlsLocked ? 0 : 1,
+              pointerEvents: playerControlsLocked ? "none" : "auto",
+              transition: "opacity 160ms ease",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={toggleExplorerPlayback}
+                aria-label={playerIsPlaying ? "Pause video" : "Play video"}
+                style={{ minWidth: "82px", padding: "8px 11px", borderRadius: "9px" }}
+              >
+                {playerIsPlaying ? "❚❚ Pause" : "▶ Play"}
+              </button>
+
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={toggleExplorerMute}
+                aria-label={playerMuted ? "Unmute video" : "Mute video"}
+                style={{ padding: "8px 11px", borderRadius: "9px" }}
+              >
+                {playerMuted ? "🔇" : "🔊"}
+              </button>
+
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={playerMuted ? 0 : playerVolume}
+                onChange={(event) =>
+                  updateExplorerVolume(Number(event.target.value))
+                }
+                aria-label="Player volume"
+                title={`Volume ${playerMuted ? 0 : playerVolume}%`}
+                style={{ width: "clamp(82px, 11vw, 130px)", accentColor: "#dc2626" }}
+              />
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={toggleExplorerLoop}
+                aria-pressed={playerLoop}
+                style={{
+                  padding: "8px 11px",
+                  borderRadius: "9px",
+                  color: playerLoop ? "#1d4ed8" : undefined,
+                  background: playerLoop ? "rgba(37,99,235,0.09)" : undefined,
+                }}
+              >
+                ↻ Loop{playerLoop ? " ✓" : ""}
+              </button>
+
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={() => setPlayerTheater((current) => !current)}
+                aria-pressed={playerTheater}
+                style={{ padding: "8px 11px", borderRadius: "9px" }}
+              >
+                ▰ {playerTheater ? "Default view" : "Theater"}
+              </button>
+
+              <button
+                type="button"
+                className="secondaryButton"
+                onClick={() => void openExplorerFullscreen()}
+                style={{ padding: "8px 11px", borderRadius: "9px" }}
+              >
+                ⛶ Fullscreen
+              </button>
+
+              <div style={{ position: "relative" }}>
+                <button
+                  type="button"
+                  className="secondaryButton"
+                  onClick={() => setPlayerToolsOpen((current) => !current)}
+                  aria-expanded={playerToolsOpen}
+                  style={{ padding: "8px 11px", borderRadius: "9px" }}
+                >
+                  ⚙ Settings
+                </button>
+
+                {playerToolsOpen && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      right: 0,
+                      bottom: "calc(100% + 8px)",
+                      zIndex: 40,
+                      width: "min(290px, 80vw)",
+                      padding: "13px",
+                      border: "1px solid rgba(15,23,42,0.13)",
+                      borderRadius: "14px",
+                      color: "#0f172a",
+                      background: "rgba(255,255,255,0.98)",
+                      boxShadow: "0 18px 48px rgba(15,23,42,0.2)",
+                    }}
+                  >
+                    <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 800 }}>
+                      Playback speed
+                      <select
+                        value={playerRate}
+                        onChange={(event) =>
+                          updateExplorerPlaybackRate(Number(event.target.value))
+                        }
+                        style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(148,163,184,0.3)", background: "#fff" }}
+                      >
+                        {availablePlaybackRates.map((rate) => (
+                          <option value={rate} key={rate}>
+                            {rate === 1 ? "Normal" : `${rate}×`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={{ display: "grid", gap: "6px", marginTop: "12px", fontSize: "12px", fontWeight: 800 }}>
+                      Sleep timer
+                      <select
+                        value={playerSleepMinutes}
+                        onChange={(event) =>
+                          updateExplorerSleepTimer(Number(event.target.value))
+                        }
+                        style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(148,163,184,0.3)", background: "#fff" }}
+                      >
+                        <option value={0}>Off</option>
+                        <option value={15}>15 minutes</option>
+                        <option value={30}>30 minutes</option>
+                        <option value={45}>45 minutes</option>
+                        <option value={60}>60 minutes</option>
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={lockExplorerControls}
+                      style={{
+                        width: "100%",
+                        marginTop: "12px",
+                        padding: "10px 11px",
+                        border: "1px solid rgba(148,163,184,0.28)",
+                        borderRadius: "9px",
+                        color: "#0f172a",
+                        background: "#ffffff",
+                        textAlign: "left",
+                        fontWeight: 850,
+                        cursor: "pointer",
+                      }}
+                    >
+                      🔒 Lock player controls
+                    </button>
+
+                    <p style={{ margin: "12px 0 0", color: "#64748b", fontSize: "11px", lineHeight: 1.5 }}>
+                      Captions and automatic quality remain available in YouTube&apos;s controls inside the video.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           <div
