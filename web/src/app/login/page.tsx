@@ -79,7 +79,7 @@ export default function LoginPage() {
           return;
         }
 
-        window.location.assign("/onboarding");
+        window.location.assign("/");
         return;
       }
 
@@ -99,7 +99,7 @@ export default function LoginPage() {
         }
 
         if (data.session) {
-          window.location.assign("/onboarding");
+          window.location.assign("/");
           return;
         }
 

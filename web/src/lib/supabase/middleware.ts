@@ -57,18 +57,15 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 
-  // Check whether the user's profile is complete
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name, username, age")
-    .eq("id", user.id)
+  // Onboarding is an account lifecycle state, not an inference from optional
+  // profile fields. The migration backfills this row for every existing user.
+  const { data: onboardingState } = await supabase
+    .from("brahma_account_onboarding")
+    .select("completed_at")
+    .eq("user_id", user.id)
     .maybeSingle();
 
-  const profileComplete =
-    Boolean(profile?.full_name) &&
-    Boolean(profile?.username) &&
-    profile?.age !== null &&
-    profile?.age !== undefined;
+  const profileComplete = Boolean(onboardingState?.completed_at);
 
   // Logged-in user with incomplete profile
   if (!profileComplete && !isOnboardingPage) {

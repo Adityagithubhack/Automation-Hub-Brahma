@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       const { data: profile, error: profileError } = await admin
         .from("profiles")
         .select("id")
-        .eq("username", identifier)
+        .ilike("username", identifier)
         .maybeSingle();
 
       if (profileError || !profile?.id) {
