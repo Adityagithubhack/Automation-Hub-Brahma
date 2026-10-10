@@ -5,14 +5,11 @@ import { createClient } from "@/lib/supabase/client";
 import BrahmaMark from "@/components/BrahmaMark";
 
 type AuthMode = "signin" | "signup";
-type EmailAuthMethod = "password" | "otp";
 
 export default function LoginPage() {
   const supabase = createClient();
 
   const [mode, setMode] = useState<AuthMode>("signin");
-  const [emailAuthMethod, setEmailAuthMethod] =
-    useState<EmailAuthMethod>("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -33,7 +30,7 @@ export default function LoginPage() {
     clearMessages();
 
     try {
-      if (mode === "signin" && emailAuthMethod === "otp") {
+      if (mode === "signup") {
         if (!email.includes("@")) {
           setError("Enter a valid email address.");
           return;
@@ -56,7 +53,7 @@ export default function LoginPage() {
 
           setOtpSent(true);
           setMessage(
-            "A one-time code was sent to your email. Enter it below to continue."
+            "A verification code was sent to your email. Enter it below to create your account."
           );
           return;
         }
@@ -83,49 +80,24 @@ export default function LoginPage() {
         return;
       }
 
-      if (mode === "signup") {
-        const { data, error } = await supabase.auth.signUp({
-          email,
+      const response = await fetch("/api/auth/sign-in", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          identifier: email,
           password,
-          options: {
-            emailRedirectTo:
-              `${window.location.origin}/auth/callback`,
-          },
-        });
+        }),
+      });
+      const data = await response.json();
 
-        if (error) {
-          setError(error.message);
-          return;
-        }
-
-        if (data.session) {
-          window.location.assign("/");
-          return;
-        }
-
-        setMessage(
-          "Account created. Confirm your email to continue to your name and username setup."
-        );
-      } else {
-        const response = await fetch("/api/auth/sign-in", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            identifier: email,
-            password,
-          }),
-        });
-        const data = await response.json();
-
-        if (!response.ok) {
-          setError(data?.error ?? "Unable to sign in.");
-          return;
-        }
-
-        window.location.href = "/";
+      if (!response.ok) {
+        setError(data?.error ?? "Unable to sign in.");
+        return;
       }
+
+      window.location.href = "/";
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -186,19 +158,10 @@ export default function LoginPage() {
 
   function switchMode(nextMode: AuthMode) {
     setMode(nextMode);
-    setEmailAuthMethod("password");
     clearMessages();
     setPassword("");
     setOtpCode("");
     setOtpSent(false);
-  }
-
-  function switchEmailAuthMethod(nextMethod: EmailAuthMethod) {
-    setEmailAuthMethod(nextMethod);
-    setPassword("");
-    setOtpCode("");
-    setOtpSent(false);
-    clearMessages();
   }
 
   return (
@@ -255,34 +218,30 @@ export default function LoginPage() {
           <span>or continue with email</span>
         </div>
 
-        {/* Email / Password or OTP */}
+        {/* Password sign-in or verified email sign-up */}
         <form onSubmit={handleEmailAuth} className="loginForm">
           <label htmlFor="email">
-            {mode === "signin" && emailAuthMethod === "password"
+            {mode === "signin"
               ? "Email or username"
               : "Email address"}
           </label>
 
           <input
             id="email"
-            type={
-              mode === "signin" && emailAuthMethod === "password"
-                ? "text"
-                : "email"
-            }
+            type={mode === "signin" ? "text" : "email"}
             placeholder={
-              mode === "signin" && emailAuthMethod === "password"
+              mode === "signin"
                 ? "you@example.com or username"
                 : "you@example.com"
             }
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            disabled={loading || otpSent}
+            disabled={loading || (mode === "signup" && otpSent)}
             autoComplete="email"
             required
           />
 
-          {(mode === "signup" || emailAuthMethod === "password") && (
+          {mode === "signin" && (
             <>
               <label htmlFor="password">Password</label>
 
@@ -293,7 +252,7 @@ export default function LoginPage() {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 autoComplete={
-                  mode === "signin" ? "current-password" : "new-password"
+                  "current-password"
                 }
                 minLength={6}
                 required
@@ -301,7 +260,7 @@ export default function LoginPage() {
             </>
           )}
 
-          {mode === "signin" && emailAuthMethod === "otp" && otpSent && (
+          {mode === "signup" && otpSent && (
             <>
               <label htmlFor="emailOtp">One-time email code</label>
               <input
@@ -338,40 +297,16 @@ export default function LoginPage() {
           )}
 
           {/* Forgot Password */}
-          {mode === "signin" && emailAuthMethod === "password" && (
-            <div className="loginInlineActions">
-              <button
-                className="forgotButton"
-                type="button"
-                onClick={() => switchEmailAuthMethod("otp")}
-                disabled={loading}
-              >
-                Use email OTP
-              </button>
-
-              <button
-                className="forgotButton"
-                type="button"
-                onClick={handleForgotPassword}
-                disabled={loading}
-              >
-                Forgot password?
-              </button>
-            </div>
+          {mode === "signin" && (
+            <button
+              className="forgotButton"
+              type="button"
+              onClick={handleForgotPassword}
+              disabled={loading}
+            >
+              Forgot password?
+            </button>
           )}
-
-          {mode === "signin" &&
-            emailAuthMethod === "otp" &&
-            !otpSent && (
-              <button
-                className="forgotButton"
-                type="button"
-                onClick={() => switchEmailAuthMethod("password")}
-                disabled={loading}
-              >
-                Use username or password instead
-              </button>
-            )}
 
           {/* Submit */}
           <button
@@ -381,13 +316,11 @@ export default function LoginPage() {
           >
             {loading
               ? "Please wait..."
-              : mode === "signin" && emailAuthMethod === "otp"
-                ? otpSent
-                  ? "Verify email code"
-                  : "Send one-time code"
-                : mode === "signin"
+              : mode === "signin"
                 ? "Sign In"
-                : "Create Account"}
+                : otpSent
+                  ? "Verify & Continue"
+                  : "Send verification code"}
           </button>
         </form>
 
