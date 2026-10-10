@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
+import { activateBrahmaBrowserScope } from "@/lib/browser-workspace-scope";
 import {
   WORKSPACE_LAST_TAB_KEY,
   WorkspacePreferences,
@@ -1412,6 +1413,7 @@ function OptionalTextAiProviderCard({
 export default function Home() {
   const router = useRouter();
   const supabase = createClient();
+  const [browserScopeReady, setBrowserScopeReady] = useState(false);
 
   // brahma-workspace-preferences-integration
   const [activeTab, setActiveTab] = useState("overview");
@@ -1419,6 +1421,8 @@ export default function Home() {
     useState<WorkspacePreferences | null>(null);
 
   useEffect(() => {
+    if (!browserScopeReady) return;
+
     let cancelled = false;
 
     async function loadWorkspacePreferences() {
@@ -1460,17 +1464,17 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [browserScopeReady]);
 
   useEffect(() => {
-    if (!workspacePreferences) return;
+    if (!workspacePreferences || !browserScopeReady) return;
 
     if (workspacePreferences.rememberLastTab) {
       window.sessionStorage.setItem(WORKSPACE_LAST_TAB_KEY, activeTab);
     } else {
       window.sessionStorage.removeItem(WORKSPACE_LAST_TAB_KEY);
     }
-  }, [activeTab, workspacePreferences]);
+  }, [activeTab, workspacePreferences, browserScopeReady]);
   const [activeTabHydrated, setActiveTabHydrated] = useState(false);
 
   const [growthView, setGrowthView] = useState<
@@ -3123,6 +3127,8 @@ export default function Home() {
 
   useEffect(() => {
     async function loadDashboard() {
+      let authenticatedUserId: string | null = null;
+
       try {
         const {
           data: { user },
@@ -3132,6 +3138,8 @@ export default function Home() {
           router.replace("/login");
           return;
         }
+
+        authenticatedUserId = user.id;
 
         const { data: profile } = await supabase
           .from("profiles")
@@ -3162,11 +3170,19 @@ export default function Home() {
             ? (channelsData.channels as ConnectedYouTubeChannel[])
             : [];
 
-          setActiveYouTubeChannel(
-            channels.find((channel) => channel.is_active) ?? null
+          const activeChannel =
+            channels.find((channel) => channel.is_active) ?? null;
+
+          activateBrahmaBrowserScope(
+            user.id,
+            activeChannel?.platform_user_id
           );
+          setActiveYouTubeChannel(activeChannel);
+          setBrowserScopeReady(true);
         } else {
+          activateBrahmaBrowserScope(user.id, null);
           setActiveYouTubeChannel(null);
+          setBrowserScopeReady(true);
         }
 
         const hour = new Date().getHours();
@@ -3183,6 +3199,12 @@ export default function Home() {
 
       } catch (err) {
         console.error("Dashboard load error:", err);
+
+        if (authenticatedUserId) {
+          activateBrahmaBrowserScope(authenticatedUserId, null);
+          setActiveYouTubeChannel(null);
+          setBrowserScopeReady(true);
+        }
       }
     }
 
@@ -4593,6 +4615,10 @@ export default function Home() {
   
 
   useEffect(() => {
+    if (!browserScopeReady) {
+      return;
+    }
+
     const navigation = performance.getEntriesByType(
       "navigation"
     )[0] as PerformanceNavigationTiming | undefined;
@@ -4619,7 +4645,7 @@ export default function Home() {
       window.location.replace(lastProject);
       return;
     }
-  }, []);
+  }, [browserScopeReady]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -6650,6 +6676,21 @@ export default function Home() {
         "No single growth constraint dominates yet. Keep publishing while Brahma collects more performance evidence.",
     };
   })();
+
+  if (!browserScopeReady) {
+    return (
+      <main className="loginPage" aria-busy="true">
+        <div className="loginCard">
+          <BrahmaMark />
+          <span className="cardEyebrow">BRAHMA WORKSPACE</span>
+          <h1>Preparing your workspace…</h1>
+          <p>
+            Loading the signed-in account and active YouTube channel securely.
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div className="appShell">
