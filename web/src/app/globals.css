@@ -3262,12 +3262,6 @@ textarea {
   background: rgba(59, 130, 246, 0.1);
 }
 
-/* Keep channel management clean: Brahma logout is the only account exit action shown. */
-.channelDisconnect,
-.channelConfirm {
-  display: none !important;
-}
-
 /* Professional YouTube channel switcher */
 .channelMenuSection {
   margin: 2px 0 4px;
@@ -3319,6 +3313,71 @@ textarea {
 }
 .channelMenuRow .accountMenuItem:disabled small {
   color: #93c5fd;
+}
+.channelDisconnect {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 0 50px;
+  padding: 6px 9px;
+  border: 1px solid rgba(248, 113, 113, .16);
+  border-radius: 8px;
+  background: rgba(248, 113, 113, .06);
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease;
+}
+.channelDisconnect:hover:not(:disabled) {
+  border-color: rgba(248, 113, 113, .30);
+  background: rgba(248, 113, 113, .13);
+}
+.channelDisconnect:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.channelConfirm {
+  margin: 9px 6px 0;
+  padding: 12px;
+  border: 1px solid rgba(248, 113, 113, .20);
+  border-radius: 10px;
+  background: rgba(127, 29, 29, .18);
+  color: #e2e8f0;
+}
+.channelConfirm strong {
+  display: block;
+  color: #fecaca;
+  font-size: 12px;
+}
+.channelConfirm p {
+  margin: 6px 0 11px;
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.channelConfirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+}
+.channelConfirmActions button {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.channelConfirmCancel {
+  border: 1px solid rgba(148, 163, 184, .24) !important;
+  background: rgba(255, 255, 255, .06) !important;
+  color: #e2e8f0 !important;
+}
+.channelConfirmDanger {
+  border: 1px solid #dc2626 !important;
+  background: #dc2626 !important;
+  color: #ffffff !important;
 }
 .channelActiveDot {
   box-shadow: 0 0 0 4px rgba(52,211,153,.10);
