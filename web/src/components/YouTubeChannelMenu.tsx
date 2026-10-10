@@ -155,36 +155,57 @@ export default function YouTubeChannelMenu() {
             </button>
 
             <button
+              type="button"
               className="channelDisconnect"
               disabled={busy}
+              aria-expanded={confirm === channel.platform_user_id}
+              aria-controls={`disconnect-${channel.platform_user_id}`}
               onClick={() =>
-                setConfirm(channel.platform_user_id)
+                setConfirm((current) =>
+                  current === channel.platform_user_id
+                    ? null
+                    : channel.platform_user_id
+                )
               }
             >
-              Disconnect
+              <span aria-hidden="true">↪</span>
+              Disconnect channel
             </button>
 
             {confirm === channel.platform_user_id && (
-              <div className="channelConfirm">
+              <div
+                id={`disconnect-${channel.platform_user_id}`}
+                className="channelConfirm"
+                role="alertdialog"
+                aria-label={`Disconnect ${channel.platform_username}`}
+              >
+                <strong>Disconnect this channel?</strong>
                 <p>
-                  Disconnect from Brahma? Saved projects stay, but
-                  publishing and analytics need reconnection. This
-                  does not sign out of Google.
+                  Saved projects stay safe. Analytics, publishing and
+                  AI actions stop until it is connected again. Its
+                  ownership becomes available to another Brahma
+                  account.
                 </p>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void change(channel.platform_user_id, "DELETE")
-                  }
-                >
-                  Disconnect channel
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => setConfirm(null)}
-                >
-                  Cancel
-                </button>
+                <div className="channelConfirmActions">
+                  <button
+                    type="button"
+                    className="channelConfirmCancel"
+                    disabled={busy}
+                    onClick={() => setConfirm(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="channelConfirmDanger"
+                    disabled={busy}
+                    onClick={() =>
+                      void change(channel.platform_user_id, "DELETE")
+                    }
+                  >
+                    {busy ? "Disconnecting…" : "Yes, disconnect"}
+                  </button>
+                </div>
               </div>
             )}
           </div>
