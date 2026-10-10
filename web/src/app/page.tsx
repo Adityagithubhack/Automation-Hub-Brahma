@@ -1499,6 +1499,8 @@ export default function Home() {
   const [groqProviderError, setGroqProviderError] = useState("");
   const [providerGateChecked, setProviderGateChecked] = useState(false);
   const [providerGateNotice, setProviderGateNotice] = useState("");
+  const [youtubeConnectionNotice, setYoutubeConnectionNotice] =
+    useState("");
     const [pollinationsProvider, setPollinationsProvider] =
     useState<any>(null);
 
@@ -4657,6 +4659,7 @@ export default function Home() {
     const tab = params.get("tab");
     const channelSwitched =
       params.get("channel_switched") === "1";
+    const youtubeError = params.get("youtube_error");
 
     const youtubeTabs = [
       "overview",
@@ -4697,6 +4700,24 @@ export default function Home() {
           behavior: "auto",
         });
       });
+    }
+
+    if (youtubeError) {
+      setYoutubeConnectionNotice(
+        youtubeError === "channel_already_connected"
+          ? "This YouTube channel is already connected to another Brahma account. Disconnect it there before transferring ownership."
+          : "YouTube connection could not be completed. Please try again."
+      );
+
+      params.delete("youtube_error");
+      const cleanQuery = params.toString();
+
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname +
+          (cleanQuery ? `?${cleanQuery}` : "")
+      );
     }
 
     setActiveTabHydrated(true);
@@ -6936,6 +6957,19 @@ export default function Home() {
           </div>
 
         </header>
+
+        {youtubeConnectionNotice && (
+          <div className="providerGateNotice" role="alert">
+            <strong>{youtubeConnectionNotice}</strong>
+            <button
+              type="button"
+              className="secondaryButton"
+              onClick={() => setYoutubeConnectionNotice("")}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {activeTab === "growth" && (
           <section className="platformWorkspace growthWorkspace">
