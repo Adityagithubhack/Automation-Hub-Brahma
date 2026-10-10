@@ -71,8 +71,12 @@ export default function YouTubeChannelMenu() {
         throw Error(data.error);
       }
 
-      // Reload clears every previous channel's in-memory analytics and media.
-      window.location.reload();
+      // A full navigation clears the previous channel's in-memory data and
+      // deliberately opens the new channel at the top of Overview instead of
+      // letting browser scroll restoration keep the old channel's position.
+      window.location.assign(
+        "/?tab=overview&channel_switched=1"
+      );
     } catch (changeError) {
       setError(
         changeError instanceof Error
@@ -197,3 +201,4 @@ export default function YouTubeChannelMenu() {
     </div>
   );
 }
+

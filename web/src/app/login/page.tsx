@@ -29,9 +29,13 @@ export default function LoginPage() {
 
     try {
       if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email,
           password,
+          options: {
+            emailRedirectTo:
+              `${window.location.origin}/auth/callback`,
+          },
         });
 
         if (error) {
@@ -39,8 +43,13 @@ export default function LoginPage() {
           return;
         }
 
+        if (data.session) {
+          window.location.assign("/onboarding");
+          return;
+        }
+
         setMessage(
-          "Account created successfully. Check your email if confirmation is enabled."
+          "Account created. Confirm your email to continue to your name and username setup."
         );
       } else {
         const response = await fetch("/api/auth/sign-in", {
