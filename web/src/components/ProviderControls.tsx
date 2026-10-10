@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-type Provider = { provider: string; connected: boolean; status: string; isEnabled: boolean; fallbackPriority: number; lastUsedAt?: string | null; lastErrorCode?: string | null; consecutiveFailures?: number; usageLast30Days?: { requests?: number; inputTokens?: number; outputTokens?: number; generatedImages?: number; generatedSeconds?: number; lastRequestAt?: string | null } };
+type ChannelUsage = { channelId: string | null; channelTitle: string; requests: number; inputTokens: number; outputTokens: number; generatedImages: number; generatedSeconds: number; lastRequestAt?: string | null };
+type Provider = { provider: string; connected: boolean; status: string; isEnabled: boolean; fallbackPriority: number; lastUsedAt?: string | null; lastErrorCode?: string | null; consecutiveFailures?: number; usageLast30Days?: { requests?: number; inputTokens?: number; outputTokens?: number; generatedImages?: number; generatedSeconds?: number; lastRequestAt?: string | null }; usageByChannel?: ChannelUsage[] };
 const MANDATORY = new Set(["groq", "pollinations", "pexels"]);
 type UsageRange =
   | "24h"
@@ -157,5 +158,5 @@ function ProviderCard({ provider, saving, onToggle }: { provider: Provider; savi
     {compactNumber(
       usage?.generatedImages ?? 0
     )}
-  </strong><span>images</span></div></div><div className="pcCardBottom"><span>{provider.lastErrorCode ? `Issue: ${provider.lastErrorCode}` : usedTime(usage?.lastRequestAt || provider.lastUsedAt)}</span>{!mandatory && <button type="button" disabled={saving !== null} onClick={() => void onToggle(provider)}>{saving === provider.provider ? "Saving…" : active ? "Pause" : "Resume"}</button>}</div></article>; }
+  </strong><span>images</span></div></div>{Boolean(provider.usageByChannel?.length) && <details style={{ marginTop: "12px" }}><summary style={{ cursor: "pointer", fontSize: "12px", fontWeight: 800 }}>Usage by YouTube channel</summary><div style={{ display: "grid", gap: "7px", marginTop: "9px" }}>{provider.usageByChannel?.map((channel) => <div key={channel.channelId ?? "legacy"} style={{ display: "flex", justifyContent: "space-between", gap: "12px", padding: "8px 10px", borderRadius: "10px", background: "rgba(148,163,184,0.08)", fontSize: "12px" }}><span style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{channel.channelTitle}</span><span style={{ whiteSpace: "nowrap", opacity: 0.7 }}>{compactNumber(channel.requests)} req · {compactNumber(channel.inputTokens + channel.outputTokens)} tokens</span></div>)}</div></details>}<div className="pcCardBottom"><span>{provider.lastErrorCode ? `Issue: ${provider.lastErrorCode}` : usedTime(usage?.lastRequestAt || provider.lastUsedAt)}</span>{!mandatory && <button type="button" disabled={saving !== null} onClick={() => void onToggle(provider)}>{saving === provider.provider ? "Saving…" : active ? "Pause" : "Resume"}</button>}</div></article>; }
 

@@ -161,7 +161,7 @@ async function change(
       .eq("user_id", user.id)
       .eq("platform", "youtube")
       .eq("platform_user_id", channelId)
-      .select("platform_user_id");
+      .select("platform_user_id, is_active");
 
     if (error) {
       return NextResponse.json(
@@ -175,6 +175,31 @@ async function change(
         { error: "Channel not found" },
         { status: 404 }
       );
+    }
+
+    if (data[0]?.is_active) {
+      const { data: fallbackChannel } = await supabase
+        .from("connected_accounts")
+        .select("platform_user_id")
+        .eq("user_id", user.id)
+        .eq("platform", "youtube")
+        .order("connected_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (fallbackChannel?.platform_user_id) {
+        const { error: fallbackError } = await supabase.rpc(
+          "activate_youtube_channel",
+          { channel_id: fallbackChannel.platform_user_id }
+        );
+
+        if (fallbackError) {
+          console.error(
+            "Could not activate fallback YouTube channel:",
+            fallbackError
+          );
+        }
+      }
     }
   } else {
     const { error } = await supabase.rpc(
@@ -200,3 +225,4 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   return change(request, true);
 }
+

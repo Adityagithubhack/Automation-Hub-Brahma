@@ -12,6 +12,10 @@ export default function OnboardingPage() {
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
   const [age, setAge] = useState("");
+  const [accountEmail, setAccountEmail] = useState("");
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -25,6 +29,25 @@ export default function OnboardingPage() {
       if (!user) {
         router.replace("/login");
         return;
+      }
+
+      setAccountEmail(user.email ?? "");
+
+      const providers = Array.isArray(user.app_metadata?.providers)
+        ? (user.app_metadata.providers as string[])
+        : [];
+
+      setNeedsPassword(!providers.includes("email"));
+
+      const suggestedName =
+        typeof user.user_metadata?.full_name === "string"
+          ? user.user_metadata.full_name
+          : typeof user.user_metadata?.name === "string"
+            ? user.user_metadata.name
+            : "";
+
+      if (suggestedName) {
+        setFullName((current) => current || suggestedName);
       }
 
       const { data: profile } = await supabase
@@ -82,6 +105,18 @@ export default function OnboardingPage() {
       return;
     }
 
+    if (needsPassword) {
+      if (password.length < 8) {
+        setError("Create a password with at least 8 characters.");
+        return;
+      }
+
+      if (password !== confirmPassword) {
+        setError("Passwords do not match.");
+        return;
+      }
+    }
+
     setSaving(true);
 
     try {
@@ -92,6 +127,16 @@ export default function OnboardingPage() {
       if (!user) {
         router.replace("/login");
         return;
+      }
+
+      if (needsPassword) {
+        const { error: passwordError } =
+          await supabase.auth.updateUser({ password });
+
+        if (passwordError) {
+          setError(passwordError.message);
+          return;
+        }
       }
 
       const { error: saveError } = await supabase.from("profiles").upsert({
@@ -187,6 +232,40 @@ export default function OnboardingPage() {
             Your username must be unique and can contain letters, numbers and
             underscores.
           </p>
+
+          {needsPassword && (
+            <>
+              <label htmlFor="brahmaPassword">Create Brahma password</label>
+
+              <input
+                id="brahmaPassword"
+                type="password"
+                placeholder="At least 8 characters"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="new-password"
+                minLength={8}
+                required
+              />
+
+              <label htmlFor="confirmBrahmaPassword">Confirm password</label>
+
+              <input
+                id="confirmBrahmaPassword"
+                type="password"
+                placeholder="Enter it again"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                autoComplete="new-password"
+                minLength={8}
+                required
+              />
+
+              <p className="fieldHint">
+                You can later sign in as {username || "your username"} or {accountEmail || "your email"}.
+              </p>
+            </>
+          )}
 
           <label htmlFor="age">Age</label>
 

@@ -23,6 +23,7 @@ type DueCheckpoint = "24h" | "72h" | "7d";
 type DueProject = {
   projectId: string;
   userId: string;
+  youtubeChannelId: string;
   publishedVideoId: string;
   ageHours: number;
   checkpoints: DueCheckpoint[];
@@ -34,15 +35,11 @@ async function loadDueVideo(
   supabase: SupabaseClient,
   item: DueProject
 ) {
-  const { data: channelProject, error: channelError } = await supabase
-    .from("youtube_ai_projects").select("youtube_channel_id")
-    .eq("id", item.projectId).eq("user_id", item.userId).single();
-  if (channelError || !channelProject?.youtube_channel_id) throw new Error("Project channel unavailable");
   const youtube =
     await createAuthenticatedYouTubeClient(
       supabase,
       item.userId,
-      channelProject.youtube_channel_id
+      item.youtubeChannelId
     );
 
   const channelUrl = new URL(
@@ -143,28 +140,6 @@ async function syncDueProject(
       item
     );
 
-  const {
-    data: learningProjectChannel,
-    error: learningProjectChannelError,
-  } = await supabase
-    .from("youtube_ai_projects")
-    .select("youtube_channel_id")
-    .eq("id", item.projectId)
-    .eq("user_id", item.userId)
-    .maybeSingle();
-
-  if (
-    learningProjectChannelError ||
-    !learningProjectChannel?.youtube_channel_id
-  ) {
-    throw new Error(
-      `Project channel unavailable for ${item.projectId}.`
-    );
-  }
-
-  const learningChannelId =
-    learningProjectChannel.youtube_channel_id;
-
   let history: any[] = [];
 
   if (item.memoryVideoId) {
@@ -183,7 +158,7 @@ async function syncDueProject(
         recovery_age_hours
       `)
       .eq("user_id", item.userId)
-      .eq("youtube_channel_id", learningChannelId)
+      .eq("youtube_channel_id", item.youtubeChannelId)
       .eq("learning_status", "learned")
       .neq("id", item.memoryVideoId);
 
@@ -208,7 +183,8 @@ async function syncDueProject(
         recovery_age_hours
       `)
       .eq("user_id", item.userId)
-      .eq("youtube_channel_id", learningChannelId)
+      .eq("youtube_channel_id", item.youtubeChannelId)
+      .eq("source_type", "growth")
       .eq("learning_status", "learned")
       .neq("id", item.projectId);
 
@@ -505,6 +481,7 @@ export async function GET(request: Request) {
         id,
         project_id,
         user_id,
+        youtube_channel_id,
         published_video_id,
         published_at,
         measured_24h_at,
@@ -537,6 +514,12 @@ export async function GET(request: Request) {
           continue;
         }
 
+        if (!memoryVideo.youtube_channel_id) {
+          throw new Error(
+            `YouTube channel missing for Learning Memory video ${memoryVideo.id}.`
+          );
+        }
+
         let publishedAt =
           memoryVideo.published_at ?? null;
 
@@ -548,6 +531,8 @@ export async function GET(request: Request) {
               memoryVideo.id,
             userId:
               memoryVideo.user_id,
+            youtubeChannelId:
+              memoryVideo.youtube_channel_id,
             publishedVideoId:
               memoryVideo.published_video_id,
             ageHours: 0,
@@ -686,6 +671,8 @@ export async function GET(request: Request) {
             memoryVideo.id,
           userId:
             memoryVideo.user_id,
+          youtubeChannelId:
+            memoryVideo.youtube_channel_id,
           publishedVideoId:
             memoryVideo.published_video_id,
           ageHours: Number(

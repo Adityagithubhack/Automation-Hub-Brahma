@@ -43,13 +43,20 @@ export default function LoginPage() {
           "Account created successfully. Check your email if confirmation is enabled."
         );
       } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
+        const response = await fetch("/api/auth/sign-in", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            identifier: email,
+            password,
+          }),
         });
+        const data = await response.json();
 
-        if (error) {
-          setError(error.message);
+        if (!response.ok) {
+          setError(data?.error ?? "Unable to sign in.");
           return;
         }
 
@@ -89,8 +96,8 @@ export default function LoginPage() {
   async function handleForgotPassword() {
     clearMessages();
 
-    if (!email) {
-      setError("Enter your email address first.");
+    if (!email || !email.includes("@")) {
+      setError("Enter your account email address first.");
       return;
     }
 
@@ -185,12 +192,18 @@ export default function LoginPage() {
 
         {/* Email / Password */}
         <form onSubmit={handleEmailAuth} className="loginForm">
-          <label htmlFor="email">Email address</label>
+          <label htmlFor="email">
+            {mode === "signin" ? "Email or username" : "Email address"}
+          </label>
 
           <input
             id="email"
-            type="email"
-            placeholder="you@example.com"
+            type={mode === "signin" ? "text" : "email"}
+            placeholder={
+              mode === "signin"
+                ? "you@example.com or username"
+                : "you@example.com"
+            }
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             autoComplete="email"
