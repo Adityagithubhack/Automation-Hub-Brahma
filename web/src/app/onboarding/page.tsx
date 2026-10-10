@@ -137,11 +137,11 @@ export default function OnboardingPage() {
     <main className="loginPage">
       <section className="loginCard onboardingCard">
         <div className="loginBrand">
-          <div className="brandMark">A</div>
+          <div className="brandMark" aria-hidden="true">B</div>
 
           <div>
-            <strong>Automation Hub</strong>
-            <span>Multi-platform workspace</span>
+            <strong>BRAHMA</strong>
+            <span>YouTube creator workspace</span>
           </div>
         </div>
 
@@ -212,7 +212,7 @@ export default function OnboardingPage() {
         </form>
 
         <p className="loginFooter">
-          Your profile is used to personalize your Automation Hub experience.
+          Your profile helps personalize your Brahma workspace.
         </p>
       </section>
     </main>

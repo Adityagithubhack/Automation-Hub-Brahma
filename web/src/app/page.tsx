@@ -6627,7 +6627,7 @@ export default function Home() {
     <div className="appShell">
       <aside className="sidebar">
         <div className="sidebarBrand">
-          <div className="brandMark">A</div>
+          <div className="brandMark" aria-hidden="true">B</div>
 
           <div>
             <strong>BRAHMA</strong>
@@ -6795,7 +6795,7 @@ export default function Home() {
 
       <main className="mainContent">
         <header
-          className={`topbar ${
+          className={`topbar ${activeTab === "overview" ? "topbarOverview" : ""} ${
             activeTab === "videos" &&
             selectedYouTubeAnalyticsVideo
               ? "analyticsTopbarHidden"
@@ -15532,3 +15532,4 @@ export default function Home() {
     </div>
   );
 }
+

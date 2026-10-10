@@ -123,11 +123,11 @@ export default function LoginPage() {
       <section className="loginCard">
         {/* Brand */}
         <div className="loginBrand">
-          <div className="brandMark">A</div>
+          <div className="brandMark" aria-hidden="true">B</div>
 
           <div>
-            <strong>Automation Hub</strong>
-            <span>Multi-platform workspace</span>
+            <strong>BRAHMA</strong>
+            <span>YouTube creator workspace</span>
           </div>
         </div>
 
@@ -139,8 +139,8 @@ export default function LoginPage() {
 
           <p>
             {mode === "signin"
-              ? "Sign in to manage your automation workspace."
-              : "Create one account for all your connected platforms."}
+              ? "Sign in to continue creating, publishing and growing on YouTube."
+              : "Create your Brahma workspace for YouTube creation and growth."}
           </p>
         </div>
 
