@@ -1120,13 +1120,6 @@ textarea {
   gap: 8px;
 }
 
-.loginInlineActions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .loginForm label {
   margin-top: 5px;
   color: #475467;
