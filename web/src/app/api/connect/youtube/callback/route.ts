@@ -161,6 +161,12 @@ export async function GET(request: Request) {
     if (saveError) {
       console.error("Saving YouTube account failed:", saveError);
 
+      if (saveError.code === "23505") {
+        return NextResponse.redirect(
+          `${origin}/?tab=overview&youtube_error=channel_already_connected`
+        );
+      }
+
       return NextResponse.redirect(
         `${origin}/?youtube_error=save_failed`
       );

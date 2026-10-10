@@ -5,13 +5,18 @@ import { createClient } from "@/lib/supabase/client";
 import BrahmaMark from "@/components/BrahmaMark";
 
 type AuthMode = "signin" | "signup";
+type EmailAuthMethod = "password" | "otp";
 
 export default function LoginPage() {
   const supabase = createClient();
 
   const [mode, setMode] = useState<AuthMode>("signin");
+  const [emailAuthMethod, setEmailAuthMethod] =
+    useState<EmailAuthMethod>("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -28,6 +33,56 @@ export default function LoginPage() {
     clearMessages();
 
     try {
+      if (mode === "signin" && emailAuthMethod === "otp") {
+        if (!email.includes("@")) {
+          setError("Enter a valid email address.");
+          return;
+        }
+
+        if (!otpSent) {
+          const { error } = await supabase.auth.signInWithOtp({
+            email: email.trim().toLowerCase(),
+            options: {
+              shouldCreateUser: true,
+              emailRedirectTo:
+                `${window.location.origin}/auth/callback`,
+            },
+          });
+
+          if (error) {
+            setError(error.message);
+            return;
+          }
+
+          setOtpSent(true);
+          setMessage(
+            "A one-time code was sent to your email. Enter it below to continue."
+          );
+          return;
+        }
+
+        const cleanOtp = otpCode.replace(/\s/g, "");
+
+        if (!/^\d{6,8}$/.test(cleanOtp)) {
+          setError("Enter the code sent to your email.");
+          return;
+        }
+
+        const { error } = await supabase.auth.verifyOtp({
+          email: email.trim().toLowerCase(),
+          token: cleanOtp,
+          type: "email",
+        });
+
+        if (error) {
+          setError(error.message);
+          return;
+        }
+
+        window.location.assign("/onboarding");
+        return;
+      }
+
       if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
           email,
@@ -79,7 +134,7 @@ export default function LoginPage() {
   }
 
   async function loginWithProvider(
-    provider: "google" | "github" | "facebook"
+    provider: "google" | "facebook"
   ) {
     setLoading(true);
     clearMessages();
@@ -131,8 +186,19 @@ export default function LoginPage() {
 
   function switchMode(nextMode: AuthMode) {
     setMode(nextMode);
+    setEmailAuthMethod("password");
     clearMessages();
     setPassword("");
+    setOtpCode("");
+    setOtpSent(false);
+  }
+
+  function switchEmailAuthMethod(nextMethod: EmailAuthMethod) {
+    setEmailAuthMethod(nextMethod);
+    setPassword("");
+    setOtpCode("");
+    setOtpSent(false);
+    clearMessages();
   }
 
   return (
@@ -176,16 +242,6 @@ export default function LoginPage() {
           <button
             className="socialButton"
             type="button"
-            onClick={() => loginWithProvider("github")}
-            disabled={loading}
-          >
-            <span>⌘</span>
-            Continue with GitHub
-          </button>
-
-          <button
-            className="socialButton"
-            type="button"
             onClick={() => loginWithProvider("facebook")}
             disabled={loading}
           >
@@ -199,52 +255,123 @@ export default function LoginPage() {
           <span>or continue with email</span>
         </div>
 
-        {/* Email / Password */}
+        {/* Email / Password or OTP */}
         <form onSubmit={handleEmailAuth} className="loginForm">
           <label htmlFor="email">
-            {mode === "signin" ? "Email or username" : "Email address"}
+            {mode === "signin" && emailAuthMethod === "password"
+              ? "Email or username"
+              : "Email address"}
           </label>
 
           <input
             id="email"
-            type={mode === "signin" ? "text" : "email"}
+            type={
+              mode === "signin" && emailAuthMethod === "password"
+                ? "text"
+                : "email"
+            }
             placeholder={
-              mode === "signin"
+              mode === "signin" && emailAuthMethod === "password"
                 ? "you@example.com or username"
                 : "you@example.com"
             }
             value={email}
             onChange={(event) => setEmail(event.target.value)}
+            disabled={loading || otpSent}
             autoComplete="email"
             required
           />
 
-          <label htmlFor="password">Password</label>
+          {(mode === "signup" || emailAuthMethod === "password") && (
+            <>
+              <label htmlFor="password">Password</label>
 
-          <input
-            id="password"
-            type="password"
-            placeholder="Enter your password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete={
-              mode === "signin" ? "current-password" : "new-password"
-            }
-            minLength={6}
-            required
-          />
+              <input
+                id="password"
+                type="password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete={
+                  mode === "signin" ? "current-password" : "new-password"
+                }
+                minLength={6}
+                required
+              />
+            </>
+          )}
+
+          {mode === "signin" && emailAuthMethod === "otp" && otpSent && (
+            <>
+              <label htmlFor="emailOtp">One-time email code</label>
+              <input
+                id="emailOtp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="Enter your code"
+                value={otpCode}
+                onChange={(event) =>
+                  setOtpCode(
+                    event.target.value.replace(/\D/g, "").slice(0, 8)
+                  )
+                }
+                minLength={6}
+                maxLength={8}
+                required
+                autoFocus
+              />
+
+              <button
+                type="button"
+                className="forgotButton"
+                onClick={() => {
+                  setOtpSent(false);
+                  setOtpCode("");
+                  clearMessages();
+                }}
+                disabled={loading}
+              >
+                Change email or request a new code
+              </button>
+            </>
+          )}
 
           {/* Forgot Password */}
-          {mode === "signin" && (
-            <button
-              className="forgotButton"
-              type="button"
-              onClick={handleForgotPassword}
-              disabled={loading}
-            >
-              Forgot password?
-            </button>
+          {mode === "signin" && emailAuthMethod === "password" && (
+            <div className="loginInlineActions">
+              <button
+                className="forgotButton"
+                type="button"
+                onClick={() => switchEmailAuthMethod("otp")}
+                disabled={loading}
+              >
+                Use email OTP
+              </button>
+
+              <button
+                className="forgotButton"
+                type="button"
+                onClick={handleForgotPassword}
+                disabled={loading}
+              >
+                Forgot password?
+              </button>
+            </div>
           )}
+
+          {mode === "signin" &&
+            emailAuthMethod === "otp" &&
+            !otpSent && (
+              <button
+                className="forgotButton"
+                type="button"
+                onClick={() => switchEmailAuthMethod("password")}
+                disabled={loading}
+              >
+                Use username or password instead
+              </button>
+            )}
 
           {/* Submit */}
           <button
@@ -254,7 +381,11 @@ export default function LoginPage() {
           >
             {loading
               ? "Please wait..."
-              : mode === "signin"
+              : mode === "signin" && emailAuthMethod === "otp"
+                ? otpSent
+                  ? "Verify email code"
+                  : "Send one-time code"
+                : mode === "signin"
                 ? "Sign In"
                 : "Create Account"}
           </button>
