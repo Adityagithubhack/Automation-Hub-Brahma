@@ -40,20 +40,26 @@ type UsageEvent = {
 type UsageRange = "24h" | "7d" | "month" | "30d";
 
 function rangeStart(range: UsageRange) {
-  const since = new Date();
+  const now = new Date();
 
-  if (range === "24h") {
-    since.setHours(since.getHours() - 24);
-  } else if (range === "7d") {
-    since.setDate(since.getDate() - 7);
-  } else if (range === "month") {
-    since.setDate(1);
-    since.setHours(0, 0, 0, 0);
-  } else {
-    since.setDate(since.getDate() - 30);
+  if (range === "month") {
+    // Calendar month in India Standard Time, matching the controls UI.
+    const indiaOffsetMs = 330 * 60 * 1000;
+    const indiaNow = new Date(now.getTime() + indiaOffsetMs);
+
+    return new Date(
+      Date.UTC(
+        indiaNow.getUTCFullYear(),
+        indiaNow.getUTCMonth(),
+        1
+      ) - indiaOffsetMs
+    );
   }
 
-  return since;
+  const hours =
+    range === "24h" ? 24 : range === "7d" ? 7 * 24 : 30 * 24;
+
+  return new Date(now.getTime() - hours * 60 * 60 * 1000);
 }
 
 function summarizeUsage(events: UsageEvent[]) {
@@ -154,7 +160,9 @@ export async function GET(request: Request) {
           youtube_channel_title
         `)
         .eq("user_id", user.id)
-        .gte("created_at", since.toISOString()),
+        .gte("created_at", since.toISOString())
+        .order("created_at", { ascending: false })
+        .limit(10000),
     ]);
 
     if (credentialsResult.error) {
@@ -252,8 +260,8 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json({
-      range,
-      periodStart: since.toISOString(),
+      usageRange: range,
+      rangeStart: since.toISOString(),
       providers,
     });
   } catch (error) {
