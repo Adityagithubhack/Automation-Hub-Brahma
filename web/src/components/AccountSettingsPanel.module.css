@@ -259,6 +259,35 @@
   margin-top: 16px;
 }
 
+.securityHint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 13px 14px;
+  border: 1px solid rgba(99, 102, 241, 0.14);
+  border-radius: 12px;
+  background: rgba(99, 102, 241, 0.055);
+}
+
+.securityHint strong,
+.securityHint span {
+  display: block;
+}
+
+.securityHint strong {
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.securityHint span {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .providerNotice {
   margin-top: 15px;
   padding: 12px;
@@ -305,7 +334,8 @@
   }
 
   .heading,
-  .identityCard {
+  .identityCard,
+  .securityHint {
     align-items: flex-start;
     flex-direction: column;
   }
