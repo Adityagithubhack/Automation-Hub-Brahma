@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import AccountSettingsPanel from "./AccountSettingsPanel";
+
 import {
   DEFAULT_WORKSPACE_PREFERENCES,
   WorkspacePreferences,
@@ -277,6 +279,8 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
 
       {error && <div className={styles.error} role="alert">{error}</div>}
       {message && <div className={styles.success} role="status">{message}</div>}
+
+      <AccountSettingsPanel />
 
       <div className={styles.grid} aria-busy={loading}>
         <div className={styles.panel}>
