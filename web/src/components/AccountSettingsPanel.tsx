@@ -153,6 +153,26 @@ export default function AccountSettingsPanel() {
     void loadAccount();
   }, [loadAccount]);
 
+  useEffect(() => {
+    if (!message) return;
+
+    const timer = window.setTimeout(() => {
+      setMessage("");
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
+  useEffect(() => {
+    if (!securityMessage) return;
+
+    const timer = window.setTimeout(() => {
+      setSecurityMessage("");
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [securityMessage]);
+
   function clearStatus() {
     setError("");
     setMessage("");
