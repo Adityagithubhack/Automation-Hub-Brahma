@@ -53,9 +53,9 @@ export default function AccountSettingsPanel() {
   const [lastSignInAt, setLastSignInAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [profileSaving, setProfileSaving] = useState(false);
+  const [avatarSaving, setAvatarSaving] = useState(false);
   const [emailSaving, setEmailSaving] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
-  const [resetSending, setResetSending] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
@@ -119,14 +119,23 @@ export default function AccountSettingsPanel() {
       setEmail(user.email ?? "");
       setNewEmail(user.email ?? "");
       setProviders([...new Set([...identityProviders, ...metadataProviders])]);
-      setAvatarUrl(
+      const storedAvatar =
         profile?.avatar_url ??
-          (typeof user.user_metadata?.avatar_url === "string"
-            ? user.user_metadata.avatar_url
-            : typeof user.user_metadata?.picture === "string"
-              ? user.user_metadata.picture
-              : "")
-      );
+        (typeof user.user_metadata?.avatar_url === "string"
+          ? user.user_metadata.avatar_url
+          : typeof user.user_metadata?.picture === "string"
+            ? user.user_metadata.picture
+            : "");
+
+      if (storedAvatar.startsWith("profile-avatars:")) {
+        const objectPath = storedAvatar.slice("profile-avatars:".length);
+        const { data: signedAvatar } = await supabase.storage
+          .from("profile-avatars")
+          .createSignedUrl(objectPath, 60 * 60 * 24 * 7);
+        setAvatarUrl(signedAvatar?.signedUrl ?? "");
+      } else {
+        setAvatarUrl(storedAvatar);
+      }
       setCreatedAt(user.created_at ?? null);
       setLastSignInAt(user.last_sign_in_at ?? null);
     } catch (loadError) {
@@ -201,11 +210,115 @@ export default function AccountSettingsPanel() {
       const next = { fullName, username, age: String(age) };
       setSaved(next);
       setDraft(next);
+      window.dispatchEvent(
+        new CustomEvent("brahma-profile-updated", {
+          detail: { fullName, username, avatarUrl },
+        })
+      );
       setMessage("Profile details saved.");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Profile could not be saved.");
     } finally {
       setProfileSaving(false);
+    }
+  }
+
+  async function uploadAvatar(file: File | null) {
+    if (!file || avatarSaving) return;
+    clearStatus();
+
+    if (!file.type.startsWith("image/")) {
+      setError("Choose a PNG, JPG, WEBP or GIF image.");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Profile photo must be 5 MB or smaller.");
+      return;
+    }
+
+    setAvatarSaving(true);
+
+    try {
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError || !user) throw new Error("Your session has expired.");
+
+      const extension =
+        file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") ||
+        file.type.split("/").pop()?.replace(/[^a-z0-9]/g, "") ||
+        "jpg";
+      const objectPath = `${user.id}/profile-${Date.now()}.${extension}`;
+      const bucket = supabase.storage.from("profile-avatars");
+      const { error: uploadError } = await bucket.upload(objectPath, file, {
+        cacheControl: "3600",
+        contentType: file.type,
+        upsert: false,
+      });
+
+      if (uploadError) throw uploadError;
+
+      const storedAvatar = `profile-avatars:${objectPath}`;
+      const { data: signedData, error: signedError } =
+        await bucket.createSignedUrl(objectPath, 60 * 60 * 24 * 7);
+
+      if (signedError || !signedData?.signedUrl) {
+        await bucket.remove([objectPath]);
+        throw signedError ?? new Error("Profile photo could not be secured.");
+      }
+
+      const nextAvatarUrl = signedData.signedUrl;
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .update({
+          avatar_url: storedAvatar,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", user.id);
+
+      if (profileError) {
+        await bucket.remove([objectPath]);
+        throw profileError;
+      }
+
+      await supabase.auth.updateUser({
+        data: { avatar_url: storedAvatar },
+      });
+
+      const previousStoredAvatar =
+        typeof user.user_metadata?.avatar_url === "string"
+          ? user.user_metadata.avatar_url
+          : "";
+      const previousPath = previousStoredAvatar.startsWith("profile-avatars:")
+        ? previousStoredAvatar.slice("profile-avatars:".length)
+        : "";
+
+      if (previousPath && previousPath !== objectPath) {
+        await bucket.remove([previousPath]);
+      }
+
+      setAvatarUrl(nextAvatarUrl);
+      window.dispatchEvent(
+        new CustomEvent("brahma-profile-updated", {
+          detail: {
+            fullName: draft.fullName,
+            username: draft.username,
+            avatarUrl: nextAvatarUrl,
+          },
+        })
+      );
+      setMessage("Profile photo updated.");
+    } catch (uploadError) {
+      setError(
+        uploadError instanceof Error
+          ? uploadError.message
+          : "Profile photo could not be updated."
+      );
+    } finally {
+      setAvatarSaving(false);
     }
   }
 
@@ -283,36 +396,6 @@ export default function AccountSettingsPanel() {
     }
   }
 
-  async function sendPasswordReset() {
-    if (resetSending || !email) return;
-    setSecurityError("");
-    setSecurityMessage("");
-    setResetSending(true);
-
-    try {
-      const { error: resetError } =
-        await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo:
-            `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-              "/account/update-password"
-            )}`,
-        });
-
-      if (resetError) throw resetError;
-      setSecurityMessage(
-        "Secure password reset email sent. Open its link on this device to choose a new password."
-      );
-    } catch (resetError) {
-      setSecurityError(
-        resetError instanceof Error
-          ? resetError.message
-          : "Password reset email could not be sent."
-      );
-    } finally {
-      setResetSending(false);
-    }
-  }
-
   return (
     <section className={styles.shell} aria-busy={loading}>
       <div className={styles.heading}>
@@ -330,8 +413,21 @@ export default function AccountSettingsPanel() {
       {message && <div className={styles.success} role="status">{message}</div>}
 
       <div className={styles.identityCard}>
-        <div className={styles.avatar} aria-hidden="true">
+        <div className={styles.avatar}>
           {avatarUrl ? <img src={avatarUrl} alt="" /> : initials(displayName)}
+          <label className={styles.avatarAction} title="Change profile photo">
+            <span aria-hidden="true">✎</span>
+            <span className={styles.srOnly}>Change profile photo</span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              disabled={avatarSaving}
+              onChange={(event) => {
+                void uploadAvatar(event.target.files?.[0] ?? null);
+                event.currentTarget.value = "";
+              }}
+            />
+          </label>
         </div>
         <div className={styles.identityMain}>
           <strong>{displayName}</strong>
@@ -405,18 +501,6 @@ export default function AccountSettingsPanel() {
           <span className={styles.eyebrow}>SECURITY</span>
           <h3>{passwordEnabled ? "Change password" : "Add a Brahma password"}</h3>
           <p className={styles.description}>For security, Brahma never displays or emails your existing password.</p>
-
-          {passwordEnabled && (
-            <div className={styles.securityHint}>
-              <div>
-                <strong>Don’t know your current password?</strong>
-                <span>Use a secure email link instead. This is also the correct option for accounts originally created with Google or Facebook.</span>
-              </div>
-              <button type="button" className={styles.secondary} disabled={resetSending || !email} onClick={() => void sendPasswordReset()}>
-                {resetSending ? "Sending…" : "Email reset link"}
-              </button>
-            </div>
-          )}
 
           <div className={styles.passwordGrid}>
             <label>
