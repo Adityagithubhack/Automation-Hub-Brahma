@@ -57,15 +57,42 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 
-  // Onboarding is an account lifecycle state, not an inference from optional
-  // profile fields. The migration backfills this row for every existing user.
-  const { data: onboardingState } = await supabase
-    .from("brahma_account_onboarding")
-    .select("completed_at")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  // A completion marker is not enough on its own. Older accounts may have
+  // been backfilled before Brahma required a name, username and age. Validate
+  // the actual profile so every incomplete account is repaired exactly once.
+  const [{ data: onboardingState }, { data: profile }] = await Promise.all([
+    supabase
+      .from("brahma_account_onboarding")
+      .select("completed_at")
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("profiles")
+      .select("full_name,username,age")
+      .eq("id", user.id)
+      .maybeSingle(),
+  ]);
 
-  const profileComplete = Boolean(onboardingState?.completed_at);
+  const fullName =
+    typeof profile?.full_name === "string"
+      ? profile.full_name.trim()
+      : "";
+  const username =
+    typeof profile?.username === "string"
+      ? profile.username.trim().toLowerCase()
+      : "";
+  const age = Number(profile?.age);
+
+  const requiredProfileFieldsComplete =
+    fullName.length >= 2 &&
+    /^[a-z0-9_]{3,30}$/.test(username) &&
+    Number.isInteger(age) &&
+    age >= 13 &&
+    age <= 120;
+
+  const profileComplete = Boolean(
+    onboardingState?.completed_at && requiredProfileFieldsComplete
+  );
 
   // Logged-in user with incomplete profile
   if (!profileComplete && !isOnboardingPage) {
