@@ -39,6 +39,7 @@ export async function updateSession(request: NextRequest) {
 
   const isLoginPage = pathname === "/login";
   const isOnboardingPage = pathname === "/onboarding";
+  const isPasswordRecoveryPage = pathname === "/account/update-password";
   const isPublicAuthPath =
     pathname === "/auth/callback" ||
     pathname === "/api/auth/sign-in";
@@ -95,7 +96,11 @@ export async function updateSession(request: NextRequest) {
   );
 
   // Logged-in user with incomplete profile
-  if (!profileComplete && !isOnboardingPage) {
+  if (
+    !profileComplete &&
+    !isOnboardingPage &&
+    !isPasswordRecoveryPage
+  ) {
     return NextResponse.redirect(new URL("/onboarding", request.url));
   }
 

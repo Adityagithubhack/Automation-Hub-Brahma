@@ -55,6 +55,7 @@ export default function AccountSettingsPanel() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [emailSaving, setEmailSaving] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const [resetSending, setResetSending] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -290,6 +291,35 @@ export default function AccountSettingsPanel() {
     }
   }
 
+  async function sendPasswordReset() {
+    if (resetSending || !email) return;
+    clearStatus();
+    setResetSending(true);
+
+    try {
+      const { error: resetError } =
+        await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo:
+            `${window.location.origin}/auth/callback?next=${encodeURIComponent(
+              "/account/update-password"
+            )}`,
+        });
+
+      if (resetError) throw resetError;
+      setMessage(
+        "Secure password reset email sent. Open its link on this device to choose a new password."
+      );
+    } catch (resetError) {
+      setError(
+        resetError instanceof Error
+          ? resetError.message
+          : "Password reset email could not be sent."
+      );
+    } finally {
+      setResetSending(false);
+    }
+  }
+
   return (
     <section className={styles.shell} aria-busy={loading}>
       <div className={styles.heading}>
@@ -382,6 +412,18 @@ export default function AccountSettingsPanel() {
           <span className={styles.eyebrow}>SECURITY</span>
           <h3>{passwordEnabled ? "Change password" : "Add a Brahma password"}</h3>
           <p className={styles.description}>For security, Brahma never displays or emails your existing password.</p>
+
+          {passwordEnabled && (
+            <div className={styles.securityHint}>
+              <div>
+                <strong>Don’t know your current password?</strong>
+                <span>Use a secure email link instead. This is also the correct option for accounts originally created with Google or Facebook.</span>
+              </div>
+              <button type="button" className={styles.secondary} disabled={resetSending || !email} onClick={() => void sendPasswordReset()}>
+                {resetSending ? "Sending…" : "Email reset link"}
+              </button>
+            </div>
+          )}
 
           <div className={styles.passwordGrid}>
             {passwordEnabled && (

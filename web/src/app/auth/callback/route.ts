@@ -4,6 +4,11 @@ import { createClient } from "@/lib/supabase/server";
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
+  const requestedNext = searchParams.get("next");
+  const next =
+    requestedNext?.startsWith("/") && !requestedNext.startsWith("//")
+      ? requestedNext
+      : "/";
 
   if (code) {
     const supabase = await createClient();
@@ -11,9 +16,7 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
-      // Middleware sends only accounts without a completed onboarding state to
-      // setup. Existing accounts go directly to their workspace.
-      return NextResponse.redirect(`${origin}/`);
+      return NextResponse.redirect(new URL(next, origin));
     }
   }
 
