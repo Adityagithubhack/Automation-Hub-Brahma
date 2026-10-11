@@ -56,11 +56,12 @@ export default function AccountSettingsPanel() {
   const [emailSaving, setEmailSaving] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [resetSending, setResetSending] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [securityError, setSecurityError] = useState("");
+  const [securityMessage, setSecurityMessage] = useState("");
 
   const passwordEnabled = providers.includes("email");
   const profileDirty = JSON.stringify(saved) !== JSON.stringify(draft);
@@ -244,22 +245,15 @@ export default function AccountSettingsPanel() {
 
   async function changePassword() {
     if (passwordSaving) return;
-    clearStatus();
+    setSecurityError("");
+    setSecurityMessage("");
 
-    if (passwordEnabled && currentPassword.length < 1) {
-      setError("Enter your current password.");
-      return;
-    }
     if (newPassword.length < 8) {
-      setError("New password must contain at least 8 characters.");
+      setSecurityError("New password must contain at least 8 characters.");
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError("New passwords do not match.");
-      return;
-    }
-    if (currentPassword && currentPassword === newPassword) {
-      setError("Choose a password different from your current password.");
+      setSecurityError("New passwords do not match.");
       return;
     }
 
@@ -267,21 +261,19 @@ export default function AccountSettingsPanel() {
     try {
       const { error: updateError } = await supabase.auth.updateUser({
         password: newPassword,
-        ...(passwordEnabled ? { current_password: currentPassword } : {}),
       });
       if (updateError) throw updateError;
 
-      setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setProviders((current) => [...new Set([...current, "email"])]);
-      setMessage(
+      setSecurityMessage(
         passwordEnabled
           ? "Password changed securely."
           : "Brahma password added. You can now sign in with email or username too."
       );
     } catch (updateError) {
-      setError(
+      setSecurityError(
         updateError instanceof Error
           ? updateError.message
           : "Password could not be changed."
@@ -293,7 +285,8 @@ export default function AccountSettingsPanel() {
 
   async function sendPasswordReset() {
     if (resetSending || !email) return;
-    clearStatus();
+    setSecurityError("");
+    setSecurityMessage("");
     setResetSending(true);
 
     try {
@@ -306,11 +299,11 @@ export default function AccountSettingsPanel() {
         });
 
       if (resetError) throw resetError;
-      setMessage(
+      setSecurityMessage(
         "Secure password reset email sent. Open its link on this device to choose a new password."
       );
     } catch (resetError) {
-      setError(
+      setSecurityError(
         resetError instanceof Error
           ? resetError.message
           : "Password reset email could not be sent."
@@ -426,12 +419,6 @@ export default function AccountSettingsPanel() {
           )}
 
           <div className={styles.passwordGrid}>
-            {passwordEnabled && (
-              <label>
-                <span>Current password</span>
-                <input type="password" value={currentPassword} autoComplete="current-password" onChange={(event) => setCurrentPassword(event.target.value)} />
-              </label>
-            )}
             <label>
               <span>New password</span>
               <input type="password" minLength={8} value={newPassword} autoComplete="new-password" onChange={(event) => setNewPassword(event.target.value)} />
@@ -445,6 +432,9 @@ export default function AccountSettingsPanel() {
           <div className={styles.actions}>
             <button type="button" className={styles.primary} disabled={passwordSaving || !newPassword || !confirmPassword} onClick={() => void changePassword()}>{passwordSaving ? "Updating…" : passwordEnabled ? "Change password" : "Add password"}</button>
           </div>
+
+          {securityError && <div className={styles.error} role="alert">{securityError}</div>}
+          {securityMessage && <div className={styles.success} role="status">{securityMessage}</div>}
         </div>
       </div>
     </section>
