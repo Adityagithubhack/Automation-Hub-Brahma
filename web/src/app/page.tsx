@@ -1485,6 +1485,8 @@ export default function Home() {
   const [showAccountMenu, setShowAccountMenu] = useState(false);
 
   const [profileName, setProfileName] = useState("");
+  const [profileUsername, setProfileUsername] = useState("");
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState("");
   const [greeting, setGreeting] = useState("Good evening");
   const [connectedAccounts, setConnectedAccounts] = useState<any[]>([]);
   const [activeYouTubeChannel, setActiveYouTubeChannel] =
@@ -3149,8 +3151,24 @@ export default function Home() {
           .eq("id", user.id)
           .maybeSingle();
 
-        if (profile?.full_name) {
-          setProfileName(profile.full_name);
+        setProfileName(profile?.full_name ?? "");
+        setProfileUsername(profile?.username ?? "");
+        const storedAvatar =
+          profile?.avatar_url ??
+          (typeof user.user_metadata?.avatar_url === "string"
+            ? user.user_metadata.avatar_url
+            : typeof user.user_metadata?.picture === "string"
+              ? user.user_metadata.picture
+              : "");
+
+        if (storedAvatar.startsWith("profile-avatars:")) {
+          const objectPath = storedAvatar.slice("profile-avatars:".length);
+          const { data: signedAvatar } = await supabase.storage
+            .from("profile-avatars")
+            .createSignedUrl(objectPath, 60 * 60 * 24 * 7);
+          setProfileAvatarUrl(signedAvatar?.signedUrl ?? "");
+        } else {
+          setProfileAvatarUrl(storedAvatar);
         }
 
         const { data: accounts } = await supabase
@@ -3212,6 +3230,30 @@ export default function Home() {
 
     loadDashboard();
   }, [router, supabase]);
+
+  useEffect(() => {
+    function syncProfile(event: Event) {
+      const detail = (event as CustomEvent<{
+        fullName?: string;
+        username?: string;
+        avatarUrl?: string;
+      }>).detail;
+
+      if (typeof detail?.fullName === "string") {
+        setProfileName(detail.fullName);
+      }
+      if (typeof detail?.username === "string") {
+        setProfileUsername(detail.username);
+      }
+      if (typeof detail?.avatarUrl === "string") {
+        setProfileAvatarUrl(detail.avatarUrl);
+      }
+    }
+
+    window.addEventListener("brahma-profile-updated", syncProfile);
+    return () =>
+      window.removeEventListener("brahma-profile-updated", syncProfile);
+  }, []);
 
   function openRequiredProviderTab(
     tab: "trends" | "ai-studio" | "growth"
@@ -6862,15 +6904,15 @@ export default function Home() {
           >
             <div className="profileAvatar">
               <span aria-hidden="true">
-                {(activeYouTubeChannel?.platform_username || profileName)
+                {profileName
                   .charAt(0)
                   .toUpperCase() || "•"}
               </span>
 
-              {activeYouTubeChannel?.thumbnail && (
+              {profileAvatarUrl && (
                 <img
-                  src={activeYouTubeChannel.thumbnail}
-                  alt={`${activeYouTubeChannel.platform_username} YouTube channel`}
+                  src={profileAvatarUrl}
+                  alt={`${profileName || "Brahma account"} profile`}
                   referrerPolicy="no-referrer"
                   onError={(event) => {
                     event.currentTarget.style.display = "none";
@@ -6881,14 +6923,10 @@ export default function Home() {
 
             <div className="profileDetails">
               <strong>
-                {activeYouTubeChannel?.platform_username ||
-                  profileName ||
-                  "Your account"}
+                {profileName || "Your account"}
               </strong>
               <span>
-                {activeYouTubeChannel
-                  ? "Active YouTube channel"
-                  : "Brahma workspace"}
+                {profileUsername ? `@${profileUsername}` : "Brahma account"}
               </span>
             </div>
 
