@@ -158,7 +158,7 @@ export default function AccountSettingsPanel() {
 
     const timer = window.setTimeout(() => {
       setMessage("");
-    }, 2500);
+    }, 4000);
 
     return () => window.clearTimeout(timer);
   }, [message]);
@@ -168,10 +168,30 @@ export default function AccountSettingsPanel() {
 
     const timer = window.setTimeout(() => {
       setSecurityMessage("");
-    }, 2500);
+    }, 4000);
 
     return () => window.clearTimeout(timer);
   }, [securityMessage]);
+
+  useEffect(() => {
+    if (!error) return;
+
+    const timer = window.setTimeout(() => {
+      setError("");
+    }, 6000);
+
+    return () => window.clearTimeout(timer);
+  }, [error]);
+
+  useEffect(() => {
+    if (!securityError) return;
+
+    const timer = window.setTimeout(() => {
+      setSecurityError("");
+    }, 6000);
+
+    return () => window.clearTimeout(timer);
+  }, [securityError]);
 
   function clearStatus() {
     setError("");
