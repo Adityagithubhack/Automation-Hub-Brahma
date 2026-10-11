@@ -89,7 +89,10 @@ export default function YouTubeChannelMenu() {
 
   return (
     <div className="channelMenuSection">
-      <div className="accountMenuLabel">CHANNEL SWITCHER</div>
+      <div className="channelMenuHeader">
+        <span>YOUTUBE CHANNELS</span>
+        <strong>Switch workspace</strong>
+      </div>
 
       {loading && (
         <p className="channelMenuHint">Loading channels…</p>
@@ -109,68 +112,80 @@ export default function YouTubeChannelMenu() {
         {channels.map((channel) => (
           <div
             key={channel.platform_user_id}
-            className="channelMenuRow"
+            className={`channelMenuCard ${
+              channel.is_active ? "isActive" : ""
+            }`}
           >
-            <button
-              className="accountMenuItem"
-              disabled={busy || channel.is_active}
-              onClick={() =>
-                void change(channel.platform_user_id, "PATCH")
-              }
-            >
-              <span className="accountMenuIcon channelMenuAvatar">
-                <span aria-hidden="true">
-                  {channel.platform_username
-                    .trim()
-                    .charAt(0)
-                    .toUpperCase() || "Y"}
+            <div className="channelMenuCardMain">
+              <button
+                type="button"
+                className="channelSelectButton"
+                disabled={busy || channel.is_active}
+                onClick={() =>
+                  void change(channel.platform_user_id, "PATCH")
+                }
+              >
+                <span className="channelMenuAvatar">
+                  <span aria-hidden="true">
+                    {channel.platform_username
+                      .trim()
+                      .charAt(0)
+                      .toUpperCase() || "Y"}
+                  </span>
+
+                  {channel.thumbnail && (
+                    <img
+                      src={channel.thumbnail}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      onError={(event) => {
+                        event.currentTarget.style.display = "none";
+                      }}
+                    />
+                  )}
                 </span>
 
-                {channel.thumbnail && (
-                  <img
-                    src={channel.thumbnail}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    onError={(event) => {
-                      event.currentTarget.style.display = "none";
-                    }}
-                  />
+                <span className="channelMenuCopy">
+                  <strong>
+                    {channel.platform_username || "YouTube channel"}
+                  </strong>
+                  <small>
+                    {channel.is_active
+                      ? "Active workspace"
+                      : "Click to switch"}
+                  </small>
+                </span>
+
+                {channel.is_active ? (
+                  <span className="channelActivePill">
+                    <span aria-hidden="true" /> Active
+                  </span>
+                ) : (
+                  <span className="channelSwitchArrow" aria-hidden="true">
+                    →
+                  </span>
                 )}
-              </span>
+              </button>
 
-              <span>
-                <strong>
-                  {channel.platform_username || "YouTube channel"}
-                </strong>
-                <small>
-                  {channel.is_active
-                    ? "Currently active"
-                    : "Switch to channel"}
-                </small>
-              </span>
-
-              {channel.is_active && (
-                <span className="channelActiveDot" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              className="channelDisconnect"
-              disabled={busy}
-              aria-expanded={confirm === channel.platform_user_id}
-              aria-controls={`disconnect-${channel.platform_user_id}`}
-              onClick={() =>
-                setConfirm((current) =>
-                  current === channel.platform_user_id
-                    ? null
-                    : channel.platform_user_id
-                )
-              }
-            >
-              <span aria-hidden="true">↪</span>
-              Disconnect channel
-            </button>
+              <button
+                type="button"
+                className="channelDisconnectIcon"
+                disabled={busy}
+                aria-label={`Disconnect ${channel.platform_username}`}
+                title={`Disconnect ${channel.platform_username}`}
+                aria-expanded={confirm === channel.platform_user_id}
+                aria-controls={`disconnect-${channel.platform_user_id}`}
+                onClick={() =>
+                  setConfirm((current) =>
+                    current === channel.platform_user_id
+                      ? null
+                      : channel.platform_user_id
+                  )
+                }
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
 
             {confirm === channel.platform_user_id && (
               <div
@@ -181,10 +196,8 @@ export default function YouTubeChannelMenu() {
               >
                 <strong>Disconnect this channel?</strong>
                 <p>
-                  Saved projects stay safe. Analytics, publishing and
-                  AI actions stop until it is connected again. Its
-                  ownership becomes available to another Brahma
-                  account.
+                  Saved projects stay safe. Analytics and publishing pause
+                  until you connect it again.
                 </p>
                 <div className="channelConfirmActions">
                   <button
@@ -193,7 +206,7 @@ export default function YouTubeChannelMenu() {
                     disabled={busy}
                     onClick={() => setConfirm(null)}
                   >
-                    Cancel
+                    Keep channel
                   </button>
                   <button
                     type="button"
@@ -203,7 +216,7 @@ export default function YouTubeChannelMenu() {
                       void change(channel.platform_user_id, "DELETE")
                     }
                   >
-                    {busy ? "Disconnecting…" : "Yes, disconnect"}
+                    {busy ? "Disconnecting…" : "Disconnect"}
                   </button>
                 </div>
               </div>
@@ -213,11 +226,15 @@ export default function YouTubeChannelMenu() {
       </div>
 
       <a
-        className="accountMenuItem channelAdd"
+        className="channelAddModern"
         href="/api/connect/youtube"
       >
-        <span>＋</span>
-        <strong>Add YouTube channel</strong>
+        <span className="channelAddIcon" aria-hidden="true">＋</span>
+        <span>
+          <strong>Add YouTube channel</strong>
+          <small>Connect another creator workspace</small>
+        </span>
+        <span className="channelSwitchArrow" aria-hidden="true">→</span>
       </a>
     </div>
   );
