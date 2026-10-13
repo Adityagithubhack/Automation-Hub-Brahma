@@ -1120,6 +1120,7 @@ export default function VideoExplorer() {
 
     let cancelled = false;
     let player: any = null;
+    let playerMount: HTMLDivElement | null = null;
     let progressTimer:
       number | null = null;
 
@@ -1156,8 +1157,16 @@ export default function VideoExplorer() {
           return;
         }
 
+        const hostElement = playerHostRef.current;
+        if (!hostElement) return;
+
+        playerMount = document.createElement("div");
+        playerMount.style.width = "100%";
+        playerMount.style.height = "100%";
+        hostElement.replaceChildren(playerMount);
+
         player = new YT.Player(
-          playerHostRef.current,
+          playerMount,
           {
             width: "100%",
             height: "100%",
@@ -1284,6 +1293,9 @@ export default function VideoExplorer() {
         player?.destroy?.();
       } catch {
         // Player was already removed.
+      } finally {
+        playerMount?.remove();
+        playerMount = null;
       }
     };
   }, [selectedVideo]);
