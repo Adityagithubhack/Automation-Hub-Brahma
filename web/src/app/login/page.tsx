@@ -5,7 +5,7 @@ import TurnstileWidget from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
 import BrahmaMark from "@/components/BrahmaMark";
 
-type AuthMode = "signin" | "signup";
+type AuthMode = "signin" | "signup" | "forgot";
 
 export default function LoginPage() {
   const supabase = createClient();
@@ -219,7 +219,7 @@ export default function LoginPage() {
         {/* Header */}
         <div className="loginHeader">
           <h1>
-            {mode === "signin" ? "Welcome back" : "Create your account"}
+            {mode === "signin" ? "Welcome back" : mode === "signup" ? "Create your account" : "Find your account"}
           </h1>
 
           <p>
