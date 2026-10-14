@@ -42,6 +42,18 @@ export default function LoginPage() {
         return;
       }
 
+      if (mode === "forgot") {
+        if (!email.trim()) { setError("Enter your account email or username first."); return; }
+        const response = await fetch("/api/auth/forgot-password", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ identifier: email.trim(), captchaToken, redirectTo: window.location.origin + "/auth/callback?next=" + encodeURIComponent("/account/update-password") }),
+        });
+        const data = await response.json();
+        if (!response.ok) { setError(data?.error ?? "Unable to send the recovery email."); return; }
+        setMessage(data?.message ?? "If an account matches those details, a recovery email will be sent to its registered email.");
+        return;
+      }
+
       if (mode === "signup") {
         if (!email.includes("@")) {
           setError("Enter a valid email address.");
@@ -267,7 +279,7 @@ export default function LoginPage() {
 
           <input
             id="email"
-            type={mode === "signin" ? "text" : "email"}
+            type={mode === "signup" ? "email" : "text"}
             placeholder={
               mode === "signin"
                 ? "you@example.com or username"
