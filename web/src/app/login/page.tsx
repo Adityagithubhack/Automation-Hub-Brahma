@@ -372,7 +372,7 @@ export default function LoginPage() {
             <button
               className="forgotButton"
               type="button"
-              onClick={() => switchMode("forgot")}
+              onClick={() => window.location.assign("/forgot-password")}
               disabled={loading}
             >
               Forgot password?
