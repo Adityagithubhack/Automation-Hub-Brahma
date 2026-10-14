@@ -43,7 +43,7 @@ export default function LoginPage() {
       }
 
       if (mode === "forgot") {
-        if (!email.trim()) { setError("Enter your account email or username first."); return; }
+        if (!email.trim() || !email.includes("@")) { setError("Enter the email address associated with your account."); return; }
         if (!otpSent) {
           const response = await fetch("/api/auth/forgot-password", {
             method: "POST", headers: { "Content-Type": "application/json" },
@@ -53,9 +53,9 @@ export default function LoginPage() {
           if (!response.ok) { setError(data?.error ?? "Unable to send the recovery code."); return; }
           setOtpSent(true); setMessage("If an account matches those details, a recovery code will be sent to its registered email."); return;
         }
-        const cleanOtp = otpCode.replace(/\\s/g, "");
-        if (!/^\\d{6,8}$/.test(cleanOtp)) { setError("Enter the recovery code sent to your email."); return; }
-        const { error: verifyError } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: cleanOtp, type: "recovery", options: { captchaToken } });
+        const cleanOtp = otpCode.replace(/\s/g, "");
+        if (!/^\d{6,8}$/.test(cleanOtp)) { setError("Enter the recovery code sent to your email."); return; }
+        const { error: verifyError } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: cleanOtp, type: "email", options: { captchaToken } });
         if (verifyError) { setError(verifyError.message); return; }
         setMode("reset"); setOtpCode(""); setPassword(""); setMessage("Recovery code verified. Choose a new password."); return;
       }
@@ -243,7 +243,7 @@ export default function LoginPage() {
         {/* Header */}
         <div className="loginHeader">
           <h1>
-            {mode === "signin" ? "Welcome back" : mode === "signup" ? "Create your account" : "Find your account"}
+            {mode === "signin" ? "Welcome back" : mode === "signup" ? "Create your account" : mode === "reset" ? "Set a new password" : "Find your account"}
           </h1>
 
           <p>
@@ -304,26 +304,24 @@ export default function LoginPage() {
             required
           />
 
-          {mode === "signin" && (
+          {(mode === "signin" || mode === "reset") && (
             <>
               <label htmlFor="password">Password</label>
 
               <input
                 id="password"
                 type="password"
-                placeholder="Enter your password"
+                placeholder={mode === "reset" ? "Choose a new password" : "Enter your password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                autoComplete={
-                  "current-password"
-                }
-                minLength={6}
+                autoComplete={mode === "reset" ? "new-password" : "current-password"}
+                minLength={mode === "reset" ? 8 : 6}
                 required
               />
             </>
           )}
 
-          {mode === "signup" && otpSent && (
+          {mode === "forgot" && otpSent && (\n            <>\n              <label htmlFor="recoveryOtp">Recovery code</label>\n              <input id="recoveryOtp" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="Enter your code" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\\D/g, "").slice(0, 8))} minLength={6} maxLength={8} required autoFocus />\n            </>\n          )}\n\n          {mode === "signup" && otpSent && (
             <>
               <label htmlFor="emailOtp">One-time email code</label>
               <input
