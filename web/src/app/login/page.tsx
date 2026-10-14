@@ -230,7 +230,7 @@ export default function LoginPage() {
         </div>
 
         {/* Social Login */}
-        <div className="socialLoginGrid">
+        {mode !== "forgot" && mode !== "reset" && <div className="socialLoginGrid">
           <button
             className="socialButton"
             type="button"
@@ -340,7 +340,7 @@ export default function LoginPage() {
             <button
               className="forgotButton"
               type="button"
-              onClick={() => window.location.assign("/forgot-password")}
+              onClick={() => switchMode("forgot")}
               disabled={loading}
             >
               Forgot password?
