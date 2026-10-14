@@ -137,8 +137,9 @@ export default function LoginPage() {
       }
 
       window.location.href = "/";
-    } catch {
-      setError("Something went wrong. Please try again.");
+    } catch (caught) {
+      console.error("Email auth request failed:", caught);
+      setError(caught instanceof Error ? caught.message : "Something went wrong. Please try again.");
     } finally {
       setLoading(false);
       setCaptchaToken("");
