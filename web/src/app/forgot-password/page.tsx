@@ -35,7 +35,10 @@ export default function ForgotPasswordPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ identifier: identifier.trim(), token: otp }),
         });
-        const data = await response.json();
+        const responseText = await response.text();
+        let data: { error?: string } = {};
+        try { data = JSON.parse(responseText); }
+        catch { throw new Error("The verification API returned a webpage instead of JSON. Restart the dev server and try again."); }
         if (!response.ok) throw new Error(data?.error ?? "That code could not be verified.");
         router.push("/account/update-password");
       } catch (err) {
@@ -57,7 +60,10 @@ export default function ForgotPasswordPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier: cleanIdentifier, captchaToken }),
       });
-      const data = await response.json();
+      const responseText = await response.text();
+      let data: { error?: string; message?: string; maskedEmail?: string } = {};
+      try { data = JSON.parse(responseText); }
+      catch { throw new Error("The recovery API returned a webpage instead of JSON. Pull latest main and restart the dev server."); }
       if (!response.ok) throw new Error(data?.error ?? "Unable to send the code. Please try again.");
       if (!data?.maskedEmail) {
         setMessage("If an account matches those details, a verification code will be sent to its registered email.");
@@ -96,8 +102,12 @@ export default function ForgotPasswordPage() {
             <input id="recoveryOtp" type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
               placeholder="Enter OTP" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
               autoComplete="one-time-code" disabled={loading} required autoFocus />
-            <button type="button" className="authSecondaryButton" onClick={() => { setStep("request"); setOtp(""); setError(""); setMessage(""); }}>
-              Use a different email or username
+            <button
+              type="button"
+              onClick={() => { setStep("request"); setOtp(""); setError(""); setMessage(""); }}
+              style={{ width: "fit-content", alignSelf: "flex-start", padding: "9px 13px", border: "1px solid #d8deea", borderRadius: "10px", background: "#f8faff", color: "#3157c8", fontSize: "14px", fontWeight: 600, lineHeight: 1.4, cursor: "pointer" }}
+            >
+              ← Change email or username
             </button>
           </>}
           <button className="primaryLoginButton" type="submit" disabled={loading}>
