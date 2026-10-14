@@ -47,7 +47,8 @@ export async function updateSession(request: NextRequest) {
   const isPasswordRecoveryPage = pathname === "/account/update-password";
   const isPublicAuthPath =
     pathname === "/auth/callback" ||
-    pathname === "/api/auth/sign-in";
+    pathname === "/api/auth/sign-in" ||
+    pathname === "/forgot-password";
 
   // User is not logged in
   if (!user) {
