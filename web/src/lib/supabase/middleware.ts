@@ -38,7 +38,10 @@ export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
   // Password recovery must return JSON to logged-out users, not redirect to /login.
-  if (pathname === "/api/auth/forgot-password") {
+  if (
+    pathname === "/api/auth/forgot-password" ||
+    pathname === "/api/auth/verify-recovery-otp"
+  ) {
     return response;
   }
 
