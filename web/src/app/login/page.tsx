@@ -340,7 +340,7 @@ export default function LoginPage() {
             <button
               className="forgotButton"
               type="button"
-              onClick={handleForgotPassword}
+              onClick={() => window.location.assign("/forgot-password")}
               disabled={loading}
             >
               Forgot password?
