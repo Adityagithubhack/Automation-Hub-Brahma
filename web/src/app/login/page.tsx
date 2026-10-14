@@ -324,7 +324,7 @@ export default function LoginPage() {
           {mode === "forgot" && otpSent && (
             <>
               <label htmlFor="recoveryOtp">Recovery code</label>
-              <input id="recoveryOtp" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="Enter your code" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\\D/g, "").slice(0, 8))} minLength={6} maxLength={8} required autoFocus />
+              <input id="recoveryOtp" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="Enter your code" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 8))} minLength={6} maxLength={8} required autoFocus />
             </>
           )}
 
@@ -390,9 +390,11 @@ export default function LoginPage() {
               ? "Please wait..."
               : mode === "signin"
                 ? "Sign In"
-                : otpSent
-                  ? "Verify & Continue"
-                  : "Send verification code"}
+                : mode === "reset"
+                  ? "Update password"
+                  : otpSent
+                    ? "Verify & Continue"
+                    : "Send verification code"}
           </button>
         </form>
 
