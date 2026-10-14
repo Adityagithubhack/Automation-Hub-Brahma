@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import TurnstileWidget from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
 import BrahmaMark from "@/components/BrahmaMark";
 
@@ -17,6 +18,12 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+
+  const handleCaptchaToken = useCallback((token: string) => {
+    setCaptchaToken(token);
+  }, []);
 
   function clearMessages() {
     setMessage("");
@@ -30,6 +37,11 @@ export default function LoginPage() {
     clearMessages();
 
     try {
+      if (!captchaToken) {
+        setError("Complete the security verification first.");
+        return;
+      }
+
       if (mode === "signup") {
         if (!email.includes("@")) {
           setError("Enter a valid email address.");
@@ -41,6 +53,7 @@ export default function LoginPage() {
             email: email.trim().toLowerCase(),
             options: {
               shouldCreateUser: true,
+              captchaToken,
               emailRedirectTo:
                 `${window.location.origin}/auth/callback`,
             },
@@ -69,6 +82,7 @@ export default function LoginPage() {
           email: email.trim().toLowerCase(),
           token: cleanOtp,
           type: "email",
+          options: { captchaToken },
         });
 
         if (error) {
@@ -88,6 +102,7 @@ export default function LoginPage() {
         body: JSON.stringify({
           identifier: email,
           password,
+          captchaToken,
         }),
       });
       const data = await response.json();
@@ -102,6 +117,8 @@ export default function LoginPage() {
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
+      setCaptchaToken("");
+      setCaptchaResetKey((key) => key + 1);
     }
   }
 
@@ -132,6 +149,11 @@ export default function LoginPage() {
   async function handleForgotPassword() {
     clearMessages();
 
+    if (!captchaToken) {
+      setError("Complete the security verification first.");
+      return;
+    }
+
     if (!email || !email.includes("@")) {
       setError("Enter your account email address first.");
       return;
@@ -141,6 +163,7 @@ export default function LoginPage() {
 
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        captchaToken,
         redirectTo:
           `${window.location.origin}/auth/callback?next=${encodeURIComponent(
             "/account/update-password"
@@ -156,6 +179,8 @@ export default function LoginPage() {
       setError("Unable to send the reset link.");
     } finally {
       setLoading(false);
+      setCaptchaToken("");
+      setCaptchaResetKey((key) => key + 1);
     }
   }
 
@@ -165,6 +190,8 @@ export default function LoginPage() {
     setPassword("");
     setOtpCode("");
     setOtpSent(false);
+    setCaptchaToken("");
+    setCaptchaResetKey((key) => key + 1);
   }
 
   return (
@@ -310,6 +337,10 @@ export default function LoginPage() {
               Forgot password?
             </button>
           )}
+
+          <div className="loginCaptcha">
+            <TurnstileWidget key={captchaResetKey} onToken={handleCaptchaToken} />
+          </div>
 
           {/* Submit */}
           <button
