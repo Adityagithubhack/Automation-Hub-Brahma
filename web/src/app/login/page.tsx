@@ -37,7 +37,7 @@ export default function LoginPage() {
     clearMessages();
 
     try {
-      if (!captchaToken) {
+      if (!captchaToken && mode !== "reset") {
         setError("Complete the security verification first.");
         return;
       }
@@ -321,7 +321,14 @@ export default function LoginPage() {
             </>
           )}
 
-          {mode === "forgot" && otpSent && (\n            <>\n              <label htmlFor="recoveryOtp">Recovery code</label>\n              <input id="recoveryOtp" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="Enter your code" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\\D/g, "").slice(0, 8))} minLength={6} maxLength={8} required autoFocus />\n            </>\n          )}\n\n          {mode === "signup" && otpSent && (
+          {mode === "forgot" && otpSent && (
+            <>
+              <label htmlFor="recoveryOtp">Recovery code</label>
+              <input id="recoveryOtp" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="Enter your code" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\\D/g, "").slice(0, 8))} minLength={6} maxLength={8} required autoFocus />
+            </>
+          )}
+
+          {mode === "signup" && otpSent && (
             <>
               <label htmlFor="emailOtp">One-time email code</label>
               <input
