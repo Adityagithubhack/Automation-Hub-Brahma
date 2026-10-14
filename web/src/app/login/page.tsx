@@ -49,7 +49,9 @@ export default function LoginPage() {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ identifier: email.trim(), captchaToken, redirectTo: window.location.origin + "/auth/callback?next=" + encodeURIComponent("/account/update-password") }),
           });
-          const data = await response.json();
+          const responseText = await response.text();
+          let data: { error?: string; message?: string } = {};
+          try { data = JSON.parse(responseText); } catch { throw new Error("The recovery API returned a webpage instead of JSON. Check that the latest code is pulled and the dev server restarted."); }
           if (!response.ok) { setError(data?.error ?? "Unable to send the recovery code."); return; }
           setOtpSent(true); setMessage("If an account matches those details, a recovery code will be sent to its registered email."); return;
         }
