@@ -154,26 +154,35 @@ export default function LoginPage() {
       return;
     }
 
-    if (!email || !email.includes("@")) {
-      setError("Enter your account email address first.");
+    const identifier = email.trim();
+
+    if (!identifier) {
+      setError("Enter your account email or username first.");
       return;
     }
 
     setLoading(true);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        captchaToken,
-        redirectTo:
-          `${window.location.origin}/auth/callback?next=${encodeURIComponent(
+      const response = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          identifier,
+          captchaToken,
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
             "/account/update-password"
           )}`,
+        }),
       });
+      const data = await response.json();
 
-      if (error) {
-        setError(error.message);
+      if (!response.ok) {
+        setError(data?.error ?? "Unable to send the reset link.");
       } else {
-        setMessage("Password reset link sent. Check your email.");
+        setMessage(
+          "If an account matches those details, a password reset link will be sent to its registered email."
+        );
       }
     } catch {
       setError("Unable to send the reset link.");
