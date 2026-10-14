@@ -5,7 +5,7 @@ import TurnstileWidget from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
 import BrahmaMark from "@/components/BrahmaMark";
 
-type AuthMode = "signin" | "signup" | "forgot";
+type AuthMode = "signin" | "signup" | "forgot" | "reset";
 
 export default function LoginPage() {
   const supabase = createClient();
@@ -44,14 +44,26 @@ export default function LoginPage() {
 
       if (mode === "forgot") {
         if (!email.trim()) { setError("Enter your account email or username first."); return; }
-        const response = await fetch("/api/auth/forgot-password", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ identifier: email.trim(), captchaToken, redirectTo: window.location.origin + "/auth/callback?next=" + encodeURIComponent("/account/update-password") }),
-        });
-        const data = await response.json();
-        if (!response.ok) { setError(data?.error ?? "Unable to send the recovery email."); return; }
-        setMessage(data?.message ?? "If an account matches those details, a recovery email will be sent to its registered email.");
-        return;
+        if (!otpSent) {
+          const response = await fetch("/api/auth/forgot-password", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ identifier: email.trim(), captchaToken, redirectTo: window.location.origin + "/auth/callback?next=" + encodeURIComponent("/account/update-password") }),
+          });
+          const data = await response.json();
+          if (!response.ok) { setError(data?.error ?? "Unable to send the recovery code."); return; }
+          setOtpSent(true); setMessage("If an account matches those details, a recovery code will be sent to its registered email."); return;
+        }
+        const cleanOtp = otpCode.replace(/\\s/g, "");
+        if (!/^\\d{6,8}$/.test(cleanOtp)) { setError("Enter the recovery code sent to your email."); return; }
+        const { error: verifyError } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: cleanOtp, type: "recovery", options: { captchaToken } });
+        if (verifyError) { setError(verifyError.message); return; }
+        setMode("reset"); setOtpCode(""); setPassword(""); setMessage("Recovery code verified. Choose a new password."); return;
+      }
+      if (mode === "reset") {
+        if (password.length < 8) { setError("Use a password with at least 8 characters."); return; }
+        const { error: updateError } = await supabase.auth.updateUser({ password });
+        if (updateError) { setError(updateError.message); return; }
+        setMode("signin"); setOtpSent(false); setPassword(""); setOtpCode(""); setMessage("Password updated successfully. You can now sign in."); return;
       }
 
       if (mode === "signup") {
