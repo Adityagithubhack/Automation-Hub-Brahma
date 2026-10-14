@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 
-import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 const GENERIC_MESSAGE =
-  "If an account matches those details, a password reset link will be sent to its registered email.";
+  "If an account matches that email, a verification code will be sent.";
 
 export async function POST(request: Request) {
   try {
@@ -29,45 +28,23 @@ export async function POST(request: Request) {
       );
     }
 
-    let email = identifier;
-
     if (!identifier.includes("@")) {
-      if (!/^[a-z0-9_]{3,30}$/.test(identifier)) {
-        return NextResponse.json({ message: GENERIC_MESSAGE });
-      }
-
-      const admin = createAdminClient();
-      const { data: profile, error: profileError } = await admin
-        .from("profiles")
-        .select("id")
-        .ilike("username", identifier)
-        .maybeSingle();
-
-      if (profileError || !profile?.id) {
-        return NextResponse.json({ message: GENERIC_MESSAGE });
-      }
-
-      const { data: userResult, error: userError } =
-        await admin.auth.admin.getUserById(profile.id);
-
-      if (userError || !userResult.user?.email) {
-        return NextResponse.json({ message: GENERIC_MESSAGE });
-      }
-
-      email = userResult.user.email;
+      return NextResponse.json(
+        { error: "Enter the email address associated with your account." },
+        { status: 400 }
+      );
     }
 
     const supabase = await createClient();
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      captchaToken,
-      redirectTo,
+    const { error } = await supabase.auth.signInWithOtp({
+      email: identifier,
+      options: { shouldCreateUser: false, captchaToken, emailRedirectTo: redirectTo },
     });
 
     if (error) {
-      // Avoid exposing whether an account exists or leaking provider details.
-      console.error("Brahma password reset request failed:", error.message);
+      console.error("Brahma password recovery OTP request failed:", error.message);
       return NextResponse.json(
-        { error: "Unable to send the reset link right now. Please try again." },
+        { error: "Unable to send the verification code right now. Check the email and try again." },
         { status: 400 }
       );
     }
@@ -76,7 +53,7 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Brahma forgot-password request failed:", error);
     return NextResponse.json(
-      { error: "Unable to send the reset link right now." },
+      { error: "Unable to send the verification code right now." },
       { status: 500 }
     );
   }
