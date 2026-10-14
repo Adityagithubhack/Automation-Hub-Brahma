@@ -48,6 +48,7 @@ export default function AccountSettingsPanel() {
   const [email, setEmail] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [providers, setProviders] = useState<string[]>([]);
+  const [hasBrahmaPassword, setHasBrahmaPassword] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState("");
   const [createdAt, setCreatedAt] = useState<string | null>(null);
   const [lastSignInAt, setLastSignInAt] = useState<string | null>(null);
@@ -63,7 +64,7 @@ export default function AccountSettingsPanel() {
   const [securityError, setSecurityError] = useState("");
   const [securityMessage, setSecurityMessage] = useState("");
 
-  const passwordEnabled = providers.includes("email");
+  const passwordEnabled = hasBrahmaPassword;
   const profileDirty = JSON.stringify(saved) !== JSON.stringify(draft);
   const displayName = draft.fullName || email || "Brahma creator";
 
@@ -85,7 +86,7 @@ export default function AccountSettingsPanel() {
         await Promise.all([
           supabase
             .from("profiles")
-            .select("full_name,username,age,avatar_url")
+            .select("full_name,username,age,avatar_url,has_brahma_password")
             .eq("id", user.id)
             .maybeSingle(),
           supabase.auth.getUserIdentities(),
@@ -119,6 +120,7 @@ export default function AccountSettingsPanel() {
       setEmail(user.email ?? "");
       setNewEmail(user.email ?? "");
       setProviders([...new Set([...identityProviders, ...metadataProviders])]);
+      setHasBrahmaPassword(profile?.has_brahma_password === true);
       const storedAvatar =
         profile?.avatar_url ??
         (typeof user.user_metadata?.avatar_url === "string"
@@ -417,6 +419,16 @@ export default function AccountSettingsPanel() {
       });
       if (updateError) throw updateError;
 
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) throw new Error("Your session has expired.");
+
+      const { error: statusError } = await supabase
+        .from("profiles")
+        .update({ has_brahma_password: true, updated_at: new Date().toISOString() })
+        .eq("id", user.id);
+      if (statusError) throw statusError;
+
+      setHasBrahmaPassword(true);
       setNewPassword("");
       setConfirmPassword("");
       setProviders((current) => [...new Set([...current, "email"])]);
