@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import TurnstileWidget from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
 import BrahmaMark from "@/components/BrahmaMark";
 
-type AuthMode = "signin" | "signup";
+type AuthMode = "signin" | "signup" | "forgot" | "reset";
 
 export default function LoginPage() {
   const supabase = createClient();
@@ -17,6 +18,12 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+
+  const handleCaptchaToken = useCallback((token: string) => {
+    setCaptchaToken(token);
+  }, []);
 
   function clearMessages() {
     setMessage("");
@@ -30,6 +37,37 @@ export default function LoginPage() {
     clearMessages();
 
     try {
+      if (!captchaToken && mode !== "reset") {
+        setError("Complete the security verification first.");
+        return;
+      }
+
+      if (mode === "forgot") {
+        if (!email.trim() || !email.includes("@")) { setError("Enter the email address associated with your account."); return; }
+        if (!otpSent) {
+          const response = await fetch("/api/auth/forgot-password", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ identifier: email.trim(), captchaToken, redirectTo: window.location.origin + "/auth/callback?next=" + encodeURIComponent("/account/update-password") }),
+          });
+          const responseText = await response.text();
+          let data: { error?: string; message?: string } = {};
+          try { data = JSON.parse(responseText); } catch { throw new Error("The recovery API returned a webpage instead of JSON. Check that the latest code is pulled and the dev server restarted."); }
+          if (!response.ok) { setError(data?.error ?? "Unable to send the recovery code."); return; }
+          setOtpSent(true); setMessage("If an account matches those details, a recovery code will be sent to its registered email."); return;
+        }
+        const cleanOtp = otpCode.replace(/\s/g, "");
+        if (!/^\d{6,8}$/.test(cleanOtp)) { setError("Enter the recovery code sent to your email."); return; }
+        const { error: verifyError } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: cleanOtp, type: "email", options: { captchaToken } });
+        if (verifyError) { setError(verifyError.message); return; }
+        setMode("reset"); setOtpCode(""); setPassword(""); setMessage("Recovery code verified. Choose a new password."); return;
+      }
+      if (mode === "reset") {
+        if (password.length < 8) { setError("Use a password with at least 8 characters."); return; }
+        const { error: updateError } = await supabase.auth.updateUser({ password });
+        if (updateError) { setError(updateError.message); return; }
+        setMode("signin"); setOtpSent(false); setPassword(""); setOtpCode(""); setMessage("Password updated successfully. You can now sign in."); return;
+      }
+
       if (mode === "signup") {
         if (!email.includes("@")) {
           setError("Enter a valid email address.");
@@ -41,6 +79,7 @@ export default function LoginPage() {
             email: email.trim().toLowerCase(),
             options: {
               shouldCreateUser: true,
+              captchaToken,
               emailRedirectTo:
                 `${window.location.origin}/auth/callback`,
             },
@@ -69,6 +108,7 @@ export default function LoginPage() {
           email: email.trim().toLowerCase(),
           token: cleanOtp,
           type: "email",
+          options: { captchaToken },
         });
 
         if (error) {
@@ -88,6 +128,7 @@ export default function LoginPage() {
         body: JSON.stringify({
           identifier: email,
           password,
+          captchaToken,
         }),
       });
       const data = await response.json();
@@ -98,10 +139,13 @@ export default function LoginPage() {
       }
 
       window.location.href = "/";
-    } catch {
-      setError("Something went wrong. Please try again.");
+    } catch (caught) {
+      console.error("Email auth request failed:", caught);
+      setError(caught instanceof Error ? caught.message : "Something went wrong. Please try again.");
     } finally {
       setLoading(false);
+      setCaptchaToken("");
+      setCaptchaResetKey((key) => key + 1);
     }
   }
 
@@ -132,30 +176,47 @@ export default function LoginPage() {
   async function handleForgotPassword() {
     clearMessages();
 
-    if (!email || !email.includes("@")) {
-      setError("Enter your account email address first.");
+    if (!captchaToken) {
+      setError("Complete the security verification first.");
+      return;
+    }
+
+    const identifier = email.trim();
+
+    if (!identifier) {
+      setError("Enter your account email or username first.");
       return;
     }
 
     setLoading(true);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo:
-          `${window.location.origin}/auth/callback?next=${encodeURIComponent(
+      const response = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          identifier,
+          captchaToken,
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
             "/account/update-password"
           )}`,
+        }),
       });
+      const data = await response.json();
 
-      if (error) {
-        setError(error.message);
+      if (!response.ok) {
+        setError(data?.error ?? "Unable to send the reset link.");
       } else {
-        setMessage("Password reset link sent. Check your email.");
+        setMessage(
+          "If an account matches those details, a password reset link will be sent to its registered email."
+        );
       }
     } catch {
       setError("Unable to send the reset link.");
     } finally {
       setLoading(false);
+      setCaptchaToken("");
+      setCaptchaResetKey((key) => key + 1);
     }
   }
 
@@ -165,6 +226,8 @@ export default function LoginPage() {
     setPassword("");
     setOtpCode("");
     setOtpSent(false);
+    setCaptchaToken("");
+    setCaptchaResetKey((key) => key + 1);
   }
 
   return (
@@ -183,7 +246,7 @@ export default function LoginPage() {
         {/* Header */}
         <div className="loginHeader">
           <h1>
-            {mode === "signin" ? "Welcome back" : "Create your account"}
+            {mode === "signin" ? "Welcome back" : mode === "signup" ? "Create your account" : mode === "reset" ? "Set a new password" : "Find your account"}
           </h1>
 
           <p>
@@ -194,7 +257,7 @@ export default function LoginPage() {
         </div>
 
         {/* Social Login */}
-        <div className="socialLoginGrid">
+        {mode !== "forgot" && mode !== "reset" && <div className="socialLoginGrid">
           <button
             className="socialButton"
             type="button"
@@ -214,7 +277,7 @@ export default function LoginPage() {
             <span>f</span>
             Continue with Facebook
           </button>
-        </div>
+        </div>}
 
         {/* Divider */}
         <div className="loginDivider">
@@ -231,7 +294,7 @@ export default function LoginPage() {
 
           <input
             id="email"
-            type={mode === "signin" ? "text" : "email"}
+            type={mode === "signup" ? "email" : "text"}
             placeholder={
               mode === "signin"
                 ? "you@example.com or username"
@@ -244,22 +307,27 @@ export default function LoginPage() {
             required
           />
 
-          {mode === "signin" && (
+          {(mode === "signin" || mode === "reset") && (
             <>
               <label htmlFor="password">Password</label>
 
               <input
                 id="password"
                 type="password"
-                placeholder="Enter your password"
+                placeholder={mode === "reset" ? "Choose a new password" : "Enter your password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                autoComplete={
-                  "current-password"
-                }
-                minLength={6}
+                autoComplete={mode === "reset" ? "new-password" : "current-password"}
+                minLength={mode === "reset" ? 8 : 6}
                 required
               />
+            </>
+          )}
+
+          {mode === "forgot" && otpSent && (
+            <>
+              <label htmlFor="recoveryOtp">Recovery code</label>
+              <input id="recoveryOtp" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="Enter your code" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 8))} minLength={6} maxLength={8} required autoFocus />
             </>
           )}
 
@@ -304,12 +372,16 @@ export default function LoginPage() {
             <button
               className="forgotButton"
               type="button"
-              onClick={handleForgotPassword}
+              onClick={() => switchMode("forgot")}
               disabled={loading}
             >
               Forgot password?
             </button>
           )}
+
+          <div className="loginCaptcha">
+            <TurnstileWidget key={captchaResetKey} onToken={handleCaptchaToken} />
+          </div>
 
           {/* Submit */}
           <button
@@ -321,9 +393,11 @@ export default function LoginPage() {
               ? "Please wait..."
               : mode === "signin"
                 ? "Sign In"
-                : otpSent
-                  ? "Verify & Continue"
-                  : "Send verification code"}
+                : mode === "reset"
+                  ? "Update password"
+                  : otpSent
+                    ? "Verify & Continue"
+                    : "Send verification code"}
           </button>
         </form>
 

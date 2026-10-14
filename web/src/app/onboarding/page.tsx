@@ -133,6 +133,7 @@ export default function OnboardingPage() {
         full_name: cleanName,
         username: cleanUsername,
         age: numericAge,
+        has_brahma_password: true,
         updated_at: new Date().toISOString(),
       });
 
