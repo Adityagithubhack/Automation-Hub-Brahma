@@ -17,8 +17,12 @@ export async function POST(request: Request) {
       typeof body?.password === "string"
         ? body.password
         : "";
+    const captchaToken =
+      typeof body?.captchaToken === "string"
+        ? body.captchaToken
+        : "";
 
-    if (!identifier || !password) {
+    if (!identifier || !password || !captchaToken) {
       return NextResponse.json(
         { error: GENERIC_AUTH_ERROR },
         { status: 400 }
@@ -66,6 +70,7 @@ export async function POST(request: Request) {
     const { error } = await supabase.auth.signInWithPassword({
       email,
       password,
+      options: { captchaToken },
     });
 
     if (error) {
