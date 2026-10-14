@@ -250,7 +250,7 @@ export default function LoginPage() {
             <span>f</span>
             Continue with Facebook
           </button>
-        </div>
+        </div>}
 
         {/* Divider */}
         <div className="loginDivider">
