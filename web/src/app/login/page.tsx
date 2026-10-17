@@ -18,6 +18,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [facebookNoticeOpen, setFacebookNoticeOpen] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
 
@@ -271,11 +272,12 @@ export default function LoginPage() {
           <button
             className="socialButton"
             type="button"
-            onClick={() => loginWithProvider("facebook")}
+            onClick={() => setFacebookNoticeOpen(true)}
             disabled={loading}
+            aria-haspopup="dialog"
           >
             <span>f</span>
-            Continue with Facebook
+            Continue with Facebook <span className="facebookComingSoonLabel">Coming Soon</span>
           </button>
         </div>}
 
@@ -400,6 +402,32 @@ export default function LoginPage() {
                     : "Send verification code"}
           </button>
         </form>
+
+        {/* Facebook login is temporarily unavailable while provider setup is completed. */}
+        {facebookNoticeOpen && (
+          <div className="facebookNoticeBackdrop" style={{ position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", padding: 24, background: "rgba(5, 10, 25, 0.72)", backdropFilter: "blur(8px)" }} onClick={() => setFacebookNoticeOpen(false)}>
+            <section
+              className="facebookNoticeDialog"
+              style={{ width: "100%", maxWidth: 420, padding: 28, borderRadius: 20, border: "1px solid rgba(148, 163, 184, 0.28)", background: "#101827", color: "#f8fafc", boxShadow: "0 24px 80px rgba(0,0,0,.45)", textAlign: "center" }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="facebookNoticeTitle"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="facebookNoticeIcon" aria-hidden="true" style={{ width: 48, height: 48, margin: "0 auto 16px", display: "grid", placeItems: "center", borderRadius: 14, background: "#1877f2", color: "white", fontSize: 30, fontWeight: 700 }}>f</div>
+              <p className="facebookNoticeEyebrow" style={{ margin: "0 0 8px", color: "#93c5fd", fontSize: 12, fontWeight: 800, letterSpacing: "0.16em" }}>COMING SOON</p>
+              <h2 id="facebookNoticeTitle" style={{ margin: "0 0 12px", fontSize: 24, lineHeight: 1.25 }}>Facebook Login is on the way</h2>
+              <p style={{ margin: "0 0 24px", color: "#cbd5e1", fontSize: 14, lineHeight: 1.65 }}>We’re working on bringing Facebook sign-in to Brahma. For now, please continue with Google or email.</p>
+              <button
+                type="button"
+                className="primaryLoginButton"
+                onClick={() => setFacebookNoticeOpen(false)}
+              >
+                Got it
+              </button>
+            </section>
+          </div>
+        )}
 
         {/* Messages */}
         {message && <p className="loginMessage">{message}</p>}
