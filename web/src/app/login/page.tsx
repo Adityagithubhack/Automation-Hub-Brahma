@@ -277,7 +277,7 @@ export default function LoginPage() {
             aria-haspopup="dialog"
           >
             <span>f</span>
-            Continue with Facebook <small className="facebookComingSoonLabel">Coming soon</small>
+            Continue with Facebook
           </button>
         </div>}
 
