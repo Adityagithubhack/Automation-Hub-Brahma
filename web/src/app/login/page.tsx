@@ -18,6 +18,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [facebookNoticeOpen, setFacebookNoticeOpen] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
 
@@ -271,11 +272,12 @@ export default function LoginPage() {
           <button
             className="socialButton"
             type="button"
-            onClick={() => loginWithProvider("facebook")}
+            onClick={() => setFacebookNoticeOpen(true)}
             disabled={loading}
+            aria-haspopup="dialog"
           >
             <span>f</span>
-            Continue with Facebook
+            Continue with Facebook <span className="facebookComingSoonLabel">Coming Soon</span>
           </button>
         </div>}
 
@@ -400,6 +402,31 @@ export default function LoginPage() {
                     : "Send verification code"}
           </button>
         </form>
+
+        {/* Facebook login is temporarily unavailable while provider setup is completed. */}
+        {facebookNoticeOpen && (
+          <div className="facebookNoticeBackdrop" onClick={() => setFacebookNoticeOpen(false)}>
+            <section
+              className="facebookNoticeDialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="facebookNoticeTitle"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="facebookNoticeIcon" aria-hidden="true">f</div>
+              <p className="facebookNoticeEyebrow">COMING SOON</p>
+              <h2 id="facebookNoticeTitle">Facebook Login is on the way</h2>
+              <p>We’re working on bringing Facebook sign-in to Brahma. For now, please continue with Google or email.</p>
+              <button
+                type="button"
+                className="primaryLoginButton"
+                onClick={() => setFacebookNoticeOpen(false)}
+              >
+                Got it
+              </button>
+            </section>
+          </div>
+        )}
 
         {/* Messages */}
         {message && <p className="loginMessage">{message}</p>}
