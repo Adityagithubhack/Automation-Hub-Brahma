@@ -405,18 +405,19 @@ export default function LoginPage() {
 
         {/* Facebook login is temporarily unavailable while provider setup is completed. */}
         {facebookNoticeOpen && (
-          <div className="facebookNoticeBackdrop" onClick={() => setFacebookNoticeOpen(false)}>
+          <div className="facebookNoticeBackdrop" style={{ position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", padding: 24, background: "rgba(5, 10, 25, 0.72)", backdropFilter: "blur(8px)" }} onClick={() => setFacebookNoticeOpen(false)}>
             <section
               className="facebookNoticeDialog"
+              style={{ width: "100%", maxWidth: 420, padding: 28, borderRadius: 20, border: "1px solid rgba(148, 163, 184, 0.28)", background: "#101827", color: "#f8fafc", boxShadow: "0 24px 80px rgba(0,0,0,.45)", textAlign: "center" }}
               role="dialog"
               aria-modal="true"
               aria-labelledby="facebookNoticeTitle"
               onClick={(event) => event.stopPropagation()}
             >
-              <div className="facebookNoticeIcon" aria-hidden="true">f</div>
-              <p className="facebookNoticeEyebrow">COMING SOON</p>
-              <h2 id="facebookNoticeTitle">Facebook Login is on the way</h2>
-              <p>We’re working on bringing Facebook sign-in to Brahma. For now, please continue with Google or email.</p>
+              <div className="facebookNoticeIcon" aria-hidden="true" style={{ width: 48, height: 48, margin: "0 auto 16px", display: "grid", placeItems: "center", borderRadius: 14, background: "#1877f2", color: "white", fontSize: 30, fontWeight: 700 }}>f</div>
+              <p className="facebookNoticeEyebrow" style={{ margin: "0 0 8px", color: "#93c5fd", fontSize: 12, fontWeight: 800, letterSpacing: "0.16em" }}>COMING SOON</p>
+              <h2 id="facebookNoticeTitle" style={{ margin: "0 0 12px", fontSize: 24, lineHeight: 1.25 }}>Facebook Login is on the way</h2>
+              <p style={{ margin: "0 0 24px", color: "#cbd5e1", fontSize: 14, lineHeight: 1.65 }}>We’re working on bringing Facebook sign-in to Brahma. For now, please continue with Google or email.</p>
               <button
                 type="button"
                 className="primaryLoginButton"
