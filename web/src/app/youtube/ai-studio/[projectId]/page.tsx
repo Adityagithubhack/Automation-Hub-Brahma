@@ -5857,15 +5857,30 @@ export default function YouTubeAIStudioProjectPage() {
 
                       setVoiceName(nextVoice);
 
-                      if (
-                        nextVoice ===
-                        "en-US-AndrewNeural"
-                      ) {
-                        setVoiceRate(-5);
-                        setVoicePitch(-3);
-                      } else {
-                        setVoiceRate(0);
-                        setVoicePitch(0);
+                      const voiceDefaults: Record<
+                        string,
+                        { rate: number; pitch: number }
+                      > = {
+                        "en-US-AndrewNeural": { rate: -5, pitch: -3 },
+                        "en-US-ChristopherNeural": { rate: -5, pitch: -2 },
+                        "en-US-BrianNeural": { rate: 0, pitch: 0 },
+                        "en-US-GuyNeural": { rate: 5, pitch: 2 },
+                        "en-US-EmmaNeural": { rate: -5, pitch: 1 },
+                        "en-US-AriaNeural": { rate: 0, pitch: 2 },
+                        "en-GB-RyanNeural": { rate: -5, pitch: -2 },
+                        "en-GB-SoniaNeural": { rate: -5, pitch: 1 },
+                        "en-IN-PrabhatNeural": { rate: 0, pitch: 0 },
+                        "en-IN-NeerjaNeural": { rate: -5, pitch: 1 },
+                        "en-IN-NeerjaExpressiveNeural": { rate: 0, pitch: 3 },
+                        "hi-IN-MadhurNeural": { rate: -5, pitch: -1 },
+                        "hi-IN-SwaraNeural": { rate: -5, pitch: 1 },
+                        "en-US-AnaNeural": { rate: 5, pitch: 4 },
+                      };
+
+                      const defaults = voiceDefaults[nextVoice];
+                      if (defaults) {
+                        setVoiceRate(defaults.rate);
+                        setVoicePitch(defaults.pitch);
                       }
 
                       setVoiceoverResult(null);

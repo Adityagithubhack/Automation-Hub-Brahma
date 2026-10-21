@@ -94,18 +94,47 @@ export async function POST(request: Request) {
       `brahma-voice-${randomUUID()}.mp3`
     );
 
-    await execFileAsync(edgeTtsPath, [
-      "--voice",
-      body.voice,
-      "--rate",
-      `${rate >= 0 ? "+" : ""}${rate}%`,
-      "--pitch",
-      `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
-      "--text",
-      text,
-      "--write-media",
-      outputPath,
-    ]);
+    const maxEdgeTtsAttempts = 3;
+    let lastError: unknown = null;
+
+    for (let attempt = 1; attempt <= maxEdgeTtsAttempts; attempt++) {
+      try {
+        await execFileAsync(edgeTtsPath, [
+          "--voice",
+          body.voice,
+          "--rate",
+          `${rate >= 0 ? "+" : ""}${rate}%`,
+          "--pitch",
+          `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+          "--text",
+          text,
+          "--write-media",
+          outputPath,
+        ]);
+
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+        const message =
+          error instanceof Error ? error.message : String(error);
+
+        const isNoAudioReceived =
+          message.includes("NoAudioReceived") ||
+          message.includes("No audio was received");
+
+        if (!isNoAudioReceived || attempt === maxEdgeTtsAttempts) {
+          throw error;
+        }
+
+        await unlink(outputPath).catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      }
+    }
+
+    if (lastError) {
+      throw lastError;
+    }
 
     const audio = await readFile(outputPath);
 
