@@ -140,3 +140,38 @@
   }
 }
 
+
+
+/* Provider health states */
+.phStatus-neutral {
+  color: var(--ph-muted, #64748b);
+}
+.phStatus-attention {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.phStatus-warning {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.phHealthDetail {
+  margin: 0.65rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--ph-border, #e2e8f0);
+  border-radius: 0.65rem;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.phHealth-attention {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.phHealth-warning {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fde68a;
+}

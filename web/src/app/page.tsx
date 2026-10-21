@@ -6845,7 +6845,7 @@ export default function Home() {
             className={`navItem ${activeTab === "ai-studio" ? "active" : ""}`}
             onClick={() => openRequiredProviderTab("ai-studio")}
             aria-disabled={!requiredProvidersConnected}
-            title={!requiredProvidersConnected ? "Connect Groq and Pollinations to unlock AI Studio" : undefined}
+            title={!requiredProvidersConnected ? "Connect Groq, Pollinations and Pexels in AI Providers to unlock AI Studio" : undefined}
           >
             <span>✦</span>
             AI Studio
@@ -6855,7 +6855,7 @@ export default function Home() {
             className={`navItem ${activeTab === "growth" ? "active" : ""}`}
             onClick={() => openRequiredProviderTab("growth")}
             aria-disabled={!requiredProvidersConnected}
-            title={!requiredProvidersConnected ? "Connect Groq and Pollinations to unlock Growth" : undefined}
+            title={!requiredProvidersConnected ? "Connect Groq, Pollinations and Pexels in AI Providers to unlock Growth" : undefined}
           >
             <span>↑</span>
             Growth

@@ -85,12 +85,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const edgeTtsPath = path.join(
-      home,
-      ".local",
-      "bin",
-      "edge-tts"
-    );
+    const edgeTtsPath =
+      process.env.BRAHMA_EDGE_TTS_PATH ||
+      path.join(process.cwd(), ".venv", "bin", "edge-tts");
 
     outputPath = path.join(
       os.tmpdir(),

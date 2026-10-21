@@ -403,42 +403,6 @@ export async function POST(request: Request) {
           normalizedNarration,
       ];
 
-      if (
-        elevenLabs &&
-        elevenLabsAvailable
-      ) {
-        try {
-          const elevenResult =
-            await elevenLabs.generateSpeech(
-              normalizedNarration,
-              voice
-            );
-
-          await writeFile(
-            outputPath,
-            elevenResult.audioBuffer
-          );
-
-          ttsSucceeded = true;
-          voiceProvider =
-            "elevenlabs";
-          providerVoiceName =
-            elevenResult.voiceName;
-          providerVoiceId =
-            elevenResult.voiceId;
-          providerModel =
-            elevenResult.model;
-        } catch (error) {
-          elevenLabsAvailable =
-            false;
-
-          console.warn(
-            `ElevenLabs failed for scene ${scene.sceneNumber}; switching this job to Edge TTS:`,
-            error
-          );
-        }
-      }
-
       const maxEdgeTtsAttempts = 6;
 
       const edgeRetryDelaysMs = [
@@ -521,6 +485,42 @@ export async function POST(request: Request) {
                 )
             );
           }
+        }
+      }
+
+      if (
+        !ttsSucceeded &&
+        elevenLabs &&
+        elevenLabsAvailable
+      ) {
+        try {
+          const elevenResult =
+            await elevenLabs.generateSpeech(
+              normalizedNarration,
+              voice
+            );
+
+          await writeFile(
+            outputPath,
+            elevenResult.audioBuffer
+          );
+
+          ttsSucceeded = true;
+          voiceProvider = "elevenlabs";
+          providerVoiceName = elevenResult.voiceName;
+          providerVoiceId = elevenResult.voiceId;
+          providerModel = elevenResult.model;
+
+          console.info(
+            `Edge TTS retries exhausted for scene ${scene.sceneNumber}; ElevenLabs fallback succeeded.`
+          );
+        } catch (error) {
+          elevenLabsAvailable = false;
+
+          console.warn(
+            `Edge TTS and ElevenLabs both failed for scene ${scene.sceneNumber};`,
+            error
+          );
         }
       }
 

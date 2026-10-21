@@ -24,7 +24,75 @@ const catalog = [
   { id: "pixabay", name: "Pixabay", mark: "Pi", category: "Footage", required: false, tasks: ["Stock video fallback"], url: "https://pixabay.com/api/docs/" },
 ];
 
-type Connection = { provider: string; connected: boolean; status: string; secretPreview?: string; accountLabel?: string; isEnabled?: boolean };
+type Connection = {
+  provider: string;
+  connected: boolean;
+  status: string;
+  secretPreview?: string;
+  accountLabel?: string;
+  isEnabled?: boolean;
+  lastErrorCode?: string | null;
+  lastErrorAt?: string | null;
+  consecutiveFailures?: number;
+  expiresAt?: string | null;
+};
+
+function getConnectionHealth(connection?: Connection) {
+  if (!connection) {
+    return { label: "Not connected", kind: "neutral", detail: "" };
+  }
+
+  const status = (connection.status || "").toLowerCase();
+  const error = (connection.lastErrorCode || "").toLowerCase();
+
+  if (["invalid", "expired", "revoked"].includes(status)) {
+    const detail =
+      status === "expired"
+        ? "This credential has expired. Reconnect with a valid credential."
+        : status === "revoked"
+          ? "This credential was revoked. Connect it again to restore access."
+          : "The provider rejected this credential. Check the key and reconnect.";
+    return { label: "Reconnect required", kind: "attention", detail };
+  }
+
+  if (/quota|rate.?limit|http[_ -]?429|http[_ -]?402|credits|resource_exhausted/.test(error)) {
+    return {
+      label: "Usage limit",
+      kind: "warning",
+      detail: "The provider reported a usage, credit, or request limit. Check its account plan and usage; reconnect only if the credential itself is invalid."
+    };
+  }
+
+  if (/timeout|network|econn|http[_ -]?5\d\d|server_error|temporar|fetch_failed/.test(error)) {
+    return {
+      label: "Temporary issue",
+      kind: "warning",
+      detail: "The last request may have failed because of a network or provider-server issue. Try again later."
+    };
+  }
+
+  if ((connection.consecutiveFailures ?? 0) >= 3) {
+    return {
+      label: "Degraded",
+      kind: "warning",
+      detail: "Several recent requests failed. Check the provider error details before replacing your key."
+    };
+  }
+
+  if (connection.connected) {
+    return {
+      label: connection.isEnabled === false ? "Paused" : "Connected",
+      kind: connection.isEnabled === false ? "neutral" : "connected",
+      detail: error ? `Last reported provider error: ${connection.lastErrorCode}` : ""
+    };
+  }
+
+  return {
+    label: "Not connected",
+    kind: "neutral",
+    detail: ""
+  };
+}
 
 export default function ProviderHub({ onChange, onControls }: { onChange: () => void; onControls: () => void }) {
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -93,7 +161,7 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
       >
         <div className="phSetupCopy">
           <span className="phSetupEyebrow">
-            SETUP REQUIRED · ${requiredCount} OF 3 CONNECTED
+            {`SETUP REQUIRED · ${requiredCount} OF 3 CONNECTED`}
           </span>
 
           <strong>Unlock your Brahma workspace</strong>
@@ -146,12 +214,21 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
         <div className="phGrid">{rows.map(p => {
           const connection = connections.find(c => c.provider === p.id);
           const connected = connection?.connected;
-          const status = loading ? "Checking" : connected ? connection.isEnabled === false && !p.required ? "Paused" : "Connected" : connection?.status === "invalid" || connection?.status === "expired" ? "Reconnect" : "Not connected";
+          const health = getConnectionHealth(connection);
+          const status = loading ? "Checking" : health.label;
+          const needsReconnect = ["invalid", "expired", "revoked"].includes(
+            (connection?.status || "").toLowerCase()
+          );
           return <article className="phCard" key={p.id}>
-            <div className="phCardHeader"><div className={`phMark phMark-${p.category.toLowerCase()}`} aria-hidden="true">{p.mark}</div><div className="phIdentity"><h4>{p.name}</h4><span>{p.required ? "Required" : p.category}</span></div><span className={`phBadge ${status === "Connected" ? "phConnected" : ""}`}>{status === "Connected" && <span className="phDot" />}{status}</span></div>
+            <div className="phCardHeader"><div className={`phMark phMark-${p.category.toLowerCase()}`} aria-hidden="true">{p.mark}</div><div className="phIdentity"><h4>{p.name}</h4><span>{p.required ? "Required" : p.category}</span></div><span className={`phBadge ${health.kind === "connected" && !loading ? "phConnected" : ""} ${health.kind !== "connected" && !loading ? `phStatus-${health.kind}` : ""}`}>{status === "Connected" && <span className="phDot" />}{status}</span></div>
             <div className="phTasks">{p.tasks.map(task => <span key={task}>{task}</span>)}</div>
             <p className="phAccount">{connection?.accountLabel || connection?.secretPreview || (p.id === "pollinations" ? "Connect your personal account" : "Connect with your personal API key")}</p>
-            {editing === p.id ? <form className="phKeyForm" onSubmit={e => { e.preventDefault(); void mutate(p.id, "POST"); }}><label htmlFor={`key-${p.id}`}>{p.name} API key</label><input autoFocus id={`key-${p.id}`} type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} required disabled={!!busy} /><div className="phActions"><button className="phButton" disabled={!!busy || !key.trim()}>{busy ? "Verifying…" : "Save connection"}</button><button className="phButton phSecondary" type="button" disabled={!!busy} onClick={() => { setEditing(null); setKey(""); }}>Cancel</button></div></form> : <div className="phActions">{p.id === "pollinations" ? <a className="phButton" href="/api/connect/pollinations">{connected ? "Reconnect" : "Connect account"}</a> : <button className="phButton" disabled={loading || !!busy} onClick={() => { setEditing(p.id); setKey(""); setRemove(null); }}>{connected ? "Replace key" : "Connect"}</button>}{connected && <button className="phIconButton" disabled={!!busy} aria-label={`Disconnect ${p.name}`} onClick={() => setRemove(p.id)}>Disconnect</button>}{p.url && !connected && <a className="phLink" href={p.url} target="_blank" rel="noreferrer">Get API key ↗</a>}</div>}
+            {!loading && health.detail && (
+              <p className={`phHealthDetail phHealth-${health.kind}`} role="status">
+                {health.detail}
+              </p>
+            )}
+            {editing === p.id ? <form className="phKeyForm" onSubmit={e => { e.preventDefault(); void mutate(p.id, "POST"); }}><label htmlFor={`key-${p.id}`}>{p.name} API key</label><input autoFocus id={`key-${p.id}`} type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} required disabled={!!busy} /><div className="phActions"><button className="phButton" disabled={!!busy || !key.trim()}>{busy ? "Verifying…" : "Save connection"}</button><button className="phButton phSecondary" type="button" disabled={!!busy} onClick={() => { setEditing(null); setKey(""); }}>Cancel</button></div></form> : <div className="phActions">{p.id === "pollinations" ? <a className="phButton" href="/api/connect/pollinations">{needsReconnect ? "Reconnect account" : connected ? "Change account" : "Connect account"}</a> : <button className="phButton" disabled={loading || !!busy} onClick={() => { setEditing(p.id); setKey(""); setRemove(null); }}>{needsReconnect ? "Reconnect key" : connected ? "Replace key" : "Connect"}</button>}{connected && <button className="phIconButton" disabled={!!busy} aria-label={`Disconnect ${p.name}`} onClick={() => setRemove(p.id)}>Disconnect</button>}{p.url && !connected && <a className="phLink" href={p.url} target="_blank" rel="noreferrer">Get API key ↗</a>}</div>}
             {remove === p.id && <div className="phConfirm" role="alert"><p>Disconnect {p.name}? {p.required ? "This will lock Trends, AI Studio and Growth." : "It will no longer be used for generation."}</p><button disabled={!!busy} className="phButton phDanger" onClick={() => void mutate(p.id, "DELETE")}>{busy ? "Disconnecting…" : "Disconnect"}</button><button disabled={!!busy} className="phIconButton" onClick={() => setRemove(null)}>Cancel</button></div>}
           </article>;
         })}</div></section>;

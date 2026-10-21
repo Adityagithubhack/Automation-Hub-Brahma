@@ -5962,6 +5962,7 @@ export default function YouTubeAIStudioProjectPage() {
                     max="30"
                     step="5"
                     value={voiceRate}
+                    disabled
                     onChange={(event) => {
                       setVoiceRate(
                         Number(event.target.value)
@@ -5984,6 +5985,7 @@ export default function YouTubeAIStudioProjectPage() {
                     max="30"
                     step="5"
                     value={voicePitch}
+                    disabled
                     onChange={(event) => {
                       setVoicePitch(
                         Number(event.target.value)

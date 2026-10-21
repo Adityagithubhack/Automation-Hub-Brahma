@@ -126,6 +126,7 @@ export async function GET(request: Request) {
     const [
       credentialsResult,
       usageResult,
+      usageLast30DaysResult,
     ] = await Promise.all([
       supabase
         .from("ai_provider_credentials")
@@ -163,6 +164,24 @@ export async function GET(request: Request) {
         .gte("created_at", since.toISOString())
         .order("created_at", { ascending: false })
         .limit(10000),
+
+      supabase
+        .from("ai_provider_usage_events")
+        .select(`
+          provider,
+          input_tokens,
+          output_tokens,
+          generated_images,
+          generated_seconds,
+          cost_usd,
+          created_at,
+          youtube_channel_id,
+          youtube_channel_title
+        `)
+        .eq("user_id", user.id)
+        .gte("created_at", rangeStart("30d").toISOString())
+        .order("created_at", { ascending: false })
+        .limit(10000),
     ]);
 
     if (credentialsResult.error) {
@@ -172,6 +191,13 @@ export async function GET(request: Request) {
     if (usageResult.error) {
       throw usageResult.error;
     }
+
+    if (usageLast30DaysResult.error) {
+      throw usageLast30DaysResult.error;
+    }
+
+    const usageLast30DaysEvents =
+      (usageLast30DaysResult.data ?? []) as UsageEvent[];
 
     const credentials =
       credentialsResult.data ?? [];
@@ -185,6 +211,10 @@ export async function GET(request: Request) {
       );
 
       const events = usageEvents.filter(
+        (item) => item.provider === provider
+      );
+
+      const last30DaysEvents = usageLast30DaysEvents.filter(
         (item) => item.provider === provider
       );
 
@@ -254,7 +284,8 @@ export async function GET(request: Request) {
         consecutiveFailures:
           credential?.consecutive_failures ?? 0,
 
-        usageLast30Days: summarizeUsage(events),
+        usageLast30Days: summarizeUsage(last30DaysEvents),
+        usageForSelectedRange: summarizeUsage(events),
         usageByChannel,
       };
     });
