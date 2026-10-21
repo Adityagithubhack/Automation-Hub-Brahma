@@ -518,9 +518,44 @@ export async function POST(request: Request) {
           elevenLabsAvailable = false;
 
           console.warn(
-            `Edge TTS and ElevenLabs both failed for scene ${scene.sceneNumber};`,
-            error
+            `ElevenLabs fallback failed for scene ${scene.sceneNumber};`,
+            error instanceof Error ? error.message : error
           );
+
+          // Last-resort Edge TTS attempt after ElevenLabs fails,
+          // including HTTP 402 billing/credit errors.
+          try {
+            await execFileAsync(edgeTtsPath, [
+              "--voice",
+              voice,
+              "--rate",
+              `${rate >= 0 ? "+" : ""}${rate}%`,
+              "--pitch",
+              `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+              "--text",
+              simplifiedNarration || normalizedNarration,
+              "--write-media",
+              outputPath,
+            ]);
+
+            ttsSucceeded = true;
+            voiceProvider = "edge-tts";
+            providerVoiceName = voice;
+            providerVoiceId = null;
+            providerModel = "edge-tts";
+
+            console.info(
+              `Last-resort Edge TTS succeeded for scene ${scene.sceneNumber}.`
+            );
+          } catch (edgeFallbackError) {
+            lastTtsError = edgeFallbackError;
+            console.warn(
+              `Last-resort Edge TTS failed for scene ${scene.sceneNumber}:`,
+              edgeFallbackError instanceof Error
+                ? edgeFallbackError.message
+                : edgeFallbackError
+            );
+          }
         }
       }
 
