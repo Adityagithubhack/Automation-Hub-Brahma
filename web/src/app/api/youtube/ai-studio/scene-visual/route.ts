@@ -96,7 +96,7 @@ export async function GET(request: NextRequest) {
       error: projectError,
     } = await supabase
       .from("youtube_ai_projects")
-      .select("id")
+      .select("id, render_result, voiceover_result")
       .eq("id", manifest.projectId)
       .eq("user_id", user.id)
       .eq("status", "approved")
@@ -109,6 +109,17 @@ export async function GET(request: NextRequest) {
     if (!project) {
       return NextResponse.json(
         { error: "AI Studio project not found." },
+        { status: 404 }
+      );
+    }
+
+    const jobAssociationMatches =
+      project.voiceover_result?.jobId === jobId ||
+      project.render_result?.jobId === jobId;
+
+    if (!jobAssociationMatches) {
+      return NextResponse.json(
+        { error: "Video job is not associated with this project." },
         { status: 404 }
       );
     }

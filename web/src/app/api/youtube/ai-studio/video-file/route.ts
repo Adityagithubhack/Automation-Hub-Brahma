@@ -87,6 +87,24 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const {
+      data: project,
+      error: projectError,
+    } = await supabase
+      .from("youtube_ai_projects")
+      .select("id, render_result, voiceover_result")
+      .eq("id", manifest.projectId)
+      .eq("user_id", user.id)
+      .eq("status", "approved")
+      .maybeSingle();
+
+    if (projectError || !project) {
+      return NextResponse.json(
+        { error: "Approved AI Studio project not found." },
+        { status: 404 }
+      );
+    }
+
     if (
       manifest.status !== "render-ready" ||
       !manifest.render?.fileName
@@ -101,6 +119,22 @@ export async function GET(request: NextRequest) {
       request.nextUrl.searchParams
         .get("stem")
         ?.trim();
+
+    const renderJobId = project.render_result?.jobId;
+    const voiceoverJobId = project.voiceover_result?.jobId;
+
+    const jobAssociationMatches =
+      requestedStem === "voice" || requestedStem === "music"
+        ? manifest.projectId === project.id &&
+          (voiceoverJobId === jobId || renderJobId === jobId)
+        : renderJobId === jobId;
+
+    if (!jobAssociationMatches) {
+      return NextResponse.json(
+        { error: "Video job is not associated with this project." },
+        { status: 404 }
+      );
+    }
 
     let mediaPath: string;
     let contentType: string;

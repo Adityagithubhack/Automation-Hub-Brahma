@@ -7,6 +7,13 @@ import {
   useState,
 } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { listProjectMedia } from "@/lib/device-storage/media-store";
+import {
+  buildProjectSourceZip,
+  MAX_SOURCE_ASSET_BYTES,
+  MAX_SOURCE_TOTAL_BYTES,
+} from "@/lib/device-storage/source-package";
 
 type Script = {
   title: string;
@@ -336,6 +343,9 @@ export default function YouTubeAIStudioProjectPage() {
   }, []);
 
   const [project, setProject] = useState<Project | null>(null);
+  const [sourcePackageLoading, setSourcePackageLoading] = useState(false);
+  const [sourcePackageError, setSourcePackageError] = useState("");
+  const [sourcePackageNotice, setSourcePackageNotice] = useState("");
   const [mediaClockNow, setMediaClockNow] =
     useState(() => Date.now());
   const [loading, setLoading] = useState(true);
@@ -3890,6 +3900,223 @@ export default function YouTubeAIStudioProjectPage() {
     );
   }
 
+
+  async function downloadSourcePackage() {
+    if (!project || sourcePackageLoading) return;
+
+    setSourcePackageLoading(true);
+    setSourcePackageError("");
+    setSourcePackageNotice("");
+
+    try {
+      const supabase = createClient();
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        throw new Error("Please sign in again before exporting this project.");
+      }
+
+      const deviceMedia = await listProjectMedia(user.id, project.id);
+      const remoteAssets: import("@/lib/device-storage/source-package").SourcePackageAsset[] = [];
+      const maxSingleBytes = MAX_SOURCE_ASSET_BYTES;
+      const maxTotalBytes = MAX_SOURCE_TOTAL_BYTES;
+      let plannedBytes = 0;
+
+      // Account for device assets before downloading remote assets, matching ZIP inclusion order.
+      for (const record of deviceMedia) {
+        if (!(record.blob instanceof Blob)) continue;
+        if (record.blob.size > maxSingleBytes) continue;
+        if (plannedBytes + record.blob.size > maxTotalBytes) continue;
+        plannedBytes += record.blob.size;
+      }
+
+      async function collectAsset(archivePath: string, url: string | null) {
+        if (!url) {
+          remoteAssets.push({
+            path: archivePath,
+            status: "unavailable",
+            reason: "No media job is available for this asset.",
+          });
+          return;
+        }
+
+        try {
+          const response = await fetch(url, {
+            credentials: "same-origin",
+            cache: "no-store",
+          });
+
+          if (!response.ok) {
+            remoteAssets.push({
+              path: archivePath,
+              status: response.status === 404 || response.status === 410
+                ? "expired"
+                : "unavailable",
+              reason: `Media endpoint returned HTTP ${response.status}.`,
+            });
+            return;
+          }
+
+          const contentLength = Number(response.headers.get("content-length") || 0);
+
+          if (
+            contentLength > maxSingleBytes ||
+            (contentLength > 0 && plannedBytes + contentLength > maxTotalBytes)
+          ) {
+            await response.body?.cancel();
+            remoteAssets.push({
+              path: archivePath,
+              status: "error",
+              reason: contentLength > maxSingleBytes
+                ? "Asset exceeds the 100 MiB per-file export limit."
+                : "Asset would exceed the 150 MiB remote asset limit.",
+            });
+            return;
+          }
+
+          const contentType = (response.headers.get("content-type") || "")
+            .split(";")[0]
+            .trim()
+            .toLowerCase();
+
+          let outputPath = archivePath;
+          if (archivePath === "media/thumbnail") {
+            const extensionByType: Record<string, string> = {
+              "image/jpeg": ".jpg",
+              "image/png": ".png",
+              "image/webp": ".webp",
+              "image/avif": ".avif",
+            };
+            outputPath += extensionByType[contentType] || ".img";
+          }
+
+          if (!response.body) {
+            remoteAssets.push({
+              path: outputPath,
+              status: "error",
+              reason: "The server response did not contain a readable media stream.",
+            });
+            return;
+          }
+
+          const reader = response.body.getReader();
+          const chunks: Uint8Array[] = [];
+          let receivedBytes = 0;
+          let exceededLimit = false;
+
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (!value) continue;
+
+              receivedBytes += value.byteLength;
+
+              if (
+                receivedBytes > maxSingleBytes ||
+                plannedBytes + receivedBytes > maxTotalBytes
+              ) {
+                exceededLimit = true;
+                await reader.cancel();
+                break;
+              }
+
+              chunks.push(value);
+            }
+          } finally {
+            reader.releaseLock();
+          }
+
+          if (exceededLimit) {
+            remoteAssets.push({
+              path: outputPath,
+              status: "error",
+              reason: receivedBytes > maxSingleBytes
+                ? "Asset exceeded the 100 MiB per-file export limit while streaming."
+                : "Asset exceeded the 150 MiB remote asset limit while streaming.",
+            });
+            return;
+          }
+
+          const blob = new Blob(chunks as BlobPart[], {
+            type: contentType || "application/octet-stream",
+          });
+
+          plannedBytes += blob.size;
+          remoteAssets.push({ path: outputPath, blob });
+        } catch {
+          remoteAssets.push({
+            path: archivePath,
+            status: "error",
+            reason: "Could not fetch this asset; the connection may have failed.",
+          });
+        }
+      }
+
+      const renderJobId = project.render_result?.jobId;
+      const visualJobId = project.voiceover_result?.jobId || renderJobId;
+
+      await collectAsset(
+        "media/final-video.mp4",
+        renderJobId
+          ? `/api/youtube/ai-studio/video-file?jobId=${encodeURIComponent(renderJobId)}`
+          : null,
+      );
+
+      await collectAsset(
+        "media/thumbnail",
+        renderJobId
+          ? `/api/youtube/ai-studio/thumbnail?jobId=${encodeURIComponent(renderJobId)}&download=1`
+          : null,
+      );
+
+      for (const scene of project.scene_plan?.scenes ?? []) {
+        const sceneNumber = scene.sceneNumber;
+        const padded = String(sceneNumber).padStart(3, "0");
+
+        await collectAsset(
+          `media/scene-visuals/scene-${padded}.mp4`,
+          visualJobId
+            ? `/api/youtube/ai-studio/scene-visual?jobId=${encodeURIComponent(visualJobId)}&sceneNumber=${encodeURIComponent(String(sceneNumber))}`
+            : null,
+        );
+      }
+
+      const zip = await buildProjectSourceZip({
+        project,
+        deviceMedia,
+        remoteAssets,
+      });
+
+      const objectUrl = URL.createObjectURL(zip);
+      const anchor = document.createElement("a");
+      const safeProjectId = project.id.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+      anchor.href = objectUrl;
+      anchor.download = `brahma-source-${safeProjectId}.zip`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+
+      const unavailableCount = remoteAssets.filter((asset) => !asset.blob).length;
+      setSourcePackageNotice(
+        unavailableCount
+          ? `ZIP created. ${unavailableCount} server asset(s) were unavailable or skipped; see export-manifest.json inside the ZIP.`
+          : "Source package created. Check export-manifest.json inside the ZIP.",
+      );
+    } catch (error) {
+      setSourcePackageError(
+        error instanceof Error ? error.message : "Could not create the source package.",
+      );
+    } finally {
+      setSourcePackageLoading(false);
+    }
+  }
+
   return (
     <main
       style={{
@@ -4545,6 +4772,39 @@ export default function YouTubeAIStudioProjectPage() {
                   )}
               </div>
             </div>
+          </div>
+
+          <div
+            className="commentBox"
+            style={{ marginTop: "18px" }}
+          >
+            <span className="cardEyebrow">PROJECT EXPORT</span>
+            <h3 style={{ marginTop: "10px" }}>Source package</h3>
+            <p>
+              Download project data, script, scene plan, settings, device media,
+              and server assets that are still available.
+            </p>
+            <button
+              type="button"
+              className="primaryButton"
+              onClick={downloadSourcePackage}
+              disabled={sourcePackageLoading}
+              style={{ marginTop: "10px" }}
+            >
+              {sourcePackageLoading
+                ? "Preparing source package..."
+                : "Download Source Package (.zip)"}
+            </button>
+            {sourcePackageError && (
+              <p role="alert" style={{ color: "#dc2626", marginTop: "10px" }}>
+                {sourcePackageError}
+              </p>
+            )}
+            {sourcePackageNotice && (
+              <p role="status" style={{ marginTop: "10px" }}>
+                {sourcePackageNotice}
+              </p>
+            )}
           </div>
 
           {project.source_type !== "manual" && (
