@@ -11,7 +11,7 @@ import { NextResponse } from "next/server";
 import sharp from "sharp";
 
 import { createClient } from "@/lib/supabase/server";
-import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getVideoJobDirectory,
 } from "@/lib/youtube/media-storage";
@@ -64,12 +64,13 @@ async function loadOwnedJob(
       "manifest.json"
     );
 
-  const manifest = JSON.parse(
-    await readFile(
-      manifestPath,
-      "utf8"
-    )
-  ) as JobManifest;
+  let manifest: JobManifest;
+  try {
+    manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+  } catch {
+    await restoreMediaJobFile(userId, jobId, "manifest.json", manifestPath);
+    manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+  }
 
   if (
     manifest.jobId !== jobId ||
