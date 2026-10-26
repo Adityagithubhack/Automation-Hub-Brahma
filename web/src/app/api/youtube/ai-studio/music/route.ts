@@ -15,6 +15,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile, removeMediaObjects, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -133,9 +134,22 @@ export async function POST(request: Request) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as JobManifest;
+    let manifest: JobManifest;
+    try {
+      manifest = JSON.parse(
+        await readFile(manifestPath, "utf8")
+      ) as JobManifest;
+    } catch {
+      await restoreMediaJobFile(
+        user.id,
+        jobId,
+        "manifest.json",
+        manifestPath,
+      );
+      manifest = JSON.parse(
+        await readFile(manifestPath, "utf8")
+      ) as JobManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -184,6 +198,8 @@ export async function POST(request: Request) {
         // No existing music file is fine.
       }
 
+      await removeMediaObjects(user.id, jobId, ["bgm/background.wav"]);
+
       const updatedManifest = {
         ...manifest,
         bgm: {
@@ -202,6 +218,13 @@ export async function POST(request: Request) {
         manifestPath,
         JSON.stringify(updatedManifest, null, 2),
         "utf8"
+      );
+
+      await persistMediaJobFile(
+        user.id,
+        jobId,
+        "manifest.json",
+        await readFile(manifestPath),
       );
 
       const bgmResult = {
@@ -298,8 +321,8 @@ export async function POST(request: Request) {
 
     await writeFile(inputPath, bytes);
 
-    const ffmpegPath = "/opt/homebrew/bin/ffmpeg";
-    const ffprobePath = "/opt/homebrew/bin/ffprobe";
+    const ffmpegPath = process.env.BRAHMA_FFMPEG_PATH?.trim() || (process.platform === "darwin" ? "/opt/homebrew/bin/ffmpeg" : "ffmpeg");
+    const ffprobePath = process.env.BRAHMA_FFPROBE_PATH?.trim() || (process.platform === "darwin" ? "/opt/homebrew/bin/ffprobe" : "ffprobe");
 
     try {
       await execFileAsync(
@@ -381,6 +404,19 @@ export async function POST(request: Request) {
       manifestPath,
       JSON.stringify(updatedManifest, null, 2),
       "utf8"
+    );
+
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "bgm/background.wav",
+      await readFile(bgmPath),
+    );
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     const bgmResult = {
