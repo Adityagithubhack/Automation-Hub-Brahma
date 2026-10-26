@@ -5,7 +5,7 @@ This is an experimental opt-in worker. It is not enabled in production and has n
 ## Requirements
 
 - Node.js 20 or later
-- FFmpeg installed and available on PATH (or set `BRAHMA_FFMPEG_PATH`)
+- FFmpeg and FFprobe installed and available on PATH (or set `BRAHMA_FFMPEG_PATH` and `BRAHMA_FFPROBE_PATH`)
 - A Brahma deployment with the render-worker API routes deployed
 - The device-enrollment database migration applied only after review/testing
 - A pairing flow to enroll a device and securely store the one-time device credential
@@ -43,17 +43,17 @@ npm start
 - Downloads manifest assets into a per-job temporary workspace.
 - Renders scene clips with FFmpeg and captions with Sharp.
 - Uploads the final MP4 through Supabase's signed upload token.
-- Requests server-side completion and reports progress.
+- Requests server-side completion and reports progress, including periodic heartbeats during long scene renders.\n- Reports failed jobs for bounded retries and recovers stale worker leases after a two-minute heartbeat timeout.\n- Validates the final MP4 with FFprobe before upload; desktop output is capped at 512 MiB.
 
 ## Known release blockers
 
 - Pairing UI and OS secure credential storage are not implemented.
-- Device/job API needs automated security tests, including pairing brute-force protection, concurrent claims, user isolation, revocation during active render, stale lease recovery, and upload-token scope.
-- Failure reporting and bounded retry transitions are implemented, but need automated test coverage and validation against the live queue schema.
+- Device/job API needs automated security tests, including concurrent claims, user isolation, revocation during active render, stale-lease recovery races, and upload-token scope. Pairing codes use 192 bits of random entropy and are single-use/short-lived; endpoint abuse protections still need review.
+- Failure reporting and bounded retry transitions are implemented, but need automated test coverage and validation against the deployed queue schema.
 - Resource-limit controls are stored but not yet enforced by the local FFmpeg process.
 - The worker currently buffers assets/output in memory; large-file streaming and robust disk-space limits are needed before production.
-- Validate the uploaded MP4 with FFprobe and a short playable E2E test on macOS and Windows.
-- Run TypeScript, lint, build, dependency audit, and GitHub Actions checks.
+- Run a short playable end-to-end render on macOS and Windows, then test a larger file near the 512 MiB cap. FFprobe validation is implemented but has not yet been run in CI.
+- A GitHub Actions workflow now checks worker syntax/dependencies plus web TypeScript and render-worker API lint. The workflow result, full production build, dependency audit, and platform-specific render tests still need verification.
 - Do not apply the migration to production, merge the draft PR, or distribute the worker until these checks pass.
 
 This worker is a local-device opt-in. Rendering pauses when the enrolled device is offline or asleep; it cannot guarantee 24/7 completion without an online device.
