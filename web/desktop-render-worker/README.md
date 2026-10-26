@@ -4,7 +4,7 @@ This is an experimental opt-in worker. It is not enabled in production and has n
 
 ## Requirements
 
-- Node.js 20 or later
+- Node.js 22 or later
 - FFmpeg and FFprobe installed and available on PATH (or set `BRAHMA_FFMPEG_PATH` and `BRAHMA_FFPROBE_PATH`)
 - A Brahma deployment with the render-worker API routes deployed
 - The device-enrollment database migration applied only after review/testing
