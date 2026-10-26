@@ -11,7 +11,7 @@ import { NextResponse } from "next/server";
 import sharp from "sharp";
 
 import { createClient } from "@/lib/supabase/server";
-import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
+import { persistMediaJobFile, removeMediaObjects, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getVideoJobDirectory,
 } from "@/lib/youtube/media-storage";
@@ -587,6 +587,17 @@ export async function GET(
         "thumbnail.jpg"
       );
 
+    try {
+      await stat(thumbnailPath);
+    } catch {
+      await restoreMediaJobFile(
+        user.id,
+        jobId,
+        "thumbnail/thumbnail.jpg",
+        thumbnailPath,
+      );
+    }
+
     if (url.searchParams.get("metadata") === "1") {
       await stat(thumbnailPath);
       return NextResponse.json({ available: true, thumbnail: manifest.thumbnail }, {
@@ -723,6 +734,14 @@ export async function DELETE(
         2
       ),
       "utf8"
+    );
+
+    await removeMediaObjects(user.id, jobId, ["thumbnail/thumbnail.jpg"]);
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     const renderResult =
