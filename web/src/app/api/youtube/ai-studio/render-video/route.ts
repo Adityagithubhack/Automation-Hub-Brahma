@@ -415,15 +415,44 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const visualFileName = `scene-${String(
-        scene.sceneNumber
-      ).padStart(3, "0")}.mp4`;
+      const visualRelativePath = scene.visualAsset.relativePath;
+      const visualSegments =
+        typeof visualRelativePath === "string"
+          ? visualRelativePath.split("/")
+          : [];
+
+      if (
+        !visualRelativePath.startsWith("visuals/") ||
+        visualRelativePath.includes("\\") ||
+        path.isAbsolute(visualRelativePath) ||
+        visualSegments.some(
+          (segment) =>
+            !segment ||
+            segment === "." ||
+            segment === ".." ||
+            segment.trim() !== segment
+        ) ||
+        path.posix.basename(visualRelativePath) !== scene.visualAsset.fileName
+      ) {
+        throw new Error(
+          `Scene ${scene.sceneNumber} has an invalid visual asset path.`
+        );
+      }
 
       const visualPath = path.join(
         jobDirectory,
-        "visuals",
-        visualFileName
+        ...visualSegments
       );
+
+      if (
+        !Number.isFinite(scene.durationSeconds) ||
+        scene.durationSeconds <= 0 ||
+        scene.durationSeconds > 1800
+      ) {
+        throw new Error(
+          `Scene ${scene.sceneNumber} has an invalid duration.`
+        );
+      }
 
       const sceneDuration = Math.max(
         0.1,
