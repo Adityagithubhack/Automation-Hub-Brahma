@@ -118,6 +118,16 @@ async function processJob(job) {
   if (!Array.isArray(manifest.scenes) || manifest.scenes.length === 0 || manifest.scenes.length > 180) {
     throw new Error("Manifest must contain between 1 and 180 scenes.");
   }
+  if (!Number.isFinite(manifest.totalDurationSeconds) || manifest.totalDurationSeconds <= 0 || manifest.totalDurationSeconds > 1800) {
+    throw new Error("Manifest total duration must be between 1 second and 30 minutes.");
+  }
+  const sceneNumbers = new Set();
+  for (const scene of manifest.scenes) {
+    if (!Number.isInteger(scene.sceneNumber) || scene.sceneNumber < 1 || scene.sceneNumber > 180 || sceneNumbers.has(scene.sceneNumber)) {
+      throw new Error("Manifest contains an invalid or duplicate scene number.");
+    }
+    sceneNumbers.add(scene.sceneNumber);
+  }
 
   for (let i = 0; i < manifest.scenes.length; i++) {
     const scene = manifest.scenes[i];
