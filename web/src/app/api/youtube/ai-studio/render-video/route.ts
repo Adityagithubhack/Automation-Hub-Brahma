@@ -530,6 +530,15 @@ export async function POST(request: NextRequest) {
       concatenatedVideoPath,
     ]);
 
+    // The live voice-preview endpoint reads this intermediate artifact
+    // independently of the final render request, so it must survive instances.
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "render/concatenated-video.mp4",
+      await readFile(concatenatedVideoPath),
+    );
+
     const bgmRelativePath =
       manifest.bgm?.enabled
         ? manifest.bgm.relativePath
