@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import {
   mkdir,
+  readFile,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -14,6 +15,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -285,6 +287,21 @@ export async function POST(request: Request) {
         2
       ),
       "utf8"
+    );
+
+    for (const scene of generatedScenes) {
+      await persistMediaJobFile(
+        user.id,
+        jobId,
+        `audio/${scene.fileName}`,
+        await readFile(path.join(audioDirectory, scene.fileName)),
+      );
+    }
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(path.join(jobDirectory, "manifest.json")),
     );
 
     const voiceoverResult = {
