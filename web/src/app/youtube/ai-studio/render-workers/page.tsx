@@ -22,8 +22,8 @@ export default function RenderWorkersPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const loadDevices = useCallback(async () => {
-    setLoading(true);
+  const loadDevices = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     try {
       const response = await fetch("/api/youtube/ai-studio/render-workers/devices", { cache: "no-store" });
       const body = await response.json();
@@ -37,7 +37,7 @@ export default function RenderWorkersPage() {
   }, []);
 
   useEffect(() => {
-    void loadDevices();
+    void loadDevices(false);
   }, [loadDevices]);
 
   async function createPairingCode() {
@@ -140,9 +140,9 @@ export default function RenderWorkersPage() {
           <div className="space-y-2 rounded-lg bg-muted p-4">
             <p className="break-all font-mono text-lg tracking-wider">{pairingCode}</p>
             <p className="text-xs text-muted-foreground">
-              {pairingExpiresAt && pairingExpiresAt > Date.now()
-                ? `Expires at ${new Date(pairingExpiresAt).toLocaleTimeString()} (local time).`
-                : "This code may have expired. Generate a new one if pairing fails."}
+              {pairingExpiresAt
+                ? `Expires at ${new Date(pairingExpiresAt).toLocaleTimeString()} (local time). Generate a new code if this one expires.`
+                : "This code expires in five minutes."}
             </p>
             <button type="button" onClick={() => void copyPairingCode()} className="rounded-lg border px-3 py-2 text-sm">
               Copy code
