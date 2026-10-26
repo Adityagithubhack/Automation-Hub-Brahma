@@ -75,12 +75,18 @@ async function manifestForJob(job: { user_id: string; media_job_id: string; proj
     throw new Error("Render manifest failed validation.");
   }
   const paths = new Set<string>(["manifest.json"]);
+  const sceneNumbers = new Set<number>();
+  let summedSceneDuration = 0;
   for (const scene of manifest.scenes) {
-    if (!Number.isInteger(scene.sceneNumber) || !/^scene-\d{3}\.mp3$/.test(scene.fileName ?? "") ||
+    if (!Number.isInteger(scene.sceneNumber) || (scene.sceneNumber ?? 0) < 1 ||
+        (scene.sceneNumber ?? 0) > MAX_SCENES || sceneNumbers.has(scene.sceneNumber!) ||
+        !/^scene-\d{3}\.mp3$/.test(scene.fileName ?? "") ||
         !Number.isFinite(scene.durationSeconds) || (scene.durationSeconds ?? 0) <= 0 ||
         (scene.durationSeconds ?? 0) > 1800) {
       throw new Error("Render scene metadata failed validation.");
     }
+    sceneNumbers.add(scene.sceneNumber!);
+    summedSceneDuration += scene.durationSeconds!;
     paths.add(safeRelativePath(`audio/${scene.fileName}`));
     const visual = safeRelativePath(scene.visualAsset?.relativePath);
     if (!visual.startsWith("visuals/") ||
@@ -88,6 +94,9 @@ async function manifestForJob(job: { user_id: string; media_job_id: string; proj
       throw new Error("Render visual metadata failed validation.");
     }
     paths.add(visual);
+  }
+  if (summedSceneDuration > 1800.5) {
+    throw new Error("Combined scene duration exceeds the 30-minute render limit.");
   }
   if (manifest.bgm?.enabled) {
     if (manifest.bgm.relativePath !== "bgm/background.wav") throw new Error("Invalid background music path.");
@@ -143,6 +152,12 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Invalid render result." }, { status: 400 });
       }
 
+      const { manifest } = await manifestForJob(job);
+      if (result.sceneCount !== manifest.scenes?.length ||
+          Math.abs((result.totalDurationSeconds ?? 0) - (manifest.totalDurationSeconds ?? 0)) > 1) {
+        return NextResponse.json({ error: "Render result does not match the validated manifest." }, { status: 400 });
+      }
+
       const { data: project, error: projectError } = await admin
         .from("youtube_ai_projects").select("id, user_id, status")
         .eq("id", job.project_id).eq("user_id", device.user_id).eq("status", "approved").maybeSingle();
@@ -154,7 +169,7 @@ export async function POST(request: NextRequest) {
         .list(`${job.user_id}/${job.media_job_id}`, { search: "final-video.mp4", limit: 20 });
       const output = outputFiles?.find((file) => file.name === "final-video.mp4");
       const outputSize = Number(output?.metadata?.size ?? 0);
-      if (outputError || !output || !Number.isFinite(outputSize) || outputSize <= 0) {
+      if (outputError || !output || !Number.isFinite(outputSize) || outputSize <= 0 || outputSize > 512 * 1024 * 1024) {
         return NextResponse.json({ error: "Rendered output was not uploaded." }, { status: 409 });
       }
       const { data: completed, error: completeError } = await admin
