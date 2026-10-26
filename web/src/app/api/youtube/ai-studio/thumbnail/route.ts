@@ -11,6 +11,7 @@ import { NextResponse } from "next/server";
 import sharp from "sharp";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getVideoJobDirectory,
 } from "@/lib/youtube/media-storage";
@@ -394,6 +395,19 @@ export async function POST(
         2
       ),
       "utf8"
+    );
+
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "thumbnail/thumbnail.jpg",
+      outputBuffer,
+    );
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     const existingRenderResult =
