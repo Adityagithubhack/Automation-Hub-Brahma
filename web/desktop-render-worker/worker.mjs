@@ -35,6 +35,26 @@ async function api(action, payload = {}) {
   return body;
 }
 
+let activeJobId = null;
+let activeProgress = 1;
+let activeStage = "starting worker";
+let heartbeatInFlight = false;
+
+async function reportProgress(jobId, progress, stage) {
+  activeProgress = Math.max(activeProgress, progress);
+  activeStage = stage;
+  await api("heartbeat", { jobId, progress: activeProgress, stage: activeStage });
+}
+
+const heartbeatTimer = setInterval(() => {
+  if (!activeJobId || heartbeatInFlight) return;
+  heartbeatInFlight = true;
+  void reportProgress(activeJobId, activeProgress, activeStage)
+    .catch(error => console.error("Periodic render heartbeat failed:", error instanceof Error ? error.message : error))
+    .finally(() => { heartbeatInFlight = false; });
+}, 30_000);
+heartbeatTimer.unref?.();
+
 function run(command, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"] });
@@ -108,6 +128,9 @@ async function download(url, destination) {
 
 async function render(job) {
   const workspace = path.join(root, job.id);
+  activeJobId = job.id;
+  activeProgress = Math.max(1, Number(job.progress) || 1);
+  activeStage = "starting desktop render";
   await rm(workspace, { recursive: true, force: true });
   await mkdir(workspace, { recursive: true });
   try {
@@ -149,7 +172,7 @@ async function render(job) {
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", outputPath,
       ]);
       rendered.push(sceneName);
-      await api("heartbeat", { jobId: job.id, progress: 10 + Math.floor(((i + 1) / scenes.length) * 75), stage: `rendering scene ${i + 1}/${scenes.length}` });
+      await reportProgress(job.id, 10 + Math.floor(((i + 1) / scenes.length) * 75), `rendering scene ${i + 1}/${scenes.length}`);
     }
 
     const concatFile = path.join(renderDir, "concat.txt");
@@ -157,7 +180,7 @@ async function render(job) {
     const concatenated = path.join(renderDir, "concatenated-video.mp4");
     const finalPath = path.join(workspace, "final-video.mp4");
     await run(ffmpeg, ["-y", "-f", "concat", "-safe", "0", "-i", concatFile, "-c", "copy", "-movflags", "+faststart", concatenated]);
-    await api("heartbeat", { jobId: job.id, progress: 90, stage: "mixing final audio" });
+    await reportProgress(job.id, 90, "mixing final audio");
 
     const voiceGain = Math.max(0, Math.min(100, Math.round(job.payload?.voiceVolumePercent ?? 100))) / 100;
     const musicGain = Math.max(0, Math.min(100, Math.round(job.payload?.musicVolumePercent ?? 8))) / 100;
@@ -174,7 +197,7 @@ async function render(job) {
     const info = await (await import("node:fs/promises")).stat(finalPath);
     if (!info.isFile() || info.size <= 0 || info.size > 512 * 1024 * 1024) throw new Error("Final MP4 is empty or exceeds the 512 MiB desktop upload limit.");
     await validateMp4(finalPath, Number(manifest.totalDurationSeconds));
-    await api("heartbeat", { jobId: job.id, progress: 95, stage: "uploading final video" });
+    await reportProgress(job.id, 95, "uploading final video");
     const outputBuffer = await readFile(finalPath);
     const { error: uploadError } = await supabase.storage.from(bucket).uploadToSignedUrl(grant.output.path, grant.output.token, outputBuffer, {
       contentType: "video/mp4",
@@ -193,6 +216,7 @@ async function render(job) {
     await api("complete", { jobId: job.id, result });
     console.log(`Completed render job ${job.id}`);
   } finally {
+    if (activeJobId === job.id) activeJobId = null;
     await rm(workspace, { recursive: true, force: true });
   }
 }
