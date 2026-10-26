@@ -20,7 +20,7 @@ import {
 } from "@/lib/ai-providers/elevenlabs-runtime";
 
 export const runtime = "nodejs";
-export const maxDuration = 1800;
+export const maxDuration = 300;
 
 const execFileAsync = promisify(execFile);
 
