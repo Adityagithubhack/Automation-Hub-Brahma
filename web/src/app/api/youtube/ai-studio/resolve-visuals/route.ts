@@ -7,6 +7,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getPexelsRuntimeForUser,
   PexelsRuntimeError,
@@ -630,6 +631,22 @@ export async function POST(request: NextRequest) {
       manifestPath,
       JSON.stringify(updatedManifest, null, 2),
       "utf8"
+    );
+
+    for (const scene of updatedManifest.scenes) {
+      if (!scene.visualAsset?.relativePath) continue;
+      await persistMediaJobFile(
+        user.id,
+        jobId,
+        scene.visualAsset.relativePath,
+        await readFile(path.join(visualsDirectory, scene.visualAsset.fileName)),
+      );
+    }
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     if (regenerateAll) {
