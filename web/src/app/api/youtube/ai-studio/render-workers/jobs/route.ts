@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
       // it only if it is still queued and its retry budget has not been used.
       const { data: candidate, error: candidateError } = await admin
         .from("youtube_ai_render_jobs")
-        .select("id, user_id, project_id, media_job_id, payload, status, attempt_count, max_attempts, created_at")
+        .select("id, user_id, project_id, media_job_id, payload, status, progress, attempt_count, max_attempts, started_at, created_at")
         .eq("user_id", device.user_id)
         .eq("status", "queued")
         .lt("attempt_count", 5)
