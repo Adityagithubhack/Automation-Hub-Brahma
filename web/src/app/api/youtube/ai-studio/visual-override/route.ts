@@ -17,6 +17,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -219,9 +220,13 @@ export async function POST(request: Request) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as JobManifest;
+    let manifest: JobManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    } catch {
+      await restoreMediaJobFile(user.id, jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -347,7 +352,10 @@ export async function POST(request: Request) {
     }
 
     const ffmpegPath =
-      "/opt/homebrew/bin/ffmpeg";
+      process.env.BRAHMA_FFMPEG_PATH?.trim() ||
+      (process.platform === "darwin"
+        ? "/opt/homebrew/bin/ffmpeg"
+        : "ffmpeg");
 
     try {
       if (isImage) {
@@ -444,6 +452,27 @@ export async function POST(request: Request) {
       jobDirectory,
       manifest
     );
+
+    // Persist the overridden visual and manifest together so later serverless
+    // requests can restore the exact scene asset and render invalidation state.
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      path.posix.join("visuals", canonicalFileName),
+      await readFile(outputPath),
+    );
+    if (scene.originalVisualBackupRelativePath) {
+      try {
+        await persistMediaJobFile(
+          user.id,
+          jobId,
+          scene.originalVisualBackupRelativePath,
+          await readFile(path.join(jobDirectory, scene.originalVisualBackupRelativePath)),
+        );
+      } catch (backupPersistError) {
+        console.warn("Could not persist original visual backup:", backupPersistError);
+      }
+    }
 
     const updatedManifest = {
       ...manifest,
