@@ -149,10 +149,12 @@ export async function POST(request: NextRequest) {
       if (projectError) throw projectError;
       if (!project) return NextResponse.json({ error: "Project is not available for rendering." }, { status: 409 });
 
-      // Confirm the output object exists and is a non-empty video before marking success.
-      const { data: output, error: outputError } = await admin.storage.from(BUCKET)
-        .download(`${job.user_id}/${job.media_job_id}/final-video.mp4`);
-      if (outputError || !output || output.size <= 0) {
+      // Check object metadata without downloading a potentially multi-gigabyte MP4.
+      const { data: outputFiles, error: outputError } = await admin.storage.from(BUCKET)
+        .list(`${job.user_id}/${job.media_job_id}`, { search: "final-video.mp4", limit: 20 });
+      const output = outputFiles?.find((file) => file.name === "final-video.mp4");
+      const outputSize = Number(output?.metadata?.size ?? 0);
+      if (outputError || !output || !Number.isFinite(outputSize) || outputSize <= 0) {
         return NextResponse.json({ error: "Rendered output was not uploaded." }, { status: 409 });
       }
       const { data: completed, error: completeError } = await admin
