@@ -52,14 +52,36 @@ export async function POST(request: NextRequest) {
     const workerId = `desktop:${device.id}`;
 
     if (body.action === "claim") {
-      // Read a candidate owned by this device's account, then atomically lease
-      // it only if it is still queued and its retry budget has not been used.
+      // Recover stale desktop leases after two minutes without a heartbeat.
+      // A conditional update below prevents two devices claiming the same job.
+      const now = new Date().toISOString();
+      const staleBefore = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+      const staleFilter = `and(status.eq.processing,heartbeat_at.lt.${staleBefore}),and(status.eq.processing,heartbeat_at.is.null)`;
+
+      const { error: exhaustedError } = await admin
+        .from("youtube_ai_render_jobs")
+        .update({
+          status: "failed",
+          stage: "failed after worker lease expired",
+          error_message: "Desktop worker lease expired after the maximum number of attempts.",
+          finished_at: now,
+          worker_id: null,
+          locked_at: null,
+          heartbeat_at: null,
+          updated_at: now,
+        })
+        .eq("user_id", device.user_id)
+        .eq("status", "processing")
+        .filter("attempt_count", "gte", 5)
+        .or(staleFilter);
+      if (exhaustedError) throw exhaustedError;
+
       const { data: candidate, error: candidateError } = await admin
         .from("youtube_ai_render_jobs")
-        .select("id, user_id, project_id, media_job_id, payload, status, progress, attempt_count, max_attempts, started_at, created_at")
+        .select("id, user_id, project_id, media_job_id, payload, status, progress, attempt_count, max_attempts, started_at, created_at, heartbeat_at")
         .eq("user_id", device.user_id)
-        .eq("status", "queued")
         .lt("attempt_count", 5)
+        .or(`status.eq.queued,${staleFilter}`)
         .order("created_at", { ascending: true })
         .limit(1)
         .maybeSingle();
@@ -67,8 +89,7 @@ export async function POST(request: NextRequest) {
       if (candidateError) throw candidateError;
       if (!candidate) return NextResponse.json({ job: null });
 
-      const now = new Date().toISOString();
-      const { data: leased, error: leaseError } = await admin
+      let leaseQuery = admin
         .from("youtube_ai_render_jobs")
         .update({
           status: "processing",
@@ -79,13 +100,22 @@ export async function POST(request: NextRequest) {
           locked_at: now,
           heartbeat_at: now,
           started_at: candidate.started_at ?? now,
+          error_message: null,
           updated_at: now,
         })
         .eq("id", candidate.id)
         .eq("user_id", device.user_id)
-        .eq("status", "queued")
+        .eq("status", candidate.status)
         .eq("attempt_count", candidate.attempt_count)
-        .lt("attempt_count", candidate.max_attempts)
+        .lt("attempt_count", candidate.max_attempts);
+
+      if (candidate.status === "processing") {
+        leaseQuery = candidate.heartbeat_at
+          ? leaseQuery.eq("heartbeat_at", candidate.heartbeat_at)
+          : leaseQuery.is("heartbeat_at", null);
+      }
+
+      const { data: leased, error: leaseError } = await leaseQuery
         .select("id, user_id, project_id, media_job_id, payload, status, progress, stage, attempt_count, max_attempts")
         .maybeSingle();
 
