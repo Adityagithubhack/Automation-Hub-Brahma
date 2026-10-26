@@ -140,7 +140,10 @@ export async function POST(request: Request) {
     });
 
     const ffmpegPath =
-      "/opt/homebrew/bin/ffmpeg";
+      process.env.BRAHMA_FFMPEG_PATH?.trim() ||
+      (process.platform === "darwin"
+        ? "/opt/homebrew/bin/ffmpeg"
+        : "ffmpeg");
 
     const generatedScenes: {
       sceneNumber: number;
