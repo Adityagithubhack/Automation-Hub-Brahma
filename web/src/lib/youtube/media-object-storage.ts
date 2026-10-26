@@ -1,22 +1,53 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const DEFAULT_BUCKET = "brahma-private-media";
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_OBJECT_BYTES = 5 * 1024 * 1024 * 1024;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const ALLOWED_CONTENT_TYPES = new Set([
+  "application/json",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "video/mp4",
+  "video/webm",
+]);
 
 function getBucketName() {
   return process.env.BRAHMA_MEDIA_BUCKET?.trim() || DEFAULT_BUCKET;
 }
 
 function normalizeRelativePath(relativePath: string) {
-  const normalized = relativePath.replace(/\\/g, "/");
-  const segments = normalized.split("/");
   if (
-    !normalized ||
-    segments.some((segment) => !segment || segment === "." || segment === "..") ||
-    normalized.includes("\0")
+    typeof relativePath !== "string" ||
+    relativePath.length === 0 ||
+    relativePath.length > 1024 ||
+    relativePath.includes("\\0")
   ) {
     throw new Error("Invalid media object path.");
   }
+
+  // Normalize Windows separators, then reject absolute paths and traversal.
+  const normalized = relativePath.replace(/\\/g, "/");
+  const segments = normalized.split("/");
+  if (
+    normalized.startsWith("/") ||
+    /^[a-zA-Z]:/.test(normalized) ||
+    segments.some(
+      (segment) =>
+        !segment ||
+        segment === "." ||
+        segment === ".." ||
+        segment.trim() !== segment
+    )
+  ) {
+    throw new Error("Invalid media object path.");
+  }
+
   return normalized;
 }
 
@@ -44,27 +75,20 @@ export async function uploadMediaObject(
   contentType: string,
 ) {
   if (
-    ![
-      "application/json",
-      "audio/mpeg",
-      "audio/wav",
-      "audio/x-wav",
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-      "video/mp4",
-      "video/webm",
-    ].includes(contentType) ||
-    contentType.length > 128 ||
-    body.byteLength > 5 * 1024 * 1024 * 1024
+    !ALLOWED_CONTENT_TYPES.has(contentType) ||
+    body.byteLength <= 0 ||
+    body.byteLength > MAX_OBJECT_BYTES
   ) {
-    throw new Error("Unsupported media content type or file exceeds the 5 GiB limit.");
+    throw new Error(
+      "Unsupported media content type or file size; objects must be between 1 byte and 5 GiB.",
+    );
   }
 
   const key = getMediaObjectKey(userId, jobId, relativePath);
+  const bucket = getBucketName();
   const { data, error } = await createAdminClient()
     .storage
-    .from(getBucketName())
+    .from(bucket)
     .upload(key, body, {
       contentType,
       upsert: true,
@@ -75,7 +99,7 @@ export async function uploadMediaObject(
     throw new Error(`Media upload failed: ${error.message}`);
   }
 
-  return { key: data.path, bucket: getBucketName() };
+  return { key: data.path, bucket };
 }
 
 export async function downloadMediaObject(
