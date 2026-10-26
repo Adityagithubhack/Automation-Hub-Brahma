@@ -15,7 +15,7 @@ import {
 } from "@/lib/youtube/client";
 
 export const runtime = "nodejs";
-export const maxDuration = 1800;
+export const maxDuration = 300;
 
 type PublishBody = {
   projectId?: string;
