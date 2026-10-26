@@ -50,8 +50,8 @@ npm start
 - Pairing UI and OS secure credential storage are not implemented.
 - Device/job API needs automated security tests, including concurrent claims, user isolation, revocation during active render, stale-lease recovery races, and upload-token scope. Pairing codes use 192 bits of random entropy and are single-use/short-lived; endpoint abuse protections still need review.
 - Failure reporting and bounded retry transitions are implemented, but need automated test coverage and validation against the deployed queue schema.
-- Resource-limit controls are stored but not yet enforced by the local FFmpeg process.
-- The worker currently buffers assets/output in memory; large-file streaming and robust disk-space limits are needed before production.
+- The per-device resource setting limits FFmpeg's configured encoder threads (a best-effort cap, not a strict CPU quota).
+- Asset downloads and the final upload currently buffer file contents in memory. The final output is capped at 512 MiB, but streaming transfer and disk-space quotas are still required before production.
 - Run a short playable end-to-end render on macOS and Windows, then test a larger file near the 512 MiB cap. FFprobe validation is implemented but has not yet been run in CI.
 - A GitHub Actions workflow now checks worker syntax/dependencies plus web TypeScript and render-worker API lint. The workflow result, full production build, dependency audit, and platform-specific render tests still need verification.
 - Do not apply the migration to production, merge the draft PR, or distribute the worker until these checks pass.
