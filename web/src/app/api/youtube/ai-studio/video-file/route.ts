@@ -142,6 +142,14 @@ export async function GET(request: NextRequest) {
     }
 
     let mediaPath: string;
+    const contentType =
+      requestedStem === "music" ? "audio/wav" : "video/mp4";
+    const downloadName =
+      requestedStem === "voice"
+        ? "brahma-live-voice-preview.mp4"
+        : requestedStem === "music"
+          ? "brahma-live-music-preview.wav"
+          : "final-video.mp4";
 
     if (requestedStem === "voice") {
       mediaPath = path.join(
