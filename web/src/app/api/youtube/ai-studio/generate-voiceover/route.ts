@@ -412,13 +412,6 @@ export async function POST(request: Request) {
       const simplifiedNarration =
         simplifyTtsText(scene.narration);
 
-      const narrationCandidates = [
-        normalizedNarration,
-        normalizedNarration,
-        simplifiedNarration ||
-          normalizedNarration,
-      ];
-
       const maxEdgeTtsAttempts = 6;
 
       const edgeRetryDelaysMs = [
