@@ -26,7 +26,7 @@ function normalizeRelativePath(relativePath: string) {
     typeof relativePath !== "string" ||
     relativePath.length === 0 ||
     relativePath.length > 1024 ||
-    relativePath.includes("\\0")
+    relativePath.includes("\0")
   ) {
     throw new Error("Invalid media object path.");
   }
