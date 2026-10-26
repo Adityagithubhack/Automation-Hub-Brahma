@@ -275,8 +275,16 @@ export async function POST(request: Request) {
       Buffer.from(await audioRaw.arrayBuffer())
     );
 
-    const ffmpegPath = "/opt/homebrew/bin/ffmpeg";
-    const ffprobePath = "/opt/homebrew/bin/ffprobe";
+    const ffmpegPath =
+      process.env.BRAHMA_FFMPEG_PATH?.trim() ||
+      (process.platform === "darwin"
+        ? "/opt/homebrew/bin/ffmpeg"
+        : "ffmpeg");
+    const ffprobePath =
+      process.env.BRAHMA_FFPROBE_PATH?.trim() ||
+      (process.platform === "darwin"
+        ? "/opt/homebrew/bin/ffprobe"
+        : "ffprobe");
 
     const normalizedPath = path.join(
       jobDirectory,
