@@ -302,7 +302,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ffmpegPath = "/opt/homebrew/bin/ffmpeg";
+    const ffmpegPath =
+      process.env.BRAHMA_FFMPEG_PATH?.trim() ||
+      (process.platform === "darwin"
+        ? "/opt/homebrew/bin/ffmpeg"
+        : "ffmpeg");
 
     const renderDirectory = path.join(
       jobDirectory,
