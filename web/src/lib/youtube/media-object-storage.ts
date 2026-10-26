@@ -216,3 +216,49 @@ export async function downloadMediaJobFiles(
 
   return files;
 }
+
+
+/** Infer a strict allow-listed MIME type from a server-controlled relative path. */
+export function mediaContentTypeForPath(relativePath: string) {
+  const normalized = normalizeRelativePath(relativePath).toLowerCase();
+  if (normalized.endsWith(".json")) return "application/json";
+  if (normalized.endsWith(".mp3")) return "audio/mpeg";
+  if (normalized.endsWith(".wav")) return "audio/wav";
+  if (normalized.endsWith(".jpg") || normalized.endsWith(".jpeg")) return "image/jpeg";
+  if (normalized.endsWith(".png")) return "image/png";
+  if (normalized.endsWith(".webp")) return "image/webp";
+  if (normalized.endsWith(".mp4")) return "video/mp4";
+  if (normalized.endsWith(".webm")) return "video/webm";
+  throw new Error("Unsupported media file extension.");
+}
+
+/** Restore a server-selected object into the isolated job workspace. */
+export async function restoreMediaJobFile(
+  userId: string,
+  jobId: string,
+  relativePath: string,
+  destinationPath: string,
+) {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const path = await import("node:path");
+  const body = await downloadMediaObject(userId, jobId, relativePath);
+  await mkdir(path.dirname(destinationPath), { recursive: true });
+  await writeFile(destinationPath, body, { flag: "w" });
+  return body.byteLength;
+}
+
+/** Persist a server-generated file to the user's private media namespace. */
+export async function persistMediaJobFile(
+  userId: string,
+  jobId: string,
+  relativePath: string,
+  body: Buffer | Uint8Array,
+) {
+  return uploadMediaObject(
+    userId,
+    jobId,
+    relativePath,
+    body,
+    mediaContentTypeForPath(relativePath),
+  );
+}
