@@ -15,6 +15,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getOptionalElevenLabsRuntimeForUser,
 } from "@/lib/ai-providers/elevenlabs-runtime";
@@ -383,6 +384,19 @@ export async function POST(request: Request) {
       manifestPath,
       JSON.stringify(updatedManifest, null, 2),
       "utf8"
+    );
+
+    await persistMediaJobFile(
+      user.id,
+      body.jobId,
+      "bgm/background.wav",
+      await readFile(bgmPath),
+    );
+    await persistMediaJobFile(
+      user.id,
+      body.jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     const bgmResult = {
