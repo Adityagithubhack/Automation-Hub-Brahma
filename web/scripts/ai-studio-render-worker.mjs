@@ -79,6 +79,8 @@ async function makeCaption(destination, value) {
 }
 
 async function heartbeat(job, progress, stage) {
+  activeProgress = Math.max(activeProgress, progress);
+  activeStage = stage;
   const { data, error } = await supabase.rpc("heartbeat_youtube_ai_render_job", {
     p_job_id: job.id,
     p_worker_id: workerId,
@@ -88,6 +90,17 @@ async function heartbeat(job, progress, stage) {
   if (error) throw new Error(`Worker heartbeat failed: ${error.message}`);
   if (data !== true) throw new Error("Render worker lease was lost.");
 }
+
+let activeJob = null;
+let activeProgress = 1;
+let activeStage = "starting worker";
+const heartbeatTimer = setInterval(() => {
+  if (!activeJob) return;
+  void heartbeat(activeJob, activeProgress, activeStage).catch((error) => {
+    console.error("Periodic render heartbeat failed:", error);
+  });
+}, 45_000);
+heartbeatTimer.unref?.();
 
 async function processJob(job) {
   const userId = job.user_id;
@@ -211,6 +224,9 @@ async function loop() {
         continue;
       }
       console.log(`Claimed render job ${job.id}`);
+      activeJob = job;
+      activeProgress = 1;
+      activeStage = "starting worker";
       try {
         const result = await processJob(job);
         const { error: doneError } = await supabase.from("youtube_ai_render_jobs").update({
@@ -219,8 +235,10 @@ async function loop() {
           heartbeat_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         }).eq("id", job.id).eq("worker_id", workerId).eq("status", "processing");
         if (doneError) throw new Error(`Could not mark job complete: ${doneError.message}`);
+        activeJob = null;
         console.log(`Render job ${job.id} complete`);
       } catch (error) {
+        activeJob = null;
         const message = error instanceof Error ? error.message : "Unknown render error";
         console.error(`Render job ${job.id} failed:`, message);
         const retry = job.attempt_count < job.max_attempts;
