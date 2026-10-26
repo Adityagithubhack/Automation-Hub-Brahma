@@ -8,7 +8,7 @@ function getBucketName() {
 }
 
 function normalizeRelativePath(relativePath: string) {
-  const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const normalized = relativePath.replace(/\\/g, "/");
   const segments = normalized.split("/");
   if (
     !normalized ||
@@ -43,8 +43,22 @@ export async function uploadMediaObject(
   body: Buffer | Uint8Array,
   contentType: string,
 ) {
-  if (!contentType || contentType.length > 128) {
-    throw new Error("A valid media content type is required.");
+  if (
+    ![
+      "application/json",
+      "audio/mpeg",
+      "audio/wav",
+      "audio/x-wav",
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "video/mp4",
+      "video/webm",
+    ].includes(contentType) ||
+    contentType.length > 128 ||
+    body.byteLength > 5 * 1024 * 1024 * 1024
+  ) {
+    throw new Error("Unsupported media content type or file exceeds the 5 GiB limit.");
   }
 
   const key = getMediaObjectKey(userId, jobId, relativePath);
