@@ -12,6 +12,7 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const bucket = process.env.BRAHMA_MEDIA_BUCKET?.trim() || "brahma-private-media";
 const ffmpeg = process.env.BRAHMA_FFMPEG_PATH?.trim() || "ffmpeg";
+const ffprobe = process.env.BRAHMA_FFPROBE_PATH?.trim() || "ffprobe";
 const pollMs = Math.max(3000, Number(process.env.BRAHMA_RENDER_POLL_MS) || 8000);
 const root = path.resolve(process.env.BRAHMA_RENDER_WORKSPACE || path.join(tmpdir(), "brahma-desktop-render"));
 const workerId = os.hostname();
@@ -40,8 +41,38 @@ function run(command, args) {
     let stderr = "";
     child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-5000); });
     child.on("error", reject);
-    child.on("close", code => code === 0 ? resolve() : reject(new Error(`FFmpeg exited ${code}: ${stderr}`)));
+    child.on("close", code => code === 0 ? resolve() : reject(new Error(`${path.basename(command)} exited ${code}: ${stderr}`)));
   });
+}
+
+function capture(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", chunk => { stdout = (stdout + chunk.toString()).slice(-20000); });
+    child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-5000); });
+    child.on("error", reject);
+    child.on("close", code => code === 0 ? resolve(stdout) : reject(new Error(`${path.basename(command)} exited ${code}: ${stderr}`)));
+  });
+}
+
+async function validateMp4(filePath, expectedDuration) {
+  const raw = await capture(ffprobe, [
+    "-v", "error", "-show_entries", "format=format_name,duration",
+    "-show_entries", "stream=codec_type,codec_name", "-of", "json", filePath,
+  ]);
+  const metadata = JSON.parse(raw);
+  const formatNames = String(metadata.format?.format_name || "").split(",");
+  const duration = Number(metadata.format?.duration);
+  const streams = Array.isArray(metadata.streams) ? metadata.streams : [];
+  if (!formatNames.some(name => name === "mp4" || name === "mov") ||
+      !Number.isFinite(duration) || duration <= 0 ||
+      Math.abs(duration - expectedDuration) > Math.max(3, expectedDuration * 0.08) ||
+      !streams.some(stream => stream.codec_type === "video") ||
+      !streams.some(stream => stream.codec_type === "audio")) {
+    throw new Error("FFprobe validation failed: output must be a playable MP4 with audio/video and expected duration.");
+  }
 }
 
 function captionLines(value) {
@@ -141,7 +172,8 @@ async function render(job) {
     }
 
     const info = await (await import("node:fs/promises")).stat(finalPath);
-    if (!info.isFile() || info.size <= 0 || info.size > 5 * 1024 * 1024 * 1024) throw new Error("Final MP4 is empty or exceeds the upload size limit.");
+    if (!info.isFile() || info.size <= 0 || info.size > 512 * 1024 * 1024) throw new Error("Final MP4 is empty or exceeds the 512 MiB desktop upload limit.");
+    await validateMp4(finalPath, Number(manifest.totalDurationSeconds));
     await api("heartbeat", { jobId: job.id, progress: 95, stage: "uploading final video" });
     const outputBuffer = await readFile(finalPath);
     const { error: uploadError } = await supabase.storage.from(bucket).uploadToSignedUrl(grant.output.path, grant.output.token, outputBuffer, {
