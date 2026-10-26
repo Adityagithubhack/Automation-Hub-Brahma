@@ -7,7 +7,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
-import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getPexelsRuntimeForUser,
   PexelsRuntimeError,
@@ -353,9 +353,13 @@ export async function POST(request: NextRequest) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as VoiceManifest;
+    let manifest: VoiceManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    } catch {
+      await restoreMediaJobFile(user.id, jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
