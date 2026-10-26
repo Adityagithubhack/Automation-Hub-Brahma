@@ -131,9 +131,9 @@ async function render(job) {
   activeJobId = job.id;
   activeProgress = Math.max(1, Number(job.progress) || 1);
   activeStage = "starting desktop render";
-  await rm(workspace, { recursive: true, force: true });
-  await mkdir(workspace, { recursive: true });
   try {
+    await rm(workspace, { recursive: true, force: true });
+    await mkdir(workspace, { recursive: true });
     const grant = await api("grant-media", { jobId: job.id });
     const manifest = grant.manifest;
     const scenes = manifest.scenes;
