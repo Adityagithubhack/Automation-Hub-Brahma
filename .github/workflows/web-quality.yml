@@ -18,8 +18,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality:
-    name: TypeScript and lint (${{ matrix.os }})
+  typecheck:
+    name: TypeScript (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -45,6 +45,4 @@ jobs:
       - name: Type-check
         run: npx tsc --noEmit
 
-      - name: Existing lint baseline (non-blocking)
-        continue-on-error: true
-        run: npm run lint
+
