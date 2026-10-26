@@ -460,12 +460,39 @@ export async function POST(request: NextRequest) {
         scene.visualAsset &&
         !regenerateAll
       ) {
+        const relativePath = scene.visualAsset.relativePath;
+        const fileName = scene.visualAsset.fileName;
+        if (
+          typeof relativePath !== "string" ||
+          !relativePath.startsWith("visuals/") ||
+          relativePath.includes("\\") ||
+          relativePath.split("/").some(
+            (segment) =>
+              !segment ||
+              segment === "." ||
+              segment === ".." ||
+              segment.trim() !== segment
+          ) ||
+          typeof fileName !== "string" ||
+          path.posix.basename(relativePath) !== fileName
+        ) {
+          throw new Error("Invalid existing visual path in media manifest.");
+        }
+
+        const visualPath = path.join(jobDirectory, relativePath);
+        try {
+          await readFile(visualPath);
+        } catch {
+          await restoreMediaJobFile(
+            user.id,
+            jobId,
+            relativePath,
+            visualPath,
+          );
+        }
+
         resolvedCount += 1;
-
-        credentialSources.add(
-          scene.visualAsset.provider
-        );
-
+        credentialSources.add(scene.visualAsset.provider);
         continue;
       }
 
