@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CODE_TTL_SECONDS = 5 * 60;
-const CODE_PATTERN = /^\d{6}$/;
+const CODE_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 
 function hashSecret(value: string) {
   return createHash("sha256").update(value).digest("hex");
