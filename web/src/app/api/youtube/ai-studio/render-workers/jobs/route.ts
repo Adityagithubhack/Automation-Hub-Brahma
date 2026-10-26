@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
       // A conditional update below prevents two devices claiming the same job.
       const now = new Date().toISOString();
       const staleBefore = new Date(Date.now() - 2 * 60 * 1000).toISOString();
-      const staleFilter = `and(status.eq.processing,heartbeat_at.lt.${staleBefore}),and(status.eq.processing,heartbeat_at.is.null)`;
+      const staleFilter = `and(status.eq.processing,worker_id.like.desktop:*,heartbeat_at.lt.${staleBefore}),and(status.eq.processing,worker_id.like.desktop:*,heartbeat_at.is.null)`;
 
       const { error: exhaustedError } = await admin
         .from("youtube_ai_render_jobs")
@@ -72,6 +72,7 @@ export async function POST(request: NextRequest) {
         })
         .eq("user_id", device.user_id)
         .eq("status", "processing")
+        .like("worker_id", "desktop:%")
         .filter("attempt_count", "gte", 5)
         .or(staleFilter);
       if (exhaustedError) throw exhaustedError;
