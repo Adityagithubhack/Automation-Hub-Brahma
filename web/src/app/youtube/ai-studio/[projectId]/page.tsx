@@ -3518,14 +3518,13 @@ export default function YouTubeAIStudioProjectPage() {
       setVideoRenderResult(null);
 
       const response = await fetch(
-        "/api/youtube/ai-studio/render-jobs",
+        "/api/youtube/ai-studio/render-video",
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            projectId: project.id,
             jobId: voiceoverResult.jobId,
             forceRerender: Boolean(videoRenderResult),
             renderRequestId: crypto.randomUUID(),
@@ -3536,43 +3535,15 @@ export default function YouTubeAIStudioProjectPage() {
         }
       );
 
-      const queued = await response.json();
+      const data = await response.json();
       if (!response.ok) {
-        throw new Error(queued?.error || "Could not queue video rendering.");
-      }
-      if (!queued?.id) {
-        throw new Error("The render queue returned an invalid job.");
+        throw new Error(data?.error || "Video rendering failed.");
       }
 
-      // Rendering is performed by a durable worker; keep the UI request
-      // independent from FFmpeg runtime and serverless request time limits.
-      while (true) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 2000));
-        const statusResponse = await fetch(
-          `/api/youtube/ai-studio/render-jobs?id=${encodeURIComponent(queued.id)}`,
-          { cache: "no-store" }
-        );
-        const status = await statusResponse.json();
-        if (!statusResponse.ok) {
-          throw new Error(status?.error || "Could not read render job status.");
-        }
-
-        if (status.status === "succeeded") {
-          if (!status.result) {
-            throw new Error("Render worker completed without a video result.");
-          }
-          setVideoRenderResult(status.result);
-          setProject((current) =>
-            current
-              ? { ...current, render_result: status.result }
-              : current
-          );
-          break;
-        }
-        if (status.status === "failed" || status.status === "cancelled") {
-          throw new Error(status.error_message || "Video rendering failed.");
-        }
-      }
+      setVideoRenderResult(data);
+      setProject((current) =>
+        current ? { ...current, render_result: data } : current
+      );
     } catch (error) {
       setVideoRenderError(
         error instanceof Error ? error.message : "Video rendering failed."
