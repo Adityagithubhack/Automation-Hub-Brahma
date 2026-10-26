@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         manifest,
         assets,
-        output: { path: "final-video.mp4", signedUrl: upload.signedUrl, token: upload.token },
+        output: { path: outputPath, relativePath: "final-video.mp4", token: upload.token },
         expiresInSeconds: 300,
       });
     }
