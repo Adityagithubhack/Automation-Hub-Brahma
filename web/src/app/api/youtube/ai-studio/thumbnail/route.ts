@@ -721,10 +721,8 @@ export async function DELETE(
       // already missing is fine
     }
 
-    const {
-      thumbnail: _thumbnail,
-      ...restManifest
-    } = manifest;
+    const restManifest = { ...manifest };
+    delete restManifest.thumbnail;
 
     await writeFile(
       manifestPath,
