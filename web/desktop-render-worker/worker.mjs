@@ -65,6 +65,14 @@ function run(command, args) {
   });
 }
 
+let activeThreadLimit = Math.max(1, os.availableParallelism());
+
+function runFfmpeg(args) {
+  const outputArgs = [...args];
+  outputArgs.splice(Math.max(0, outputArgs.length - 1), 0, "-threads", String(activeThreadLimit));
+  return run(ffmpeg, outputArgs);
+}
+
 function capture(command, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -131,6 +139,9 @@ async function render(job) {
   activeJobId = job.id;
   activeProgress = Math.max(1, Number(job.progress) || 1);
   activeStage = "starting desktop render";
+  const requestedLimit = Number(job.resourceLimitPercent);
+  const resourceLimitPercent = Number.isFinite(requestedLimit) ? Math.max(10, Math.min(100, Math.round(requestedLimit))) : 50;
+  activeThreadLimit = Math.max(1, Math.ceil(os.availableParallelism() * resourceLimitPercent / 100));
   try {
     await rm(workspace, { recursive: true, force: true });
     await mkdir(workspace, { recursive: true });
@@ -163,7 +174,7 @@ async function render(job) {
       const outputPath = path.join(renderDir, sceneName);
       await makeCaption(captionPath, scene.caption?.trim() || String(scene.narration || "").split(/\s+/).slice(0, 9).join(" "));
       const duration = Number(scene.durationSeconds);
-      await run(ffmpeg, [
+      await runFfmpeg([
         "-y", "-stream_loop", "-1", "-i", visualPath, "-i", audioPath, "-loop", "1", "-i", captionPath,
         "-filter_complex",
         `[0:v]scale=2048:1152:force_original_aspect_ratio=increase,crop=2048:1152,zoompan=z='min(zoom+0.00035,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30,setsar=1,fade=t=in:st=0:d=0.20,fade=t=out:st=${Math.max(0, duration - 0.20).toFixed(3)}:d=0.20[base];[base][2:v]overlay=(W-w)/2:H-h-90[v];[1:a]volume=1.0[voice]`,
@@ -179,7 +190,7 @@ async function render(job) {
     await writeFile(concatFile, rendered.map(name => `file '${name}'`).join("\n") + "\n");
     const concatenated = path.join(renderDir, "concatenated-video.mp4");
     const finalPath = path.join(workspace, "final-video.mp4");
-    await run(ffmpeg, ["-y", "-f", "concat", "-safe", "0", "-i", concatFile, "-c", "copy", "-movflags", "+faststart", concatenated]);
+    await runFfmpeg(["-y", "-f", "concat", "-safe", "0", "-i", concatFile, "-c", "copy", "-movflags", "+faststart", concatenated]);
     await reportProgress(job.id, 90, "mixing final audio");
 
     const voiceGain = Math.max(0, Math.min(100, Math.round(job.payload?.voiceVolumePercent ?? 100))) / 100;
@@ -187,11 +198,11 @@ async function render(job) {
     if (manifest.bgm?.enabled) {
       const bgmPath = path.join(workspace, "bgm", "background.wav");
       const total = Math.max(0.1, Number(manifest.totalDurationSeconds));
-      await run(ffmpeg, ["-y", "-i", concatenated, "-stream_loop", "-1", "-i", bgmPath,
+      await runFfmpeg(["-y", "-i", concatenated, "-stream_loop", "-1", "-i", bgmPath,
         "-filter_complex", `[0:a]volume=${voiceGain.toFixed(4)}[voice];[1:a]volume=${musicGain.toFixed(4)},afade=t=in:st=0:d=1.5,afade=t=out:st=${Math.max(0,total-2).toFixed(3)}:d=2[bgm];[voice][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`,
         "-map", "0:v:0", "-map", "[aout]", "-t", total.toFixed(3), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", finalPath]);
     } else {
-      await run(ffmpeg, ["-y", "-i", concatenated, "-filter:a", `volume=${voiceGain.toFixed(4)}`, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", finalPath]);
+      await runFfmpeg(["-y", "-i", concatenated, "-filter:a", `volume=${voiceGain.toFixed(4)}`, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", finalPath]);
     }
 
     const info = await (await import("node:fs/promises")).stat(finalPath);
