@@ -52,3 +52,30 @@ attempt limit.
 A queue with no running worker remains in `queued` status. Do not merge/deploy
 this change as production-ready until the migration and worker are deployed and
 the end-to-end checks above pass.
+
+## Docker deployment
+
+The repository includes `Dockerfile.render-worker` and
+`docker-compose.render-worker.yml`. On a persistent Linux host with Docker
+Compose installed, create `.env.render-worker` in the `web/` directory (never
+commit this file) containing:
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=YOUR_SERVICE_ROLE_KEY
+BRAHMA_RENDER_WORKER_ID=brahma-render-worker-1
+BRAHMA_RENDER_POLL_MS=5000
+BRAHMA_MEDIA_BUCKET=brahma-private-media
+```
+
+Replace placeholders on the host only; never paste the service-role key into
+chat or commit it. Then run:
+
+```sh
+docker compose -f docker-compose.render-worker.yml up -d --build
+docker compose -f docker-compose.render-worker.yml logs -f
+```
+
+The Compose service uses `restart: unless-stopped` and a named workspace volume.
+Keep the host firewall restrictive; this worker does not need an inbound public
+port. Configure backups/monitoring and sufficient disk before production use.
