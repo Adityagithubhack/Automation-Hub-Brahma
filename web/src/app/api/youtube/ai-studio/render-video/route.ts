@@ -312,12 +312,23 @@ export async function POST(request: NextRequest) {
         await restoreMediaJobFile(user.id, jobId, audioRelativePath, path.join(jobDirectory, audioRelativePath));
       }
 
-      const visualFileName = `scene-${String(scene.sceneNumber).padStart(3, "0")}.mp4`;
-      const visualRelativePath = `visuals/${visualFileName}`;
-      try {
-        await readFile(path.join(jobDirectory, visualRelativePath));
-      } catch {
-        await restoreMediaJobFile(user.id, jobId, visualRelativePath, path.join(jobDirectory, visualRelativePath));
+      const visualRelativePath = scene.visualAsset?.relativePath;
+      if (visualRelativePath) {
+        // Only restore a visual declared in the trusted manifest. Avoid
+        // guessing filenames because creator overrides may use other paths.
+        if (
+          !visualRelativePath.startsWith("visuals/") ||
+          visualRelativePath.includes("..") ||
+          path.isAbsolute(visualRelativePath)
+        ) {
+          throw new Error("Invalid visual asset path in media manifest.");
+        }
+        const visualPath = path.join(jobDirectory, visualRelativePath);
+        try {
+          await readFile(visualPath);
+        } catch {
+          await restoreMediaJobFile(user.id, jobId, visualRelativePath, visualPath);
+        }
       }
     }
 
