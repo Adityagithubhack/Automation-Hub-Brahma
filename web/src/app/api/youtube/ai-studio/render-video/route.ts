@@ -305,6 +305,15 @@ export async function POST(request: NextRequest) {
     // Restore source assets from durable storage when this request lands
     // on a different serverless instance than the generation requests.
     for (const scene of manifest.scenes) {
+      // Manifest data is persisted outside this request and must not be allowed
+      // to escape the isolated job directory when restored to local disk.
+      if (
+        typeof scene.fileName !== "string" ||
+        !/^scene-\d{3}\.mp3$/.test(scene.fileName)
+      ) {
+        throw new Error("Invalid audio filename in media manifest.");
+      }
+
       const audioRelativePath = `audio/${scene.fileName}`;
       try {
         await readFile(path.join(jobDirectory, audioRelativePath));
@@ -314,12 +323,20 @@ export async function POST(request: NextRequest) {
 
       const visualRelativePath = scene.visualAsset?.relativePath;
       if (visualRelativePath) {
-        // Only restore a visual declared in the trusted manifest. Avoid
-        // guessing filenames because creator overrides may use other paths.
+        // Only restore a visual declared in the manifest, after rejecting
+        // traversal, absolute paths, and alternate-platform separators.
+        const visualSegments = visualRelativePath.split("/");
         if (
           !visualRelativePath.startsWith("visuals/") ||
-          visualRelativePath.includes("..") ||
-          path.isAbsolute(visualRelativePath)
+          visualRelativePath.includes("\\") ||
+          path.isAbsolute(visualRelativePath) ||
+          visualSegments.some(
+            (segment) =>
+              !segment ||
+              segment === "." ||
+              segment === ".." ||
+              segment.trim() !== segment
+          )
         ) {
           throw new Error("Invalid visual asset path in media manifest.");
         }
@@ -333,6 +350,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (manifest.bgm?.enabled && manifest.bgm.relativePath) {
+      if (manifest.bgm.relativePath !== "bgm/background.wav") {
+        throw new Error("Invalid background music path in media manifest.");
+      }
       try {
         await readFile(path.join(jobDirectory, "bgm", "background.wav"));
       } catch {
