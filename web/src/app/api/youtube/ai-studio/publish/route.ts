@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+import { restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getVideoJobDirectory,
 } from "@/lib/youtube/media-storage";
@@ -272,12 +273,13 @@ export async function POST(request: Request) {
         "manifest.json"
       );
 
-    const manifest = JSON.parse(
-      await readFile(
-        manifestPath,
-        "utf8"
-      )
-    ) as JobManifest;
+    let manifest: JobManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    } catch {
+      await restoreMediaJobFile(user.id, jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -313,6 +315,13 @@ export async function POST(request: Request) {
         jobDirectory,
         "final-video.mp4"
       );
+
+    try {
+      await stat(finalVideoPath);
+    } catch {
+      // Final render may have been created by another serverless instance.
+      await restoreMediaJobFile(user.id, jobId, "final-video.mp4", finalVideoPath);
+    }
 
     const fileStats =
       await stat(finalVideoPath);
