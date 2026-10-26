@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
@@ -43,7 +43,7 @@ export async function POST() {
     let code = "";
     let inserted = false;
     for (let attempt = 0; attempt < 5 && !inserted; attempt++) {
-      code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+      code = randomBytes(24).toString("base64url");
       const { error: insertError } = await admin
         .from("youtube_ai_render_worker_pairings")
         .insert({
