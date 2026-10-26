@@ -142,8 +142,6 @@ export async function GET(request: NextRequest) {
     }
 
     let mediaPath: string;
-    let contentType: string;
-    let downloadName: string;
 
     if (requestedStem === "voice") {
       mediaPath = path.join(
@@ -152,9 +150,6 @@ export async function GET(request: NextRequest) {
         "concatenated-video.mp4"
       );
 
-      contentType = "video/mp4";
-      downloadName =
-        "brahma-live-voice-preview.mp4";
     } else if (
       requestedStem === "music"
     ) {
@@ -174,9 +169,6 @@ export async function GET(request: NextRequest) {
         "background.wav"
       );
 
-      contentType = "audio/wav";
-      downloadName =
-        "brahma-live-music-preview.wav";
     } else {
       const safeFileName =
         path.basename(
@@ -201,9 +193,6 @@ export async function GET(request: NextRequest) {
         "final-video.mp4"
       );
 
-      contentType = "video/mp4";
-      downloadName =
-        "final-video.mp4";
     }
 
     try {
