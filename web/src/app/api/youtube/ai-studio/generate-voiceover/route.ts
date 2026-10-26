@@ -15,7 +15,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
-import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getOptionalElevenLabsRuntimeForUser,
 } from "@/lib/ai-providers/elevenlabs-runtime";
@@ -300,16 +300,35 @@ export async function POST(request: Request) {
             )
           ) as ExistingVoiceManifest;
       } catch {
-        return NextResponse.json(
-          {
-            error:
-              "The visual replacement media job is no longer available.",
-          },
-          { status: 404 }
-        );
+        // The job may be on another serverless instance; recover its manifest
+        // from private storage before deciding that the job no longer exists.
+        try {
+          const manifestPath = path.join(
+            getVideoJobDirectory(requestedExistingJobId),
+            "manifest.json"
+          );
+          await restoreMediaJobFile(
+            user.id,
+            requestedExistingJobId,
+            "manifest.json",
+            manifestPath
+          );
+          existingManifest = JSON.parse(
+            await readFile(manifestPath, "utf8")
+          ) as ExistingVoiceManifest;
+        } catch {
+          return NextResponse.json(
+            {
+              error:
+                "The visual replacement media job is no longer available.",
+            },
+            { status: 404 }
+          );
+        }
       }
 
       if (
+        !existingManifest ||
         existingManifest.jobId !==
           requestedExistingJobId ||
         existingManifest.userId !==
