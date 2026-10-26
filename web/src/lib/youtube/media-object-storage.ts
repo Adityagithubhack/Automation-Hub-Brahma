@@ -1,4 +1,7 @@
+import path from "node:path";
+
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getVideoJobDirectory } from "@/lib/youtube/media-storage";
 
 const DEFAULT_BUCKET = "brahma-private-media";
 const MAX_OBJECT_BYTES = 5 * 1024 * 1024 * 1024;
@@ -239,11 +242,27 @@ export async function restoreMediaJobFile(
   relativePath: string,
   destinationPath: string,
 ) {
+  const jobDirectory = path.resolve(getVideoJobDirectory(jobId));
+  const resolvedDestination = path.resolve(destinationPath);
+  const relativeDestination = path.relative(
+    jobDirectory,
+    resolvedDestination,
+  );
+
+  if (
+    !relativeDestination ||
+    relativeDestination === "." ||
+    relativeDestination === ".." ||
+    relativeDestination.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relativeDestination)
+  ) {
+    throw new Error("Media restore destination must be inside the job directory.");
+  }
+
   const { mkdir, writeFile } = await import("node:fs/promises");
-  const path = await import("node:path");
   const body = await downloadMediaObject(userId, jobId, relativePath);
-  await mkdir(path.dirname(destinationPath), { recursive: true });
-  await writeFile(destinationPath, body, { flag: "w" });
+  await mkdir(path.dirname(resolvedDestination), { recursive: true });
+  await writeFile(resolvedDestination, body, { flag: "w" });
   return body.byteLength;
 }
 
