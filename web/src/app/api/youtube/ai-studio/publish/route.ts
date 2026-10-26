@@ -500,6 +500,15 @@ export async function POST(request: Request) {
       );
 
     try {
+      await stat(thumbnailPath);
+    } catch {
+      // A thumbnail is optional; restore it only when one was persisted.
+      if (manifest && "thumbnail" in manifest && manifest.thumbnail) {
+        await restoreMediaJobFile(user.id, jobId, "thumbnail/thumbnail.jpg", thumbnailPath);
+      }
+    }
+
+    try {
       const thumbnailStats =
         await stat(thumbnailPath);
 
