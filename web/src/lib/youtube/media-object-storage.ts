@@ -1,0 +1,130 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+
+const DEFAULT_BUCKET = "brahma-private-media";
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function getBucketName() {
+  return process.env.BRAHMA_MEDIA_BUCKET?.trim() || DEFAULT_BUCKET;
+}
+
+function normalizeRelativePath(relativePath: string) {
+  const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const segments = normalized.split("/");
+  if (
+    !normalized ||
+    segments.some((segment) => !segment || segment === "." || segment === "..") ||
+    normalized.includes("\\0")
+  ) {
+    throw new Error("Invalid media object path.");
+  }
+  return normalized;
+}
+
+/**
+ * All media objects are namespaced by authenticated user and job.
+ * Never accept a raw bucket key from a client request.
+ */
+export function getMediaObjectKey(
+  userId: string,
+  jobId: string,
+  relativePath: string,
+) {
+  if (!UUID_PATTERN.test(userId) || !UUID_PATTERN.test(jobId)) {
+    throw new Error("Invalid media owner or job ID.");
+  }
+
+  return `${userId}/${jobId}/${normalizeRelativePath(relativePath)}`;
+}
+
+export async function uploadMediaObject(
+  userId: string,
+  jobId: string,
+  relativePath: string,
+  body: Buffer | Uint8Array,
+  contentType: string,
+) {
+  if (!contentType || contentType.length > 128) {
+    throw new Error("A valid media content type is required.");
+  }
+
+  const key = getMediaObjectKey(userId, jobId, relativePath);
+  const { data, error } = await createAdminClient()
+    .storage
+    .from(getBucketName())
+    .upload(key, body, {
+      contentType,
+      upsert: true,
+      cacheControl: "3600",
+    });
+
+  if (error) {
+    throw new Error(`Media upload failed: ${error.message}`);
+  }
+
+  return { key: data.path, bucket: getBucketName() };
+}
+
+export async function downloadMediaObject(
+  userId: string,
+  jobId: string,
+  relativePath: string,
+) {
+  const key = getMediaObjectKey(userId, jobId, relativePath);
+  const { data, error } = await createAdminClient()
+    .storage
+    .from(getBucketName())
+    .download(key);
+
+  if (error) {
+    throw new Error(`Media download failed: ${error.message}`);
+  }
+
+  return Buffer.from(await data.arrayBuffer());
+}
+
+export async function removeMediaObjects(
+  userId: string,
+  jobId: string,
+  relativePaths: string[],
+) {
+  if (relativePaths.length === 0) return;
+
+  const keys = relativePaths.map((relativePath) =>
+    getMediaObjectKey(userId, jobId, relativePath)
+  );
+  const { error } = await createAdminClient()
+    .storage
+    .from(getBucketName())
+    .remove(keys);
+
+  if (error) {
+    throw new Error(`Media removal failed: ${error.message}`);
+  }
+}
+
+export async function createMediaDownloadUrl(
+  userId: string,
+  jobId: string,
+  relativePath: string,
+  expiresInSeconds = 300,
+) {
+  if (
+    !Number.isInteger(expiresInSeconds) ||
+    expiresInSeconds < 1 ||
+    expiresInSeconds > 3600
+  ) {
+    throw new Error("Media URL expiry must be between 1 and 3600 seconds.");
+  }
+
+  const key = getMediaObjectKey(userId, jobId, relativePath);
+  const { data, error } = await createAdminClient()
+    .storage
+    .from(getBucketName())
+    .createSignedUrl(key, expiresInSeconds, { download: false });
+
+  if (error) {
+    throw new Error(`Media URL creation failed: ${error.message}`);
+  }
+
+  return data.signedUrl;
+}
