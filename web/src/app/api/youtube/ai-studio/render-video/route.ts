@@ -10,6 +10,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -263,9 +264,15 @@ export async function POST(request: NextRequest) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as VoiceManifest;
+    let manifest: VoiceManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    } catch {
+      // Serverless instances do not share local disks; restore the manifest
+      // from the authenticated user's private object namespace.
+      await restoreMediaJobFile(user.id, jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -293,6 +300,33 @@ export async function POST(request: NextRequest) {
         { error: "Approved AI Studio project not found." },
         { status: 404 }
       );
+    }
+
+    // Restore source assets from durable storage when this request lands
+    // on a different serverless instance than the generation requests.
+    for (const scene of manifest.scenes) {
+      const audioRelativePath = `audio/${scene.fileName}`;
+      try {
+        await readFile(path.join(jobDirectory, audioRelativePath));
+      } catch {
+        await restoreMediaJobFile(user.id, jobId, audioRelativePath, path.join(jobDirectory, audioRelativePath));
+      }
+
+      const visualFileName = `scene-${String(scene.sceneNumber).padStart(3, "0")}.mp4`;
+      const visualRelativePath = `visuals/${visualFileName}`;
+      try {
+        await readFile(path.join(jobDirectory, visualRelativePath));
+      } catch {
+        await restoreMediaJobFile(user.id, jobId, visualRelativePath, path.join(jobDirectory, visualRelativePath));
+      }
+    }
+
+    if (manifest.bgm?.enabled && manifest.bgm.relativePath) {
+      try {
+        await readFile(path.join(jobDirectory, "bgm", "background.wav"));
+      } catch {
+        await restoreMediaJobFile(user.id, jobId, manifest.bgm.relativePath, path.join(jobDirectory, "bgm", "background.wav"));
+      }
     }
 
     if (!manifest.scenes.length) {
@@ -573,6 +607,21 @@ export async function POST(request: NextRequest) {
       manifestPath,
       JSON.stringify(updatedManifest, null, 2),
       "utf8"
+    );
+
+    // Store the completed MP4 and manifest so publishing can run on a
+    // different instance. Storage quota and serverless body limits still apply.
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      finalFileName,
+      await readFile(finalOutputPath),
+    );
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     const renderResult = {
