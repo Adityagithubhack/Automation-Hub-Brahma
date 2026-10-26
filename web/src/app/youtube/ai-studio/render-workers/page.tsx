@@ -37,7 +37,10 @@ export default function RenderWorkersPage() {
   }, []);
 
   useEffect(() => {
-    void loadDevices(false);
+    const timer = window.setTimeout(() => {
+      void loadDevices(false);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadDevices]);
 
   async function createPairingCode() {
