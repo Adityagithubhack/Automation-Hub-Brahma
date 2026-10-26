@@ -15,6 +15,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getOptionalElevenLabsRuntimeForUser,
 } from "@/lib/ai-providers/elevenlabs-runtime";
@@ -778,6 +779,23 @@ export async function POST(request: Request) {
       path.join(jobDirectory, "manifest.json"),
       JSON.stringify(manifest, null, 2),
       "utf8"
+    );
+
+    // Persist the manifest and generated narration before reporting success.
+    // This makes subsequent serverless requests independent of local disk.
+    for (const scene of generatedScenes) {
+      await persistMediaJobFile(
+        user.id,
+        jobId,
+        `audio/${scene.fileName}`,
+        await readFile(path.join(audioDirectory, scene.fileName)),
+      );
+    }
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(path.join(jobDirectory, "manifest.json")),
     );
 
     const voiceoverResult = {
