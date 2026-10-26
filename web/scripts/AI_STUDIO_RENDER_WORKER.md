@@ -1,0 +1,54 @@
+# AI Studio durable render worker
+
+The render queue requires the Supabase migration
+`supabase/migrations/20261026113000_create_durable_ai_studio_render_queue.sql`
+to be applied before the queue API is enabled. The worker must run on a persistent
+Linux host with FFmpeg installed; it is intentionally separate from the Next.js
+/Vercel request runtime.
+
+## Required environment
+
+Set these on the worker host (do not put the service-role key in browser/client
+environment variables):
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `BRAHMA_FFMPEG_PATH` (optional; defaults to `ffmpeg`)
+- `BRAHMA_MEDIA_BUCKET` (optional; defaults to `brahma-private-media`)
+- `BRAHMA_RENDER_WORKER_ID` (optional; should be unique per worker)
+- `BRAHMA_RENDER_WORKSPACE` (optional; defaults to an OS temporary directory)
+- `BRAHMA_RENDER_POLL_MS` (optional; defaults to 5000)
+
+The host needs enough local disk for the source assets, per-scene intermediates,
+and final MP4. Do not run multiple copies with the same worker ID. Keep the
+worker supervised by systemd, Docker restart policy, or an equivalent process
+manager so it resumes polling after a host reboot.
+
+## Run locally
+
+From `web/`, install the app dependencies and ensure FFmpeg is installed, then
+run:
+
+```sh
+npm run worker:render
+```
+
+The worker claims one queued job atomically, restores media from the private
+Supabase Storage bucket, renders scene clips and final audio, persists the final
+MP4 and manifest, and updates the project's render result. Worker leases are
+renewed while FFmpeg runs; stale jobs are retried up to the queue's configured
+attempt limit.
+
+## Release checklist
+
+1. Apply the queue migration in the intended Supabase project.
+2. Configure the server-only service-role key and private bucket on the worker.
+3. Start the worker and verify its startup log.
+4. Enqueue a short test render in AI Studio and confirm the queue status reaches
+   `succeeded`, the project has `render_result`, and the MP4 plays.
+5. Test a long render and a worker restart before treating 30-minute renders as
+   production-ready.
+
+A queue with no running worker remains in `queued` status. Do not merge/deploy
+this change as production-ready until the migration and worker are deployed and
+the end-to-end checks above pass.
