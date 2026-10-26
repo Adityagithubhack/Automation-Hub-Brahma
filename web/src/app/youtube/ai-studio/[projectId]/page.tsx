@@ -346,6 +346,17 @@ export default function YouTubeAIStudioProjectPage() {
   const [sourcePackageLoading, setSourcePackageLoading] = useState(false);
   const [sourcePackageError, setSourcePackageError] = useState("");
   const [sourcePackageNotice, setSourcePackageNotice] = useState("");
+  const [sourcePackageUrl, setSourcePackageUrl] = useState("");
+  const sourcePackageUrlRef = useRef("");
+
+  useEffect(() => {
+    return () => {
+      if (sourcePackageUrlRef.current) {
+        URL.revokeObjectURL(sourcePackageUrlRef.current);
+      }
+    };
+  }, []);
+  const [sourcePackageFileName, setSourcePackageFileName] = useState("");
   const [mediaClockNow, setMediaClockNow] =
     useState(() => Date.now());
   const [loading, setLoading] = useState(true);
@@ -4092,21 +4103,21 @@ export default function YouTubeAIStudioProjectPage() {
       });
 
       const objectUrl = URL.createObjectURL(zip);
-      const anchor = document.createElement("a");
       const safeProjectId = project.id.replace(/[^a-zA-Z0-9_-]/g, "_");
 
-      anchor.href = objectUrl;
-      anchor.download = `brahma-source-${safeProjectId}.zip`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      if (sourcePackageUrlRef.current) {
+        URL.revokeObjectURL(sourcePackageUrlRef.current);
+      }
+      sourcePackageUrlRef.current = objectUrl;
+
+      setSourcePackageFileName(`brahma-source-${safeProjectId}.zip`);
+      setSourcePackageUrl(objectUrl);
 
       const unavailableCount = remoteAssets.filter((asset) => !asset.blob).length;
       setSourcePackageNotice(
         unavailableCount
-          ? `ZIP created. ${unavailableCount} server asset(s) were unavailable or skipped; see export-manifest.json inside the ZIP.`
-          : "Source package created. Check export-manifest.json inside the ZIP.",
+          ? `ZIP is ready. ${unavailableCount} server asset(s) were unavailable or skipped; see export-manifest.json inside the ZIP.`
+          : "ZIP is ready. Tap the download link below.",
       );
     } catch (error) {
       setSourcePackageError(
@@ -4795,6 +4806,18 @@ export default function YouTubeAIStudioProjectPage() {
                 ? "Preparing source package..."
                 : "Download Source Package (.zip)"}
             </button>
+            {sourcePackageUrl && (
+              <p style={{ marginTop: "10px" }}>
+                <a
+                  href={sourcePackageUrl}
+                  download={sourcePackageFileName}
+                  className="primaryButton"
+                  style={{ display: "inline-block", textDecoration: "none" }}
+                >
+                  Tap to Download ZIP
+                </a>
+              </p>
+            )}
             {sourcePackageError && (
               <p role="alert" style={{ color: "#dc2626", marginTop: "10px" }}>
                 {sourcePackageError}
