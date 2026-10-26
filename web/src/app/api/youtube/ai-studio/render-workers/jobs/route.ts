@@ -46,6 +46,7 @@ export async function POST(request: NextRequest) {
       jobId?: string;
       progress?: number;
       stage?: string;
+      error?: string;
     };
     const admin = createAdminClient();
     const workerId = `desktop:${device.id}`;
@@ -147,6 +148,52 @@ export async function POST(request: NextRequest) {
         .eq("enabled", true)
         .is("revoked_at", null);
       return NextResponse.json({ ok: true, job: data });
+    }
+
+    if (body.action === "fail") {
+      const jobId = body.jobId?.trim() ?? "";
+      const message = body.error?.trim() || "Desktop render failed.";
+      if (!/^[0-9a-f-]{36}$/i.test(jobId) || message.length > 2000) {
+        return NextResponse.json({ error: "Invalid failure payload." }, { status: 400 });
+      }
+
+      const { data: current, error: readError } = await admin
+        .from("youtube_ai_render_jobs")
+        .select("id, attempt_count, max_attempts")
+        .eq("id", jobId)
+        .eq("user_id", device.user_id)
+        .eq("worker_id", workerId)
+        .eq("status", "processing")
+        .maybeSingle();
+      if (readError) throw readError;
+      if (!current) {
+        return NextResponse.json({ error: "Render lease is no longer active." }, { status: 409 });
+      }
+
+      const retry = current.attempt_count < current.max_attempts;
+      const now = new Date().toISOString();
+      const { data: failed, error: failError } = await admin
+        .from("youtube_ai_render_jobs")
+        .update({
+          status: retry ? "queued" : "failed",
+          stage: retry ? "retry queued" : "failed",
+          error_message: message.slice(0, 2000),
+          finished_at: retry ? null : now,
+          worker_id: null,
+          locked_at: null,
+          heartbeat_at: null,
+          updated_at: now,
+        })
+        .eq("id", jobId)
+        .eq("user_id", device.user_id)
+        .eq("worker_id", workerId)
+        .eq("status", "processing")
+        .select("id, status, attempt_count, max_attempts")
+        .maybeSingle();
+      if (failError) throw failError;
+      if (!failed) return NextResponse.json({ error: "Render lease changed before failure was recorded." }, { status: 409 });
+
+      return NextResponse.json({ ok: true, job: failed, retryScheduled: retry });
     }
 
     return NextResponse.json({ error: "Unsupported worker action." }, { status: 400 });
