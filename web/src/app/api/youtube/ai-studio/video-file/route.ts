@@ -7,6 +7,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 
 export const runtime = "nodejs";
 
@@ -73,9 +74,13 @@ export async function GET(request: NextRequest) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as VoiceManifest;
+    let manifest: VoiceManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    } catch {
+      await restoreMediaJobFile(user.id, jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -199,6 +204,18 @@ export async function GET(request: NextRequest) {
       contentType = "video/mp4";
       downloadName =
         "final-video.mp4";
+    }
+
+    try {
+      await stat(/* turbopackIgnore: true */ mediaPath);
+    } catch {
+      if (requestedStem === "music" && manifest.bgm?.relativePath) {
+        await restoreMediaJobFile(user.id, jobId, manifest.bgm.relativePath, mediaPath);
+      } else if (requestedStem !== "voice" && manifest.render?.fileName === "final-video.mp4") {
+        await restoreMediaJobFile(user.id, jobId, "final-video.mp4", mediaPath);
+      } else {
+        throw new Error("Requested preview media is not available in durable storage.");
+      }
     }
 
     const fileStats =
