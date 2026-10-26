@@ -49,7 +49,7 @@ npm start
 
 - Pairing UI and OS secure credential storage are not implemented.
 - Device/job API needs automated security tests, including pairing brute-force protection, concurrent claims, user isolation, revocation during active render, stale lease recovery, and upload-token scope.
-- Failure reporting/retry behavior needs completion and test coverage.
+- Failure reporting and bounded retry transitions are implemented, but need automated test coverage and validation against the live queue schema.
 - Resource-limit controls are stored but not yet enforced by the local FFmpeg process.
 - The worker currently buffers assets/output in memory; large-file streaming and robust disk-space limits are needed before production.
 - Validate the uploaded MP4 with FFprobe and a short playable E2E test on macOS and Windows.
