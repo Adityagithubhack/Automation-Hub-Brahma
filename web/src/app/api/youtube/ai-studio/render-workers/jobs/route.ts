@@ -1,0 +1,157 @@
+import { createHash } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function hashSecret(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function getCredential(request: NextRequest) {
+  const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(request.headers.get("authorization") ?? "");
+  return match?.[1] ?? null;
+}
+
+async function authenticateDevice(request: NextRequest) {
+  const credential = getCredential(request);
+  if (!credential) return null;
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("youtube_ai_render_worker_devices")
+    .select("id, user_id, enabled, revoked_at")
+    .eq("credential_hash", hashSecret(credential))
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data || !data.enabled || data.revoked_at) return null;
+  return data;
+}
+
+export async function POST(request: NextRequest) {
+  const device = await authenticateDevice(request).catch((error) => {
+    console.error("Render worker device authentication error:", error);
+    return null;
+  });
+  if (!device) {
+    return NextResponse.json({ error: "Device credential is invalid or revoked." }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json().catch(() => ({})) as {
+      action?: string;
+      jobId?: string;
+      progress?: number;
+      stage?: string;
+    };
+    const admin = createAdminClient();
+    const workerId = `desktop:${device.id}`;
+
+    if (body.action === "claim") {
+      // Read a candidate owned by this device's account, then atomically lease
+      // it only if it is still queued and its retry budget has not been used.
+      const { data: candidate, error: candidateError } = await admin
+        .from("youtube_ai_render_jobs")
+        .select("id, user_id, project_id, media_job_id, payload, status, attempt_count, max_attempts, created_at")
+        .eq("user_id", device.user_id)
+        .eq("status", "queued")
+        .lt("attempt_count", 5)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (candidateError) throw candidateError;
+      if (!candidate) return NextResponse.json({ job: null });
+
+      const now = new Date().toISOString();
+      const { data: leased, error: leaseError } = await admin
+        .from("youtube_ai_render_jobs")
+        .update({
+          status: "processing",
+          stage: "desktop worker starting",
+          progress: Math.max(1, candidate.progress ?? 0),
+          attempt_count: candidate.attempt_count + 1,
+          worker_id: workerId,
+          locked_at: now,
+          heartbeat_at: now,
+          started_at: candidate.started_at ?? now,
+          updated_at: now,
+        })
+        .eq("id", candidate.id)
+        .eq("user_id", device.user_id)
+        .eq("status", "queued")
+        .eq("attempt_count", candidate.attempt_count)
+        .lt("attempt_count", candidate.max_attempts)
+        .select("id, user_id, project_id, media_job_id, payload, status, progress, stage, attempt_count, max_attempts")
+        .maybeSingle();
+
+      if (leaseError) throw leaseError;
+      if (!leased) return NextResponse.json({ job: null });
+      await admin.from("youtube_ai_render_worker_devices")
+        .update({ last_seen_at: now })
+        .eq("id", device.id)
+        .eq("enabled", true)
+        .is("revoked_at", null);
+
+      // Media access is intentionally not included here. The follow-up
+      // media-grant API must validate the lease and issue job-scoped URLs.
+      return NextResponse.json({
+        job: {
+          id: leased.id,
+          projectId: leased.project_id,
+          mediaJobId: leased.media_job_id,
+          payload: leased.payload,
+          progress: leased.progress,
+          stage: leased.stage,
+          attempt: leased.attempt_count,
+        },
+        workerId,
+      });
+    }
+
+    if (body.action === "heartbeat") {
+      const jobId = body.jobId?.trim() ?? "";
+      const progress = body.progress;
+      const stage = body.stage?.trim() ?? "desktop rendering";
+      if (!/^[0-9a-f-]{36}$/i.test(jobId) ||
+          typeof progress !== "number" || !Number.isFinite(progress) ||
+          progress < 0 || progress > 99 || stage.length < 1 || stage.length > 120) {
+        return NextResponse.json({ error: "Invalid heartbeat payload." }, { status: 400 });
+      }
+
+      const now = new Date().toISOString();
+      const { data, error } = await admin
+        .from("youtube_ai_render_jobs")
+        .update({
+          heartbeat_at: now,
+          locked_at: now,
+          progress: Math.round(progress),
+          stage,
+          updated_at: now,
+        })
+        .eq("id", jobId)
+        .eq("user_id", device.user_id)
+        .eq("worker_id", workerId)
+        .eq("status", "processing")
+        .select("id, progress, stage")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) return NextResponse.json({ error: "Render lease is no longer active." }, { status: 409 });
+      await admin.from("youtube_ai_render_worker_devices")
+        .update({ last_seen_at: now })
+        .eq("id", device.id)
+        .eq("enabled", true)
+        .is("revoked_at", null);
+      return NextResponse.json({ ok: true, job: data });
+    }
+
+    return NextResponse.json({ error: "Unsupported worker action." }, { status: 400 });
+  } catch (error) {
+    console.error("Render worker job API error:", error);
+    return NextResponse.json({ error: "Could not process render worker request." }, { status: 500 });
+  }
+}
