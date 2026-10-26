@@ -1,0 +1,23 @@
+services:
+  brahma-render-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.render-worker
+    container_name: brahma-render-worker
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    env_file:
+      - .env.render-worker
+    environment:
+      BRAHMA_FFMPEG_PATH: ffmpeg
+      BRAHMA_RENDER_WORKSPACE: /var/lib/brahma-render-worker
+    volumes:
+      - brahma-render-workspace:/var/lib/brahma-render-worker
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  brahma-render-workspace:
