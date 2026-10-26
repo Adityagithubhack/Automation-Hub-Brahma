@@ -227,10 +227,10 @@ export async function GET(request: NextRequest) {
     const range = request.headers.get("range");
 
     const commonHeaders = {
-      "Content-Type": "video/mp4",
+      "Content-Type": contentType,
       "Accept-Ranges": "bytes",
       "Content-Disposition":
-        'inline; filename="final-video.mp4"',
+        "inline; filename=" + downloadName,
       "Cache-Control": "private, no-store",
     };
 
