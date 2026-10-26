@@ -209,9 +209,16 @@ export async function GET(request: NextRequest) {
     try {
       await stat(/* turbopackIgnore: true */ mediaPath);
     } catch {
-      if (requestedStem === "music" && manifest.bgm?.relativePath) {
+      if (requestedStem === "voice") {
+        await restoreMediaJobFile(
+          user.id,
+          jobId,
+          "render/concatenated-video.mp4",
+          mediaPath,
+        );
+      } else if (requestedStem === "music" && manifest.bgm?.relativePath === "bgm/background.wav") {
         await restoreMediaJobFile(user.id, jobId, manifest.bgm.relativePath, mediaPath);
-      } else if (requestedStem !== "voice" && manifest.render?.fileName === "final-video.mp4") {
+      } else if (requestedStem !== "music" && manifest.render?.fileName === "final-video.mp4") {
         await restoreMediaJobFile(user.id, jobId, "final-video.mp4", mediaPath);
       } else {
         throw new Error("Requested preview media is not available in durable storage.");
