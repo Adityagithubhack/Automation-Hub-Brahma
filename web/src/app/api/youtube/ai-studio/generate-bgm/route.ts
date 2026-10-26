@@ -316,6 +316,17 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!generatedWithElevenLabs && process.platform !== "darwin") {
+      return NextResponse.json(
+        {
+          error:
+            "Background music generation requires a connected ElevenLabs music provider on cloud deployments. The bundled Stable Audio fallback is Apple Silicon/macOS-only; connect ElevenLabs and retry.",
+          code: "CLOUD_MUSIC_PROVIDER_REQUIRED",
+        },
+        { status: 503 }
+      );
+    }
+
     if (!generatedWithElevenLabs) {
       await execFileAsync(
         sa3Path,
