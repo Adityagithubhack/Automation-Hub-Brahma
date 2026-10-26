@@ -40,4 +40,4 @@ jobs:
           npx tsc --noEmit
       - name: Lint render-worker API routes
         working-directory: web
-        run: npx eslint src/app/api/youtube/ai-studio/render-workers
+        run: npx eslint src/app/api/youtube/ai-studio/render-workers src/app/youtube/ai-studio/render-workers/page.tsx
