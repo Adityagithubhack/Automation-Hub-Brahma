@@ -258,12 +258,6 @@ export async function POST(request: Request) {
           : "edge-tts"
       );
 
-    const ffmpegPath =
-      process.env.BRAHMA_FFMPEG_PATH?.trim() ||
-      (process.platform === "darwin"
-        ? "/opt/homebrew/bin/ffmpeg"
-        : "ffmpeg");
-
     const ffprobePath =
       process.env.BRAHMA_FFPROBE_PATH?.trim() ||
       (process.platform === "darwin"
