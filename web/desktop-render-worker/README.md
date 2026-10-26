@@ -8,7 +8,7 @@ This is an experimental opt-in worker. It is not enabled in production and has n
 - FFmpeg and FFprobe installed and available on PATH (or set `BRAHMA_FFMPEG_PATH` and `BRAHMA_FFPROBE_PATH`)
 - A Brahma deployment with the render-worker API routes deployed
 - The device-enrollment database migration applied only after review/testing
-- A pairing flow to enroll a device and securely store the one-time device credential
+- The Brahma pairing page and `npm run pair` command to enroll a device. Secure OS credential-store integration is not implemented yet.
 
 ## Environment
 
@@ -25,7 +25,7 @@ BRAHMA_RENDER_POLL_MS=8000
 BRAHMA_RENDER_WORKSPACE=
 ```
 
-The Supabase publishable key is not a secret. Never put `SUPABASE_SERVICE_ROLE_KEY`, database credentials, or a server secret in this file. The device credential is sensitive and should be stored using the operating system's secure credential store before distributing a packaged app.
+The Supabase publishable key is not a secret. Never put `SUPABASE_SERVICE_ROLE_KEY`, database credentials, or a server secret in this file. The pairing CLI prints the device credential once. The worker currently reads it from `BRAHMA_DEVICE_CREDENTIAL`; retrieve it from your OS credential store when launching the worker. Do not persist it in `.env`, shell history, or source control. Secure-store integration and packaged-app launch integration remain release blockers.
 
 ## Local development
 
@@ -47,7 +47,7 @@ npm start
 
 ## Known release blockers
 
-- Pairing UI and OS secure credential storage are not implemented.
+- The pairing/device management UI and one-time pairing CLI exist. OS secure credential-store integration and packaged-app launch integration are not implemented.
 - Device/job API needs automated security tests, including concurrent claims, user isolation, revocation during active render, stale-lease recovery races, and upload-token scope. Pairing codes use 192 bits of random entropy and are single-use/short-lived; endpoint abuse protections still need review.
 - Failure reporting and bounded retry transitions are implemented, but need automated test coverage and validation against the deployed queue schema.
 - The per-device resource setting limits FFmpeg's configured encoder threads (a best-effort cap, not a strict CPU quota).
