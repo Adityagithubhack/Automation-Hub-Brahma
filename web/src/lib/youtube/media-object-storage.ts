@@ -13,7 +13,7 @@ function normalizeRelativePath(relativePath: string) {
   if (
     !normalized ||
     segments.some((segment) => !segment || segment === "." || segment === "..") ||
-    normalized.includes("\\0")
+    normalized.includes("\0")
   ) {
     throw new Error("Invalid media object path.");
   }
