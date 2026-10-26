@@ -55,7 +55,10 @@ export async function PATCH(request: NextRequest) {
     if (!body.deviceId || !/^[0-9a-f-]{36}$/i.test(body.deviceId)) {
       return NextResponse.json({ error: "Invalid device ID." }, { status: 400 });
     }
-    if (body.enabled === undefined &&
+    if (body.enabled !== undefined && typeof body.enabled !== "boolean") {
+      return NextResponse.json({ error: "Enabled must be a boolean." }, { status: 400 });
+    }
+    if (body.resourceLimitPercent !== undefined &&
         (typeof body.resourceLimitPercent !== "number" ||
          !Number.isInteger(body.resourceLimitPercent) ||
          body.resourceLimitPercent < 10 || body.resourceLimitPercent > 100)) {
@@ -65,6 +68,9 @@ export async function PATCH(request: NextRequest) {
     const patch: Record<string, unknown> = {};
     if (typeof body.enabled === "boolean") patch.enabled = body.enabled;
     if (typeof body.resourceLimitPercent === "number") patch.resource_limit_percent = body.resourceLimitPercent;
+    if (Object.keys(patch).length === 0) {
+      return NextResponse.json({ error: "Provide enabled or resourceLimitPercent to update." }, { status: 400 });
+    }
 
     const { data, error: updateError } = await createAdminClient()
       .from("youtube_ai_render_worker_devices")
