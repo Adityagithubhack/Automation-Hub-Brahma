@@ -33,6 +33,13 @@ jobs:
       - name: Verify dependency tree
         working-directory: web/desktop-render-worker
         run: npm ls --depth=0
+      - name: Install FFmpeg and FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Run synthetic MP4 render smoke test
+        working-directory: web/desktop-render-worker
+        run: npm run test:smoke
       - name: Type-check Brahma API and application
         working-directory: web
         run: |
