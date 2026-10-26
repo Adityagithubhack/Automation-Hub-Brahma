@@ -26,7 +26,9 @@ jobs:
         with:
           node-version: 22
       - name: Check worker JavaScript syntax
-        run: |\n          node --check web/desktop-render-worker/worker.mjs\n          node --check web/desktop-render-worker/pair.mjs
+        run: |
+          node --check web/desktop-render-worker/worker.mjs
+          node --check web/desktop-render-worker/pair.mjs
       - name: Install worker dependencies
         working-directory: web/desktop-render-worker
         run: npm install --no-audit --no-fund
