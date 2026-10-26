@@ -15,7 +15,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
-import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getOptionalElevenLabsRuntimeForUser,
 } from "@/lib/ai-providers/elevenlabs-runtime";
@@ -77,9 +77,13 @@ export async function POST(request: Request) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as JobManifest;
+    let manifest: JobManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    } catch {
+      await restoreMediaJobFile(user.id, body.jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    }
 
     if (
       manifest.jobId !== body.jobId ||
