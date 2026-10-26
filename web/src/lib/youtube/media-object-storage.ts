@@ -166,3 +166,53 @@ export async function createMediaDownloadUrl(
 
   return data.signedUrl;
 }
+
+
+/**
+ * Persist a completed local media job to private object storage.
+ * The caller must first authorize the user/project/job relationship.
+ * Paths are always relative to the job directory and are validated by
+ * getMediaObjectKey before any object is written.
+ */
+export async function uploadMediaJobFiles(
+  userId: string,
+  jobId: string,
+  files: Array<{ relativePath: string; body: Buffer | Uint8Array; contentType: string }>,
+) {
+  const uploaded: string[] = [];
+
+  for (const file of files) {
+    const result = await uploadMediaObject(
+      userId,
+      jobId,
+      file.relativePath,
+      file.body,
+      file.contentType,
+    );
+    uploaded.push(result.key);
+  }
+
+  return { bucket: getBucketName(), keys: uploaded };
+}
+
+/**
+ * Restore a known list of job files. Callers must obtain the relative paths
+ * from a validated server-side manifest, never directly from request input.
+ */
+export async function downloadMediaJobFiles(
+  userId: string,
+  jobId: string,
+  relativePaths: string[],
+) {
+  const uniquePaths = [...new Set(relativePaths)];
+  const files: Array<{ relativePath: string; body: Buffer }> = [];
+
+  for (const relativePath of uniquePaths) {
+    files.push({
+      relativePath: normalizeRelativePath(relativePath),
+      body: await downloadMediaObject(userId, jobId, relativePath),
+    });
+  }
+
+  return files;
+}
