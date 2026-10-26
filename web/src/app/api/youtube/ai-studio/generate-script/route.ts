@@ -8,7 +8,7 @@ import {
 } from "@/lib/ai-providers/groq-runtime";
 
 export const runtime = "nodejs";
-export const maxDuration = 600;
+export const maxDuration = 300;
 
 type GenerateScriptRequest = {
   projectId: string;

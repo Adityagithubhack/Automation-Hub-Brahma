@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getGroqRuntimeForUser } from "@/lib/ai-providers/groq-runtime";
 
 export const runtime = "nodejs";
-export const maxDuration = 900;
+export const maxDuration = 300;
 
 type ScriptSection = {
   heading: string;

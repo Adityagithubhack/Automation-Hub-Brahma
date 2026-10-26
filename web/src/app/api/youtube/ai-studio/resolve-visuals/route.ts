@@ -16,7 +16,7 @@ import {
 } from "@/lib/ai-providers/pixabay-runtime";
 
 export const runtime = "nodejs";
-export const maxDuration = 1800;
+export const maxDuration = 300;
 
 type ManifestScene = {
   sceneNumber: number;

@@ -39,7 +39,7 @@ const ALLOWED_VOICES = new Set([
 ]);
 
 export const runtime = "nodejs";
-export const maxDuration = 1800;
+export const maxDuration = 300;
 
 type Scene = {
   sceneNumber: number;
