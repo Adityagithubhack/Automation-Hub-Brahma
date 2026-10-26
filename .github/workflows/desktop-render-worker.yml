@@ -1,0 +1,45 @@
+name: Desktop Render Worker Checks
+
+on:
+  pull_request:
+    paths:
+      - "web/desktop-render-worker/**"
+      - "web/src/app/api/youtube/ai-studio/render-workers/**"
+      - "web/supabase/migrations/*render_worker*"
+      - ".github/workflows/desktop-render-worker.yml"
+  push:
+    branches:
+      - "feat/distributed-desktop-render-workers"
+    paths:
+      - "web/desktop-render-worker/**"
+      - "web/src/app/api/youtube/ai-studio/render-workers/**"
+      - "web/supabase/migrations/*render_worker*"
+      - ".github/workflows/desktop-render-worker.yml"
+
+jobs:
+  desktop-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/desktop-render-worker/package.json
+      - name: Check worker JavaScript syntax
+        run: node --check web/desktop-render-worker/worker.mjs
+      - name: Install worker dependencies
+        working-directory: web/desktop-render-worker
+        run: npm install --no-audit --no-fund
+      - name: Verify dependency tree
+        working-directory: web/desktop-render-worker
+        run: npm ls --depth=0
+      - name: Type-check Brahma API and application
+        working-directory: web
+        run: |
+          npm ci
+          npx tsc --noEmit
+      - name: Lint render-worker API routes
+        working-directory: web
+        run: npx eslint src/app/api/youtube/ai-studio/render-workers
