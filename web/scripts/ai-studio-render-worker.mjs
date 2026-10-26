@@ -38,7 +38,6 @@ async function downloadObject(userId, mediaJobId, relativePath, destination) {
   const { data, error } = await supabase.storage.from(bucket).download(key);
   if (error) throw new Error(`Unable to restore ${safe}: ${error.message}`);
   const resolved = path.resolve(destination);
-  const root = path.resolve(path.dirname(path.dirname(destination)));
   // All destinations passed by this worker are created below its isolated workspace.
   if (!resolved.startsWith(path.resolve(workspaceRoot) + path.sep)) {
     throw new Error("Worker destination escaped workspace.");
@@ -139,9 +138,9 @@ async function processJob(job) {
     const audioPath = path.join(mediaRoot, "audio", scene.fileName);
     const duration = Number(scene.durationSeconds);
     await run(ffmpeg, [
-      "-y", "-stream_loop", "-1", "-i", visualPath, "-i", audioPath,
+      "-y", "-stream_loop", "-1", "-i", visualPath, "-i", audioPath, "-loop", "1", "-i", captionPath,
       "-filter_complex",
-      `[0:v]scale=2048:1152:force_original_aspect_ratio=increase,crop=2048:1152,zoompan=z='min(zoom+0.00035,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30,setsar=1,fade=t=in:st=0:d=0.20,fade=t=out:st=${Math.max(0, duration - 0.20).toFixed(3)}:d=0.20,overlay=(W-w)/2:(H-h)/2[v];[1:a]volume=1.0[voice]`,
+      `[0:v]scale=2048:1152:force_original_aspect_ratio=increase,crop=2048:1152,zoompan=z='min(zoom+0.00035,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30,setsar=1,fade=t=in:st=0:d=0.20,fade=t=out:st=${Math.max(0, duration - 0.20).toFixed(3)}:d=0.20[base];[base][2:v]overlay=(W-w)/2:(H-h)/2[v];[1:a]volume=1.0[voice]`,
       "-map", "[v]", "-map", "[voice]", "-t", duration.toFixed(3),
       "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", sceneOutput,
