@@ -122,12 +122,18 @@ async function processJob(job) {
     throw new Error("Manifest total duration must be between 1 second and 30 minutes.");
   }
   const sceneNumbers = new Set();
+  let summedSceneDuration = 0;
   for (const scene of manifest.scenes) {
     if (!Number.isInteger(scene.sceneNumber) || scene.sceneNumber < 1 || scene.sceneNumber > 180 || sceneNumbers.has(scene.sceneNumber)) {
       throw new Error("Manifest contains an invalid or duplicate scene number.");
     }
     sceneNumbers.add(scene.sceneNumber);
+    if (!Number.isFinite(scene.durationSeconds) || scene.durationSeconds <= 0 || scene.durationSeconds > 1800) {
+      throw new Error(`Scene ${scene.sceneNumber} has invalid duration.`);
+    }
+    summedSceneDuration += scene.durationSeconds;
   }
+  if (summedSceneDuration > 1800.5) throw new Error("Combined scene duration exceeds the 30-minute render limit.");
 
   for (let i = 0; i < manifest.scenes.length; i++) {
     const scene = manifest.scenes[i];
@@ -239,12 +245,12 @@ async function loop() {
       activeStage = "starting worker";
       try {
         const result = await processJob(job);
-        const { error: doneError } = await supabase.from("youtube_ai_render_jobs").update({
+        const { data: doneRow, error: doneError } = await supabase.from("youtube_ai_render_jobs").update({
           status: "succeeded", progress: 100, stage: "complete", result,
           error_message: null, finished_at: new Date().toISOString(),
           heartbeat_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-        }).eq("id", job.id).eq("worker_id", workerId).eq("status", "processing");
-        if (doneError) throw new Error(`Could not mark job complete: ${doneError.message}`);
+        }).eq("id", job.id).eq("worker_id", workerId).eq("status", "processing").select("id").maybeSingle();
+        if (doneError || !doneRow) throw new Error(`Could not mark job complete: ${doneError?.message || "worker lease was lost"}`);
         activeJob = null;
         console.log(`Render job ${job.id} complete`);
       } catch (error) {
