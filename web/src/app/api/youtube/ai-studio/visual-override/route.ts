@@ -624,9 +624,22 @@ export async function DELETE(request: Request) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as JobManifest;
+    let manifest: JobManifest;
+    try {
+      manifest = JSON.parse(
+        await readFile(manifestPath, "utf8")
+      ) as JobManifest;
+    } catch {
+      await restoreMediaJobFile(
+        user.id,
+        jobId,
+        "manifest.json",
+        manifestPath,
+      );
+      manifest = JSON.parse(
+        await readFile(manifestPath, "utf8")
+      ) as JobManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
