@@ -307,6 +307,23 @@ export async function POST(request: Request) {
       canonicalFileName
     );
 
+    if (
+      scene.visualAsset &&
+      typeof scene.visualAsset.relativePath === "string" &&
+      scene.visualAsset.relativePath.startsWith("visuals/")
+    ) {
+      try {
+        await readFile(outputPath);
+      } catch {
+        await restoreMediaJobFile(
+          user.id,
+          jobId,
+          scene.visualAsset.relativePath,
+          outputPath,
+        );
+      }
+    }
+
     // Preserve the original Brahma/Pexels visual once.
     // Replace Again must never overwrite this backup.
     const currentProvider =
