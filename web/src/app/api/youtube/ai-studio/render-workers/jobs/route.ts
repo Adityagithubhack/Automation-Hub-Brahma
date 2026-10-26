@@ -22,7 +22,7 @@ async function authenticateDevice(request: NextRequest) {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("youtube_ai_render_worker_devices")
-    .select("id, user_id, enabled, revoked_at")
+    .select("id, user_id, enabled, revoked_at, resource_limit_percent")
     .eq("credential_hash", hashSecret(credential))
     .maybeSingle();
 
@@ -139,6 +139,7 @@ export async function POST(request: NextRequest) {
           progress: leased.progress,
           stage: leased.stage,
           attempt: leased.attempt_count,
+          resourceLimitPercent: device.resource_limit_percent ?? 50,
         },
         workerId,
       });
