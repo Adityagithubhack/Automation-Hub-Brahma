@@ -176,9 +176,14 @@ async function main() {
         try {
           await render(job);
         } catch (error) {
-          console.error(`Render job ${job.id} failed:`, error instanceof Error ? error.message : error);
-          // Failure reporting is intentionally left to the server endpoint;
-          // the job lease will expire and the retry policy will take over.
+          const message = (error instanceof Error ? error.message : String(error)).slice(0, 1800);
+          console.error(`Render job ${job.id} failed:`, message);
+          try {
+            const failure = await api("fail", { jobId: job.id, error: message });
+            console.error(`Render job ${job.id}: ${failure.retryScheduled ? "retry queued" : "marked failed"}.`);
+          } catch (reportError) {
+            console.error(`Could not report failure for render job ${job.id}:`, reportError instanceof Error ? reportError.message : reportError);
+          }
         }
         continue;
       }
