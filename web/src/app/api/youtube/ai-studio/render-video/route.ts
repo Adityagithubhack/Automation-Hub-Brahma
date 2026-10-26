@@ -12,7 +12,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
-export const maxDuration = 1800;
+export const maxDuration = 300;
 
 type VoiceManifest = {
   jobId: string;
