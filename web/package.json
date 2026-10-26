@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "cleanup:media": "node --env-file=.env.local scripts/cleanup-video-jobs.mjs",
-    "cleanup:media:delete": "node --env-file=.env.local scripts/cleanup-video-jobs.mjs --delete"
+    "cleanup:media:delete": "node --env-file=.env.local scripts/cleanup-video-jobs.mjs --delete",
+    "worker:render": "node scripts/ai-studio-render-worker.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
