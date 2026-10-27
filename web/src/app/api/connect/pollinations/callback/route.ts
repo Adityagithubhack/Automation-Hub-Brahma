@@ -55,7 +55,7 @@ export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
 
   const appUrl =
-    process.env.NEXT_PUBLIC_APP_URL ??
+    process.env.APP_URL ??
     requestUrl.origin;
 
   const clientId = process.env.POLLINATIONS_APP_KEY;

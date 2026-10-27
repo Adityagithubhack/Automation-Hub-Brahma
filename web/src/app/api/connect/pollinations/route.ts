@@ -16,7 +16,7 @@ function toBase64Url(value: Buffer) {
 
 export async function GET() {
   const clientId = process.env.POLLINATIONS_APP_KEY;
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  const appUrl = process.env.APP_URL;
 
   if (!clientId || !appUrl) {
     return NextResponse.json(

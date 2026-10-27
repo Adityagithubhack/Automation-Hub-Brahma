@@ -1046,7 +1046,7 @@ export async function tryOptionalTextProviders(
           ? {
               "HTTP-Referer":
                 process.env
-                  .NEXT_PUBLIC_APP_URL ??
+                  .APP_URL ??
                 "https://brahma.app",
               "X-OpenRouter-Title":
                 "Automation Hub Brahma",

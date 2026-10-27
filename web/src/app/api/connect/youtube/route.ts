@@ -7,7 +7,7 @@ export async function GET() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const clientId = process.env.GOOGLE_YOUTUBE_CLIENT_ID;
-  const redirectUri = `${process.env.NEXT_PUBLIC_APP_URL}/api/connect/youtube/callback`;
+  const redirectUri = `${process.env.APP_URL}/api/connect/youtube/callback`;
 
   if (!clientId) {
     return NextResponse.json(

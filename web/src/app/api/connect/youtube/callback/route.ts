@@ -43,7 +43,7 @@ export async function GET(request: Request) {
 
   const clientId = process.env.GOOGLE_YOUTUBE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_YOUTUBE_CLIENT_SECRET;
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  const appUrl = process.env.APP_URL;
 
   if (!clientId || !clientSecret || !appUrl) {
     return NextResponse.redirect(
