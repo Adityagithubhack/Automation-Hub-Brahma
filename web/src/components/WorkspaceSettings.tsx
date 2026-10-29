@@ -389,6 +389,21 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           <button type="button" className={styles.primary} disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save settings"}</button>
         </div>
       </div>
+
+      <div className={styles.legalPanel}>
+        <div>
+          <span className={styles.eyebrow}>LEGAL & POLICIES</span>
+          <h2>Transparency matters</h2>
+          <p className={styles.description}>
+            Review how Brahma handles your information and the terms for using the workspace.
+          </p>
+        </div>
+        <div className={styles.legalLinks}>
+          <a href="/privacy">Privacy Policy <span aria-hidden="true">↗</span></a>
+          <a href="/terms">Terms &amp; Conditions <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+
     </section>
   );
 }

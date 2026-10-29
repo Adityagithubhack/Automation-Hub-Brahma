@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import styles from "./LegalPage.module.css";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | Brahma",
@@ -11,15 +12,7 @@ const paragraphStyle = { marginTop: 10 };
 
 export default function PrivacyPage() {
   return (
-    <main
-      style={{
-        maxWidth: 860,
-        margin: "0 auto",
-        padding: "40px 24px 72px",
-        lineHeight: 1.8,
-        overflowWrap: "anywhere",
-      }}
-    >
+    <main className={styles.page}>
       <a href="/login">← Back to Brahma</a>
       <h1 style={{ marginTop: 24 }}>Privacy Policy</h1>
       <p><strong>Last updated:</strong> October 29, 2026</p>

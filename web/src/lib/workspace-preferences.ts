@@ -15,6 +15,7 @@ export const WORKSPACE_TABS = [
   "comments",
   "analytics",
   "settings",
+  "help-support",
 ] as const;
 
 export type WorkspaceTab = (typeof WORKSPACE_TABS)[number];

@@ -5,6 +5,7 @@ import ChannelAnalytics from "@/components/ChannelAnalytics";
 import BrahmaOverview from "@/components/BrahmaOverview";
 import BrahmaMark from "@/components/BrahmaMark";
 import WorkspaceSettings from "@/components/WorkspaceSettings";
+import HelpSupport from "@/components/HelpSupport";
 
 
 import { useEffect, useState } from "react";
@@ -6892,6 +6893,13 @@ export default function Home() {
           >
             <span>⚙</span>
             Settings
+          </button>
+          <button
+            className={`navItem ${activeTab === "help-support" ? "active" : ""}`}
+            onClick={() => setActiveTab("help-support")}
+          >
+            <span aria-hidden="true">?</span>
+            Help &amp; Support
           </button>
         </div>
 
@@ -15666,6 +15674,8 @@ export default function Home() {
         {activeTab === "settings" && (
           <WorkspaceSettings onNavigate={setActiveTab} />
         )}
+
+        {activeTab === "help-support" && <HelpSupport />}
 
       </main>
 
