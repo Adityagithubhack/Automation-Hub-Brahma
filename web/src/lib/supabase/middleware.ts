@@ -49,6 +49,7 @@ export async function updateSession(request: NextRequest) {
   const isOnboardingPage = pathname === "/onboarding";
   const isPasswordRecoveryPage = pathname === "/account/update-password";
   const isPublicAuthPath =
+    pathname === "/" ||
     pathname === "/auth/callback" ||
     pathname === "/api/auth/sign-in" ||
     pathname === "/forgot-password" ||
@@ -66,7 +67,7 @@ export async function updateSession(request: NextRequest) {
 
   // User is already logged in
   if (isLoginPage) {
-    return NextResponse.redirect(new URL("/", request.url));
+    return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
   // A completion marker is not enough on its own. Older accounts may have
@@ -116,8 +117,8 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Logged-in user with complete profile shouldn't stay on onboarding
-  if (profileComplete && isOnboardingPage) {
-    return NextResponse.redirect(new URL("/", request.url));
+  if (profileComplete && (isOnboardingPage || pathname === "/")) {
+    return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
 

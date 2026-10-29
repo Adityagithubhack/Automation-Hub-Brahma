@@ -117,7 +117,7 @@ export default function LoginPage() {
           return;
         }
 
-        window.location.assign("/");
+        window.location.assign("/dashboard");
         return;
       }
 
@@ -139,7 +139,7 @@ export default function LoginPage() {
         return;
       }
 
-      window.location.href = "/";
+      window.location.href = "/dashboard";
     } catch (caught) {
       console.error("Email auth request failed:", caught);
       setError(caught instanceof Error ? caught.message : "Something went wrong. Please try again.");
