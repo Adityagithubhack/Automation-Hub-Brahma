@@ -51,7 +51,9 @@ export async function updateSession(request: NextRequest) {
   const isPublicAuthPath =
     pathname === "/auth/callback" ||
     pathname === "/api/auth/sign-in" ||
-    pathname === "/forgot-password";
+    pathname === "/forgot-password" ||
+    pathname === "/privacy" ||
+    pathname === "/terms";
 
   // User is not logged in
   if (!user) {
