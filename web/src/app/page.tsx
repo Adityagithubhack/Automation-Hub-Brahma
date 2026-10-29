@@ -137,7 +137,7 @@ export default function PublicHomePage() {
         <div className="publicFooterLinks">
           <Link href="/privacy">Privacy Policy</Link>
           <Link href="/terms">Terms of Service</Link>
-          <a href="mailto:adityasingh5736789@gmail.com">Contact support</a>
+          <a href="mailto:automationhubbrahma@gmail.com">Contact support</a>
         </div>
         <span className="publicCopyright">© {new Date().getFullYear()} Brahma</span>
       </footer>
