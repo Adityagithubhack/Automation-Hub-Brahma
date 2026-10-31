@@ -646,7 +646,10 @@ export default function YouTubeAIStudioProjectPage() {
 
   const [videoRendering, setVideoRendering] =
     useState(false);
-
+  const [videoRenderProgress, setVideoRenderProgress] =
+    useState(0);
+  const [videoRenderStage, setVideoRenderStage] =
+    useState("queued");
 
   const [videoRenderError, setVideoRenderError] =
     useState("");
@@ -3514,6 +3517,8 @@ export default function YouTubeAIStudioProjectPage() {
 
     try {
       setVideoRendering(true);
+      setVideoRenderProgress(0);
+      setVideoRenderStage("queued");
       setVideoRenderError("");
       setVideoRenderResult(null);
 
@@ -3552,6 +3557,16 @@ export default function YouTubeAIStudioProjectPage() {
         if (!statusResponse.ok) {
           throw new Error(status?.error || "Could not read render job status.");
         }
+        setVideoRenderProgress(
+          typeof status.progress === "number"
+            ? Math.max(0, Math.min(100, status.progress))
+            : 0
+        );
+        setVideoRenderStage(
+          typeof status.stage === "string" && status.stage.trim()
+            ? status.stage
+            : status.status
+        );
         if (status.status === "succeeded") {
           if (!status.result) {
             throw new Error("Render worker completed without a video result.");
@@ -7438,6 +7453,54 @@ export default function YouTubeAIStudioProjectPage() {
                     </button>
                   </div>
                 )}
+
+              {videoRendering && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  style={{
+                    marginTop: "14px",
+                    padding: "14px 16px",
+                    border: "1px solid rgba(59,130,246,0.24)",
+                    borderRadius: "12px",
+                    background: "rgba(59,130,246,0.06)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      marginBottom: "8px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    <strong>{videoRenderStage}</strong>
+                    <strong>{videoRenderProgress}%</strong>
+                  </div>
+                  <div
+                    style={{
+                      height: "7px",
+                      overflow: "hidden",
+                      borderRadius: "999px",
+                      background: "rgba(127,127,127,0.2)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${videoRenderProgress}%`,
+                        height: "100%",
+                        borderRadius: "999px",
+                        background: "#3b82f6",
+                        transition: "width 300ms ease",
+                      }}
+                    />
+                  </div>
+                  <p style={{ margin: "8px 0 0", fontSize: "12px", opacity: 0.7 }}>
+                    You can keep this page open while Brahma renders your video.
+                  </p>
+                </div>
+              )}
 
               {videoRenderError && (
                 <div
