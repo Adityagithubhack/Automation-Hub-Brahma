@@ -227,8 +227,9 @@ async function processJob(job) {
     renderedAt, renderVersion, rerendered: job.payload?.forceRerender === true,
     audioMix: { voicePercent: Math.round(voiceGain * 100), musicPercent: manifest.bgm?.enabled ? Math.round(musicGain * 100) : 0 },
   };
-  // Preserve the existing thumbnail pointer; rendering the video must not
-  // invalidate a thumbnail that was already persisted with this media job.
+  // A rerender invalidates a thumbnail made for the previous video version,
+  // matching the synchronous renderer's behavior.
+  manifest.thumbnail = undefined;
   manifest.status = "render-ready";
   manifest.render = { fileName: "final-video.mp4", relativePath: "final-video.mp4", sceneCount: rendered.length, renderedAt, renderVersion, audioMix: result.audioMix };
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
