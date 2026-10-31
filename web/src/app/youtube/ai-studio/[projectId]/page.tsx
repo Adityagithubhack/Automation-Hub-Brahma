@@ -3674,7 +3674,7 @@ export default function YouTubeAIStudioProjectPage() {
         activeRenderResumeKeyRef.current = null;
         setVideoRendering(false);
       });
-  }, [project?.id, videoRendering, processRenderRequest]);
+  }, [project?.id, processRenderRequest]);
 
   const savedVoiceMixPercent =
     videoRenderResult?.audioMix
