@@ -18,7 +18,9 @@
     "next": "16.3.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "sharp": "^0.35.4"
+    "sharp": "^0.35.4",
+    "workflow": "^5.2.3",
+    "@vercel/sandbox": "^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^20",
