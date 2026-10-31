@@ -249,10 +249,6 @@ async function processJob(job) {
 
   assertLease();
   await heartbeat(job, 98, "saving project render result");
-  const { error: projectError } = await supabase.from("youtube_ai_projects")
-    .update({ render_result: result, updated_at: new Date().toISOString() })
-    .eq("id", job.project_id).eq("user_id", userId);
-  if (projectError) throw new Error(`Could not save render result: ${projectError.message}`);
   await rm(root, { recursive: true, force: true });
   return result;
 }
@@ -277,12 +273,14 @@ async function loop() {
       heartbeatInFlight = false;
       try {
         const result = await processJob(job);
-        const { data: doneRow, error: doneError } = await supabase.from("youtube_ai_render_jobs").update({
-          status: "succeeded", progress: 100, stage: "complete", result,
-          error_message: null, finished_at: new Date().toISOString(),
-          heartbeat_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-        }).eq("id", job.id).eq("worker_id", workerId).eq("status", "processing").select("id").maybeSingle();
-        if (doneError || !doneRow) throw new Error(`Could not mark job complete: ${doneError?.message || "worker lease was lost"}`);
+        assertLease();
+        const { data: completed, error: completionError } = await supabase.rpc(
+          "complete_youtube_ai_render_job",
+          { p_job_id: job.id, p_worker_id: workerId, p_result: result }
+        );
+        if (completionError || completed !== true) {
+          throw new Error(`Could not atomically complete render job: ${completionError?.message || "worker lease was lost"}`);
+        }
         activeJob = null;
         activeAbortController = null;
         activeLeaseError = null;
