@@ -3638,7 +3638,7 @@ export default function YouTubeAIStudioProjectPage() {
   }
 
   useEffect(() => {
-    if (!project?.id || videoRendering) return;
+    if (!project?.id) return;
 
     const storageKey = renderResumeStorageKey(project.id);
     if (activeRenderResumeKeyRef.current === storageKey) return;
@@ -3658,8 +3658,10 @@ export default function YouTubeAIStudioProjectPage() {
       renderPayload = JSON.parse(savedRequest);
     } catch {
       window.localStorage.removeItem(storageKey);
-      setVideoRenderError("Saved render recovery data was invalid and has been cleared.");
-      return;
+      const timer = window.setTimeout(() => {
+        setVideoRenderError("Saved render recovery data was invalid and has been cleared.");
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
 
     if (
@@ -3668,24 +3670,31 @@ export default function YouTubeAIStudioProjectPage() {
       !renderPayload.renderRequestId
     ) {
       window.localStorage.removeItem(storageKey);
-      setVideoRenderError("Saved render recovery data did not match this project.");
-      return;
+      const timer = window.setTimeout(() => {
+        setVideoRenderError("Saved render recovery data did not match this project.");
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
 
-    activeRenderResumeKeyRef.current = storageKey;
-    setVideoRendering(true);
-    setVideoRenderError("");
-    setVideoRenderStage("resuming render status");
-    void processRenderRequest(renderPayload, storageKey)
-      .catch((error) => {
-        setVideoRenderError(
-          error instanceof Error ? error.message : "Could not resume video rendering."
-        );
-      })
-      .finally(() => {
-        activeRenderResumeKeyRef.current = null;
-        setVideoRendering(false);
-      });
+    const timer = window.setTimeout(() => {
+      if (activeRenderResumeKeyRef.current === storageKey) return;
+      activeRenderResumeKeyRef.current = storageKey;
+      setVideoRendering(true);
+      setVideoRenderError("");
+      setVideoRenderStage("resuming render status");
+      void processRenderRequest(renderPayload, storageKey)
+        .catch((error) => {
+          setVideoRenderError(
+            error instanceof Error ? error.message : "Could not resume video rendering."
+          );
+        })
+        .finally(() => {
+          activeRenderResumeKeyRef.current = null;
+          setVideoRendering(false);
+        });
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [project?.id, processRenderRequest]);
 
   const savedVoiceMixPercent =
