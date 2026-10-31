@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useMemo,
   useEffect,
   useRef,
@@ -329,6 +330,10 @@ function appendYouTubeHashtags(
   return baseDescription
     ? `${baseDescription}\n\n${suffix}`
     : suffix.slice(0, 5000);
+}
+
+function renderResumeStorageKey(projectId: string) {
+  return `brahma-ai-studio-render:${projectId}`;
 }
 
 export default function YouTubeAIStudioProjectPage() {
@@ -3504,10 +3509,7 @@ export default function YouTubeAIStudioProjectPage() {
     }
   }
 
-  const renderResumeStorageKey = (projectId: string) =>
-    `brahma-ai-studio-render:${projectId}`;
-
-  async function processRenderRequest(
+  const processRenderRequest = useCallback(async (
     renderPayload: {
       projectId: string;
       jobId: string;
@@ -3517,7 +3519,7 @@ export default function YouTubeAIStudioProjectPage() {
       musicVolumePercent: number;
     },
     storageKey: string
-  ) {
+  ) => {
     const response = await fetch("/api/youtube/ai-studio/render-jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -3572,7 +3574,7 @@ export default function YouTubeAIStudioProjectPage() {
         throw new Error(status.error_message || "Video rendering failed.");
       }
     }
-  }
+  }, []);
 
   async function renderVideo() {
     if (
@@ -3672,7 +3674,7 @@ export default function YouTubeAIStudioProjectPage() {
         activeRenderResumeKeyRef.current = null;
         setVideoRendering(false);
       });
-  }, [project?.id]);
+  }, [project?.id, videoRendering, processRenderRequest]);
 
   const savedVoiceMixPercent =
     videoRenderResult?.audioMix
