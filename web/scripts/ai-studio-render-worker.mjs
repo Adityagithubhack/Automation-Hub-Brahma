@@ -48,11 +48,18 @@ async function downloadObject(userId, mediaJobId, relativePath, destination) {
 
 function run(command, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(command, args, {
+      stdio: ["ignore", "ignore", "pipe"],
+      signal: activeAbortController?.signal,
+    });
     let stderr = "";
     child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-6000); });
     child.on("error", reject);
-    child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`FFmpeg exited ${code}: ${stderr}`)));
+    child.on("close", (code) => {
+      if (activeLeaseError) return reject(activeLeaseError);
+      if (code === 0) return resolve();
+      reject(new Error(`FFmpeg exited ${code}: ${stderr}`));
+    });
   });
 }
 
@@ -94,11 +101,27 @@ async function heartbeat(job, progress, stage) {
 let activeJob = null;
 let activeProgress = 1;
 let activeStage = "starting worker";
+let activeAbortController = null;
+let activeLeaseError = null;
+let heartbeatInFlight = false;
+
+function assertLease() {
+  if (activeLeaseError) throw activeLeaseError;
+  if (activeAbortController?.signal.aborted) {
+    throw new Error("Render worker was stopped.");
+  }
+}
+
 const heartbeatTimer = setInterval(() => {
-  if (!activeJob) return;
-  void heartbeat(activeJob, activeProgress, activeStage).catch((error) => {
-    console.error("Periodic render heartbeat failed:", error);
-  });
+  if (!activeJob || heartbeatInFlight || activeLeaseError) return;
+  heartbeatInFlight = true;
+  void heartbeat(activeJob, activeProgress, activeStage)
+    .catch((error) => {
+      activeLeaseError = error instanceof Error ? error : new Error("Render worker lease was lost.");
+      console.error("Periodic render heartbeat failed; stopping active render:", activeLeaseError);
+      activeAbortController?.abort(activeLeaseError);
+    })
+    .finally(() => { heartbeatInFlight = false; });
 }, 45_000);
 heartbeatTimer.unref?.();
 
@@ -195,6 +218,7 @@ async function processJob(job) {
     await run(ffmpeg, ["-y", "-i", concatenated, "-filter:a", `volume=${voiceGain.toFixed(4)}`, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", finalPath]);
   }
 
+  assertLease();
   const renderedAt = new Date().toISOString();
   const renderVersion = job.idempotency_key || crypto.randomUUID();
   const result = {
@@ -203,7 +227,8 @@ async function processJob(job) {
     renderedAt, renderVersion, rerendered: job.payload?.forceRerender === true,
     audioMix: { voicePercent: Math.round(voiceGain * 100), musicPercent: manifest.bgm?.enabled ? Math.round(musicGain * 100) : 0 },
   };
-  manifest.thumbnail = undefined;
+  // Preserve the existing thumbnail pointer; rendering the video must not
+  // invalidate a thumbnail that was already persisted with this media job.
   manifest.status = "render-ready";
   manifest.render = { fileName: "final-video.mp4", relativePath: "final-video.mp4", sceneCount: rendered.length, renderedAt, renderVersion, audioMix: result.audioMix };
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
@@ -214,12 +239,15 @@ async function processJob(job) {
     ["final-video.mp4", finalPath],
     ["manifest.json", manifestPath],
   ]) {
+    assertLease();
     const body = await readFile(local);
     const contentType = relative.endsWith(".json") ? "application/json" : "video/mp4";
     const { error } = await supabase.storage.from(bucket).upload(`${userId}/${mediaJobId}/${relative}`, body, { contentType, upsert: true, cacheControl: "3600" });
     if (error) throw new Error(`Could not persist ${relative}: ${error.message}`);
   }
 
+  assertLease();
+  await heartbeat(job, 98, "saving project render result");
   const { error: projectError } = await supabase.from("youtube_ai_projects")
     .update({ render_result: result, updated_at: new Date().toISOString() })
     .eq("id", job.project_id).eq("user_id", userId);
@@ -243,6 +271,9 @@ async function loop() {
       activeJob = job;
       activeProgress = 1;
       activeStage = "starting worker";
+      activeAbortController = new AbortController();
+      activeLeaseError = null;
+      heartbeatInFlight = false;
       try {
         const result = await processJob(job);
         const { data: doneRow, error: doneError } = await supabase.from("youtube_ai_render_jobs").update({
@@ -252,12 +283,18 @@ async function loop() {
         }).eq("id", job.id).eq("worker_id", workerId).eq("status", "processing").select("id").maybeSingle();
         if (doneError || !doneRow) throw new Error(`Could not mark job complete: ${doneError?.message || "worker lease was lost"}`);
         activeJob = null;
+        activeAbortController = null;
+        activeLeaseError = null;
         console.log(`Render job ${job.id} complete`);
       } catch (error) {
+        const leaseWasLost = Boolean(activeLeaseError);
         activeJob = null;
+        activeAbortController = null;
         const message = error instanceof Error ? error.message : "Unknown render error";
         console.error(`Render job ${job.id} failed:`, message);
         const retry = job.attempt_count < job.max_attempts;
+        // A worker that no longer owns the lease must not change queue state.
+        if (leaseWasLost) continue;
         await supabase.from("youtube_ai_render_jobs").update({
           status: retry ? "queued" : "failed",
           stage: retry ? "retry queued" : "failed",
