@@ -1,8 +1,9 @@
 # AI Studio durable render worker
 
 The render queue requires the Supabase migration
-`supabase/migrations/20261026113000_create_durable_ai_studio_render_queue.sql`
-to be applied before the queue API is enabled. The worker must run on a persistent
+`supabase/migrations/20261026113000_create_durable_ai_studio_render_queue.sql` and
+`supabase/migrations/20261031150000_atomic_ai_studio_render_completion.sql`
+to be applied before the queue API/worker is enabled. The worker must run on a persistent
 Linux host with FFmpeg installed; it is intentionally separate from the Next.js
 /Vercel request runtime.
 
@@ -35,13 +36,13 @@ npm run worker:render
 
 The worker claims one queued job atomically, restores media from the private
 Supabase Storage bucket, renders scene clips and final audio, persists the final
-MP4 and manifest, and updates the project's render result. Worker leases are
+MP4 and manifest, and completes the queue row and updates the project's render result atomically while the worker still owns its lease. Worker leases are
 renewed while FFmpeg runs; stale jobs are retried up to the queue's configured
 attempt limit.
 
 ## Release checklist
 
-1. Apply the queue migration in the intended Supabase project.
+1. Apply both queue and atomic-completion migrations in the intended Supabase project.
 2. Configure the server-only service-role key and private bucket on the worker.
 3. Start the worker and verify its startup log.
 4. Enqueue a short test render in AI Studio and confirm the queue status reaches
