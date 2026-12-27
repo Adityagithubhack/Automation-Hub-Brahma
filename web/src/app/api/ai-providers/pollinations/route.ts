@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+import { disconnectSafetyError } from "@/lib/ai-providers/routing-server";
 
 export const runtime = "nodejs";
 
@@ -114,7 +115,15 @@ export async function DELETE() {
       );
     }
 
-    const { error: deleteError } = await supabase
+        const safetyError = await disconnectSafetyError(user.id, "pollinations");
+    if (safetyError) {
+      return NextResponse.json(
+        { error: safetyError, code: "provider_required_no_alternative" },
+        { status: 409 }
+      );
+    }
+
+const { error: deleteError } = await supabase
       .from("ai_provider_credentials")
       .delete()
       .eq("user_id", user.id)

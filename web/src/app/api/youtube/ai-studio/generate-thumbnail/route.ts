@@ -19,6 +19,9 @@ import {
   tryOptionalImageProviders,
 } from "@/lib/ai-providers/image-fallback-runtime";
 import {
+  getRoutedProviderForTask,
+} from "@/lib/ai-providers/routing-server";
+import {
   getVideoJobDirectory,
 } from "@/lib/youtube/media-storage";
 
@@ -62,6 +65,7 @@ type PollinationsCredential = {
   encryption_tag: string;
   status: string;
   expires_at: string | null;
+  is_enabled: boolean;
 };
 
 class ThumbnailGenerationError extends Error {
@@ -997,7 +1001,8 @@ export async function POST(
         encryption_iv,
         encryption_tag,
         status,
-        expires_at
+        expires_at,
+        is_enabled
       `)
       .eq(
         "user_id",
@@ -1021,23 +1026,46 @@ export async function POST(
       credentialData as
         PollinationsCredential | null;
 
+    /*
+     * Per-task routing: a pinned image provider is used
+     * exclusively. Pollinations off / not connected with a
+     * connected alternative (Stability/Replicate) uses that
+     * alternative instead of blocking thumbnail generation.
+     */
+    const routedImageProvider =
+      await getRoutedProviderForTask(user.id, "thumbnail");
+
+    const pollinationsExpired = Boolean(
+      credential?.expires_at &&
+        new Date(credential.expires_at).getTime() <= Date.now()
+    );
+
+    const pollinationsUsable = Boolean(
+      credential &&
+        credential.status === "connected" &&
+        credential.is_enabled !== false &&
+        !pollinationsExpired
+    );
+
+    const usePollinations =
+      routedImageProvider === "pollinations" ||
+      (!routedImageProvider && pollinationsUsable);
+
     if (
-      !credential ||
-      credential.status !==
-        "connected"
+      routedImageProvider === "pollinations" &&
+      !pollinationsUsable
     ) {
       throw new ThumbnailGenerationError(
-        "POLLINATIONS_NOT_CONNECTED",
-        "Connect your Pollinations account in AI Providers before generating a thumbnail.",
+        "POLLINATIONS_PINNED_BUT_OFF",
+        "Thumbnail Pollinations par pinned hai, lekin Pollinations off / connected nahi hai. AI Providers me Pollinations on karo ya routing badal do.",
         428
       );
     }
 
     if (
-      credential.expires_at &&
-      new Date(
-        credential.expires_at
-      ).getTime() <= Date.now()
+      usePollinations &&
+      credential &&
+      pollinationsExpired
     ) {
       await supabase
         .from(
@@ -1064,32 +1092,34 @@ export async function POST(
       );
     }
 
-    let pollinationsToken: string;
+    let pollinationsToken = "";
 
-    try {
-      pollinationsToken =
-        decryptProviderSecret({
-          encryptedSecret:
-            credential.encrypted_secret,
-          encryptionIv:
-            credential.encryption_iv,
-          encryptionTag:
-            credential.encryption_tag,
-        }).trim();
-    } catch {
-      throw new ThumbnailGenerationError(
-        "POLLINATIONS_DECRYPT_FAILED",
-        "Your Pollinations connection could not be loaded. Reconnect it in AI Providers.",
-        500
-      );
-    }
+    if (usePollinations && credential) {
+      try {
+        pollinationsToken =
+          decryptProviderSecret({
+            encryptedSecret:
+              credential.encrypted_secret,
+            encryptionIv:
+              credential.encryption_iv,
+            encryptionTag:
+              credential.encryption_tag,
+          }).trim();
+      } catch {
+        throw new ThumbnailGenerationError(
+          "POLLINATIONS_DECRYPT_FAILED",
+          "Your Pollinations connection could not be loaded. Reconnect it in AI Providers.",
+          500
+        );
+      }
 
-    if (!pollinationsToken) {
-      throw new ThumbnailGenerationError(
-        "POLLINATIONS_TOKEN_EMPTY",
-        "Your Pollinations token is unavailable. Reconnect Pollinations.",
-        500
-      );
+      if (!pollinationsToken) {
+        throw new ThumbnailGenerationError(
+          "POLLINATIONS_TOKEN_EMPTY",
+          "Your Pollinations token is unavailable. Reconnect Pollinations.",
+          500
+        );
+      }
     }
 
     const generationSeed =
@@ -1156,8 +1186,8 @@ export async function POST(
       unknown = null;
 
     try {
-      providerResponse =
-        await fetch(
+      providerResponse = usePollinations
+        ? await fetch(
           generationUrl,
           {
             method: "GET",
@@ -1172,7 +1202,15 @@ export async function POST(
                 50_000
               ),
           }
+          )
+        : null;
+      if (!usePollinations) {
+        pollinationsError = new Error(
+          routedImageProvider
+            ? "Thumbnail pinned provider se generate hoga."
+            : "Pollinations off hai — connected alternative image provider try kar rahe hain."
         );
+      }
     } catch (error) {
       pollinationsError =
         error;
@@ -1266,11 +1304,20 @@ export async function POST(
       }
 
       const fallback =
-        await tryOptionalImageProviders(
-          user.id,
-          prompt,
-          "youtube-ai-thumbnail"
-        );
+        routedImageProvider === "pollinations"
+          ? null
+          : await tryOptionalImageProviders(
+              user.id,
+              prompt,
+              "youtube-ai-thumbnail",
+              routedImageProvider
+                ? {
+                    only: routedImageProvider as
+                      | "stability"
+                      | "replicate",
+                  }
+                : undefined
+            );
 
       if (fallback) {
         providerBuffer =
@@ -1308,12 +1355,14 @@ export async function POST(
         throw new ThumbnailGenerationError(
           "IMAGE_GENERATION_FAILED",
           providerMessage ||
-            (
-              pollinationsError instanceof
-              Error
-                ? pollinationsError.message
-                : "All connected image providers failed."
-            ),
+            (routedImageProvider &&
+            routedImageProvider !== "pollinations"
+              ? "Pinned thumbnail provider se image nahi bani. AI Providers me check karo ki wo connected + on hai, ya routing Auto kar do."
+              : !pollinationsUsable && !routedImageProvider
+                ? "Thumbnail ke liye koi image provider available nahi hai. AI Providers me Pollinations, Stability ya Replicate connect + on karo."
+                : pollinationsError instanceof Error
+                  ? pollinationsError.message
+                  : "All connected image providers failed."),
           502
         );
       }

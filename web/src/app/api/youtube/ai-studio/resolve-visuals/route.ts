@@ -15,6 +15,10 @@ import {
 import {
   searchPixabayVideoForUser,
 } from "@/lib/ai-providers/pixabay-runtime";
+import {
+  getProviderStates,
+  getRoutedProviderForTask,
+} from "@/lib/ai-providers/routing-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -112,12 +116,16 @@ async function searchPexelsVideo(
     ReturnType<
       typeof getPexelsRuntimeForUser
     >
-  >,
+  > | null,
   query: string,
   userId: string,
   excludedVideoIds:
     Set<number>,
-  variationOffset: number
+  variationOffset: number,
+  options?: {
+    /** False when Pexels is pinned: no Pixabay substitution. */
+    allowPixabayFallback?: boolean;
+  }
 ) {
   const simplifiedQuery = query
     .replace(/[^\w\s-]/g, " ")
@@ -147,7 +155,7 @@ async function searchPexelsVideo(
 
   for (
     let attempt = 0;
-    attempt < 4;
+    pexels && attempt < 4;
     attempt += 1
   ) {
     const searchQuery =
@@ -279,7 +287,9 @@ async function searchPexelsVideo(
 
   try {
     const pixabay =
-      await searchPixabayVideoForUser(
+      options?.allowPixabayFallback === false
+        ? null
+        : await searchPixabayVideoForUser(
         userId,
         simplifiedQuery || query
       );
@@ -322,14 +332,63 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const pexels =
-      await getPexelsRuntimeForUser(
-        user.id,
-        {
-          feature:
-            "youtube-stock-visual-search",
+    /*
+     * Per-task routing for stock visuals: pinned provider is
+     * exclusive; Auto uses Pexels then Pixabay, skipping whichever
+     * is switched off / not connected.
+     */
+    const routedVisualProvider =
+      await getRoutedProviderForTask(user.id, "visuals");
+
+    let pexels: Awaited<
+      ReturnType<typeof getPexelsRuntimeForUser>
+    > | null = null;
+
+    if (routedVisualProvider !== "pixabay") {
+      try {
+        pexels = await getPexelsRuntimeForUser(user.id, {
+          feature: "youtube-stock-visual-search",
+        });
+      } catch (error) {
+        if (routedVisualProvider === "pexels") {
+          return NextResponse.json(
+            {
+              error:
+                "Stock visuals Pexels par pinned hain, lekin Pexels off / connected nahi hai. AI Providers me Pexels on karo ya routing badal do.",
+            },
+            { status: 428 }
+          );
         }
+        if (
+          !(
+            error instanceof PexelsRuntimeError &&
+            (error.code === "PEXELS_NOT_CONNECTED" ||
+              error.code === "PEXELS_DISABLED")
+          )
+        ) {
+          throw error;
+        }
+      }
+    }
+
+    if (!pexels && routedVisualProvider !== "pexels") {
+      const states = await getProviderStates(user.id);
+      const pixabayUsable = states.some(
+        (state) =>
+          state.provider === "pixabay" &&
+          state.connected &&
+          state.isEnabled
       );
+      if (!pixabayUsable) {
+        return NextResponse.json(
+          {
+            error:
+              "Stock visuals ke liye koi provider available nahi hai. AI Providers me Pexels ya Pixabay connect + on karo.",
+          },
+          { status: 428 }
+        );
+      }
+    }
 
     const body = (await request.json()) as {
       jobId?: string;
@@ -528,7 +587,11 @@ export async function POST(request: NextRequest) {
             user.id,
             excludedVideoIds,
             variationHash +
-              scene.sceneNumber
+              scene.sceneNumber,
+            {
+              allowPixabayFallback:
+                routedVisualProvider !== "pexels",
+            }
           );
 
         if (!result) {

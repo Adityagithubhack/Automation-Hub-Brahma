@@ -335,7 +335,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Background music generation requires a connected ElevenLabs music provider on cloud deployments. The bundled Stable Audio fallback is Apple Silicon/macOS-only; connect ElevenLabs and retry.",
+            "Background music ke liye ElevenLabs connected + on chahiye (cloud par yahi music provider hai). AI Providers me ElevenLabs connect/on karke retry karo, ya bina music continue karo.",
           code: "CLOUD_MUSIC_PROVIDER_REQUIRED",
         },
         { status: 503 }

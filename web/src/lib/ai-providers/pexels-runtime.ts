@@ -30,6 +30,7 @@ type PexelsCredentialRow = {
   encryption_tag: string;
   secret_preview: string | null;
   status: string;
+  is_enabled: boolean;
 };
 
 function withPexelsAuthorization(
@@ -76,7 +77,8 @@ export async function getPexelsRuntimeForUser(
       encryption_iv,
       encryption_tag,
       secret_preview,
-      status
+      status,
+      is_enabled
     `)
     .eq(
       "user_id",
@@ -112,6 +114,14 @@ export async function getPexelsRuntimeForUser(
     throw new PexelsRuntimeError(
       "PEXELS_NOT_CONNECTED",
       "Connect your personal Pexels API key in AI Providers before resolving stock visuals.",
+      428
+    );
+  }
+
+  if (row.is_enabled === false) {
+    throw new PexelsRuntimeError(
+      "PEXELS_DISABLED",
+      "Pexels AI Providers me off hai.",
       428
     );
   }

@@ -179,7 +179,11 @@ function normalizedResponse(
 export async function tryOptionalTextProviders(
   userId: string,
   feature: string,
-  init?: RequestInit
+  init?: RequestInit,
+  options?: {
+    /** Pinned provider: try only this one, no substitution. */
+    only?: OptionalTextProviderSource;
+  }
 ): Promise<{
   response: Response;
   source:
@@ -239,7 +243,10 @@ export async function tryOptionalTextProviders(
           credential.status ===
             "connected" &&
           credential.is_enabled !==
-            false
+            false &&
+          (!options?.only ||
+            credential.provider ===
+              options.only)
       )
       .sort((left, right) => {
         const priorityDifference =

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
+import { requiredCapabilitiesCovered } from "@/lib/ai-providers/routing-core";
 import { activateBrahmaBrowserScope } from "@/lib/browser-workspace-scope";
 import {
   WORKSPACE_LAST_TAB_KEY,
@@ -1356,6 +1357,8 @@ export default function Home() {
   const [, setGroqProviderLoading] = useState(false);
   const [, setGroqProviderError] = useState("");
   const [providerGateChecked, setProviderGateChecked] = useState(false);
+  const [providerCoverageOk, setProviderCoverageOk] =
+    useState<boolean | null>(null);
   const [providerGateNotice, setProviderGateNotice] = useState("");
   const [youtubeConnectionNotice, setYoutubeConnectionNotice] =
     useState("");
@@ -1461,11 +1464,15 @@ export default function Home() {
 
 
 
+  // Unlock when each required capability (text, image, footage)
+  // has a connected + enabled provider — the mandatory three, or
+  // a connected alternative when one of them is switched off.
   const requiredProvidersConnected = Boolean(
     providerGateChecked &&
-    groqProvider?.connected &&
-    pollinationsProvider?.connected &&
-    pexelsProvider?.connected
+      (providerCoverageOk ??
+        (groqProvider?.connected &&
+          pollinationsProvider?.connected &&
+          pexelsProvider?.connected))
   );
 
   const [trendScope, setTrendScope] = useState<"global" | "region">("global");
@@ -3007,7 +3014,7 @@ export default function Home() {
   ) {
     if (!requiredProvidersConnected) {
       setProviderGateNotice(
-        "Connect your personal Groq key, Pollinations account and Pexels key in AI Providers to unlock Trends, AI Studio and Growth."
+        "AI Providers me text (Groq ya alternative), thumbnail image (Pollinations ya alternative) aur stock footage (Pexels ya Pixabay) ke liye ek-ek provider connect + on karo — phir Trends, AI Studio aur Growth unlock honge."
       );
       setActiveTab("providers");
       return;
@@ -3275,6 +3282,36 @@ export default function Home() {
     let cancelled = false;
 
     async function loadProviderGate() {
+      try {
+        const summaryResponse = await fetch(
+          "/api/ai-providers/summary",
+          { cache: "no-store" }
+        );
+        const summaryData = await summaryResponse.json();
+        if (
+          summaryResponse.ok &&
+          Array.isArray(summaryData.providers)
+        ) {
+          setProviderCoverageOk(
+            requiredCapabilitiesCovered(
+              summaryData.providers.map(
+                (provider: {
+                  provider: string;
+                  connected?: boolean;
+                  isEnabled?: boolean;
+                }) => ({
+                  provider: provider.provider,
+                  connected: Boolean(provider.connected),
+                  isEnabled: provider.isEnabled !== false,
+                })
+              )
+            )
+          );
+        }
+      } catch {
+        // Fall back to the mandatory-three check below.
+      }
+
       await Promise.all([
         loadGroqProvider(),
         loadPollinationsProvider(),
@@ -3325,7 +3362,7 @@ export default function Home() {
     ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
       setProviderGateNotice(
-        "Connect your personal Groq key, Pollinations account and Pexels key in AI Providers to unlock Trends, AI Studio and Growth."
+        "AI Providers me text (Groq ya alternative), thumbnail image (Pollinations ya alternative) aur stock footage (Pexels ya Pixabay) ke liye ek-ek provider connect + on karo — phir Trends, AI Studio aur Growth unlock honge."
       );
       setActiveTab("providers");
     }
@@ -5878,7 +5915,7 @@ export default function Home() {
             aria-disabled={!requiredProvidersConnected}
             title={
               !requiredProvidersConnected
-                ? "Connect Groq, Pollinations and Pexels in AI Providers to unlock Trends"
+                ? "AI Providers me text, image aur footage providers connect + on karo to unlock Trends"
                 : undefined
             }
           >
@@ -5890,7 +5927,7 @@ export default function Home() {
             className={`navItem ${activeTab === "ai-studio" ? "active" : ""}`}
             onClick={() => openRequiredProviderTab("ai-studio")}
             aria-disabled={!requiredProvidersConnected}
-            title={!requiredProvidersConnected ? "Connect Groq, Pollinations and Pexels in AI Providers to unlock AI Studio" : undefined}
+            title={!requiredProvidersConnected ? "AI Providers me text, image aur footage providers connect + on karo to unlock AI Studio" : undefined}
           >
             <span>✦</span>
             AI Studio
@@ -5900,7 +5937,7 @@ export default function Home() {
             className={`navItem ${activeTab === "growth" ? "active" : ""}`}
             onClick={() => openRequiredProviderTab("growth")}
             aria-disabled={!requiredProvidersConnected}
-            title={!requiredProvidersConnected ? "Connect Groq, Pollinations and Pexels in AI Providers to unlock Growth" : undefined}
+            title={!requiredProvidersConnected ? "AI Providers me text, image aur footage providers connect + on karo to unlock Growth" : undefined}
           >
             <span>↑</span>
             Growth

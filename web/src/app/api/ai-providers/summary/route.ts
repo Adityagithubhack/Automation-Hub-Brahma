@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+import { getTaskRouting } from "@/lib/ai-providers/routing-server";
 
 export const runtime = "nodejs";
 
@@ -290,10 +291,15 @@ export async function GET(request: Request) {
       };
     });
 
+    const { routing, routingAvailable } =
+      await getTaskRouting(user.id);
+
     return NextResponse.json({
       usageRange: range,
       rangeStart: since.toISOString(),
       providers,
+      routing,
+      routingAvailable,
     });
   } catch (error) {
     console.error(

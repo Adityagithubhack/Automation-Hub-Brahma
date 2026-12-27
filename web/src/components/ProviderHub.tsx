@@ -2,6 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import "./provider-hub.css";
+import {
+  CAPABILITY_LABELS,
+  REQUIRED_CAPABILITIES,
+  ROUTING_TASKS,
+  capabilityCoverage,
+  providersForCapability,
+  type ProviderState,
+  type RoutingTaskId,
+  type TaskRouting,
+} from "@/lib/ai-providers/routing-core";
 
 const catalog = [
   { id: "groq", name: "Groq", mark: "G", category: "Text", required: true, tasks: ["Scripts", "Titles & descriptions", "Video insights", "Scene queries"], url: "https://console.groq.com/keys" },
@@ -96,6 +106,9 @@ function getConnectionHealth(connection?: Connection) {
 
 export default function ProviderHub({ onChange, onControls }: { onChange: () => void; onControls: () => void }) {
   const [connections, setConnections] = useState<Connection[]>([]);
+  const [routing, setRouting] = useState<TaskRouting>({});
+  const [routingAvailable, setRoutingAvailable] = useState(true);
+  const [routingBusy, setRoutingBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -111,7 +124,12 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
       const response = await fetch("/api/ai-providers/summary", { cache: "no-store", signal });
       const data = await response.json();
       if (!response.ok || !Array.isArray(data.providers)) throw new Error(data.error || "Could not load providers.");
-      if (!signal?.aborted) { setConnections(data.providers); setError(""); }
+      if (!signal?.aborted) {
+        setConnections(data.providers);
+        setRouting(data.routing ?? {});
+        setRoutingAvailable(data.routingAvailable !== false);
+        setError("");
+      }
     } catch (error) {
       if (!signal?.aborted) setError(error instanceof Error ? error.message : "Could not load providers.");
     } finally { if (!signal?.aborted) setLoading(false); }
@@ -136,22 +154,62 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
     finally { setBusy(null); }
   }
 
-  const requiredCount = catalog.filter(p => p.required && connections.some(c => c.provider === p.id && c.connected)).length;
+  async function toggleProvider(id: string, enable: boolean) {
+    if (busy) return;
+    setBusy(id); setError("");
+    try {
+      const response = await fetch("/api/ai-providers/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: id, isEnabled: enable }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Provider switch update nahi hua.");
+      await load(); onChange();
+    } catch (error) { setError(error instanceof Error ? error.message : "Provider switch update nahi hua."); }
+    finally { setBusy(null); }
+  }
+
+  async function changeRouting(task: RoutingTaskId, provider: string) {
+    if (routingBusy) return;
+    setRoutingBusy(task); setError("");
+    try {
+      const response = await fetch("/api/ai-providers/routing", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task, provider: provider || null }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Routing save nahi hui.");
+      setRouting(data.routing ?? {});
+      await load(); onChange();
+    } catch (error) { setError(error instanceof Error ? error.message : "Routing save nahi hui."); }
+    finally { setRoutingBusy(null); }
+  }
+
+  const providerStates: ProviderState[] = connections.map(c => ({
+    provider: c.provider,
+    connected: c.connected,
+    isEnabled: c.isEnabled !== false,
+  }));
+  const coverage = capabilityCoverage(providerStates);
+  const requiredCount = REQUIRED_CAPABILITIES.filter(capability => coverage[capability]).length;
   const missingRequiredProviders =
-    catalog.filter(
-      provider =>
-        provider.required &&
-        !connections.some(
-          connection =>
-            connection.provider === provider.id &&
-            connection.connected
-        )
-    );
+    catalog.filter(provider => {
+      if (!provider.required) return false;
+      const capability =
+        provider.id === "groq"
+          ? "text"
+          : provider.id === "pollinations"
+            ? "image"
+            : "footage";
+      return !coverage[capability];
+    });
   const visible = catalog.filter(p => (filter === "All" || p.category === filter) && `${p.name} ${p.tasks.join(" ")}`.toLowerCase().includes(search.toLowerCase()));
   return <section className="providerHub" aria-label="AI provider connections">
     <div className="phHero brahmaPageHero">
       <div><span className="phEyebrow">BRAHMA PROVIDER HUB</span><h2>AI Providers</h2><p>Connect the tools behind your YouTube workflow. Your keys stay private to your workspace.</p></div>
-      <div className="phHeroStatus"><span className={requiredCount === 3 ? "phDot" : "phDot phAmber"} /><strong>{loading ? "Checking setup…" : `${requiredCount} of 3 ready`}</strong><small>Groq · Pollinations · Pexels</small><button className="phButton phHeroButton" onClick={onControls}>Usage & controls <span>↗</span></button></div>
+      <div className="phHeroStatus"><span className={requiredCount === 3 ? "phDot" : "phDot phAmber"} /><strong>{loading ? "Checking setup…" : `${requiredCount} of 3 ready`}</strong><small>Text · Thumbnail image · Stock footage</small><button className="phButton phHeroButton" onClick={onControls}>Usage & controls <span>↗</span></button></div>
     </div>
 
     {!loading && missingRequiredProviders.length > 0 && (
@@ -162,15 +220,16 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
       >
         <div className="phSetupCopy">
           <span className="phSetupEyebrow">
-            {`SETUP REQUIRED · ${requiredCount} OF 3 CONNECTED`}
+            {`SETUP REQUIRED · ${requiredCount} OF 3 CAPABILITIES READY`}
           </span>
 
           <strong>Unlock your Brahma workspace</strong>
 
           <p>
-            Connect Groq for AI writing, Pollinations for thumbnails,
-            and Pexels for stock footage. Trends, AI Studio and Growth
-            unlock after all three are ready.
+            Har capability ke liye ek provider connect + on chahiye:
+            text (Groq ya koi alternative), thumbnail image
+            (Pollinations ya alternative), stock footage (Pexels ya
+            Pixabay). Tab Trends, AI Studio aur Growth unlock honge.
           </p>
         </div>
 
@@ -205,13 +264,59 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
       </section>
     )}
 
+    <section className="phRouting" aria-label="Task routing">
+      <h3>Task routing — kaunsa provider kya karega</h3>
+      <p>
+        Har task ke liye ek provider pin kar sakte ho; pinned provider
+        hi wo kaam karega, dusre us task ke liye off rahenge. Auto par
+        Brahma connected + on providers me se khud choose karega
+        (off providers skip honge). Voice pinned provider off ho to
+        free voice chalegi.
+      </p>
+      {!routingAvailable && (
+        <p className="phRoutingNotice" role="status">
+          Task routing abhi setup pending hai (database migration apply
+          nahi hui hai). Provider on/off switches neeche kaam kar rahe
+          hain; routing save karne ke liye migration apply karni hogi.
+        </p>
+      )}
+      <div className="phRoutingGrid">
+        {ROUTING_TASKS.map(task => {
+          const options = providersForCapability(task.capability);
+          return (
+            <div className="phRoutingRow" key={task.id}>
+              <label htmlFor={`routing-${task.id}`}>{task.label}</label>
+              <small>{task.hint}</small>
+              <select
+                id={`routing-${task.id}`}
+                value={routing[task.id] ?? ""}
+                disabled={loading || routingBusy !== null || !routingAvailable}
+                onChange={event => void changeRouting(task.id, event.target.value)}
+              >
+                <option value="">Auto (Brahma choose karega)</option>
+                {options.map(option => {
+                  const connection = connections.find(c => c.provider === option.id);
+                  const connected = Boolean(connection?.connected);
+                  return (
+                    <option key={option.id} value={option.id} disabled={!connected}>
+                      {option.name}{connected ? "" : " — pehle connect karo"}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+
     <div className="phToolbar"><div className="phFilters" aria-label="Filter providers">{["All", "Text", "Images", "Audio", "Footage"].map(category => <button key={category} aria-pressed={filter === category} className={filter === category ? "selected" : ""} onClick={() => setFilter(category)}>{category}</button>)}</div><input aria-label="Search providers or capabilities" placeholder="Search providers or tasks…" value={search} onChange={e => setSearch(e.target.value)} /></div>
     {error && <div role="alert" className="phError">{error} <button onClick={() => void load()}>Retry loading</button></div>}
     {!visible.length && <p>No providers match this search.</p>}
     {[true, false].map(required => {
       const rows = visible.filter(p => p.required === required);
       if (!rows.length) return null;
-      return <section key={String(required)}><div className="phSectionHeading"><h3>{required ? "Workspace essentials" : "Extend your toolkit"}</h3><span>{required ? "Required to unlock Trends, AI Studio and Growth" : "Optional · Your own keys only"}</span></div>
+      return <section key={String(required)}><div className="phSectionHeading"><h3>{required ? "Core providers" : "Alternatives & extras"}</h3><span>{required ? "Har capability ka default provider — alternative connected ho to inhe off bhi kar sakte ho" : "Optional · Your own keys only"}</span></div>
         <div className="phGrid">{rows.map(p => {
           const connection = connections.find(c => c.provider === p.id);
           const connected = connection?.connected;
@@ -229,12 +334,26 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
                 {health.detail}
               </p>
             )}
+            {connected && (
+              <div className="phSwitchRow">
+                <span>{connection?.isEnabled === false ? "Off hai — Brahma ise use nahi karega" : "On hai — Brahma ise use kar sakta hai"}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={connection?.isEnabled !== false}
+                  aria-label={`${p.name} ${connection?.isEnabled === false ? "on" : "off"} karo`}
+                  className="phSwitch"
+                  disabled={!!busy || loading}
+                  onClick={() => void toggleProvider(p.id, connection?.isEnabled === false)}
+                />
+              </div>
+            )}
             {editing === p.id ? <form className="phKeyForm" onSubmit={e => { e.preventDefault(); void mutate(p.id, "POST"); }}><label htmlFor={`key-${p.id}`}>{p.name} API key</label><input autoFocus id={`key-${p.id}`} type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} required disabled={!!busy} /><div className="phActions"><button className="phButton" disabled={!!busy || !key.trim()}>{busy ? "Verifying…" : "Save connection"}</button><button className="phButton phSecondary" type="button" disabled={!!busy} onClick={() => { setEditing(null); setKey(""); }}>Cancel</button></div></form> : <div className="phActions">{p.id === "pollinations" ? <a className="phButton" href="/api/connect/pollinations">{needsReconnect ? "Reconnect account" : connected ? "Change account" : "Connect account"}</a> : <button className="phButton" disabled={loading || !!busy} onClick={() => { setEditing(p.id); setKey(""); setRemove(null); }}>{needsReconnect ? "Reconnect key" : connected ? "Replace key" : "Connect"}</button>}{connected && <button className="phIconButton" disabled={!!busy} aria-label={`Disconnect ${p.name}`} onClick={() => setRemove(p.id)}>Disconnect</button>}{p.url && !connected && <a className="phLink" href={p.url} target="_blank" rel="noreferrer">Get API key ↗</a>}</div>}
-            {remove === p.id && <div className="phConfirm" role="alert"><p>Disconnect {p.name}? {p.required ? "This will lock Trends, AI Studio and Growth." : "It will no longer be used for generation."}</p><button disabled={!!busy} className="phButton phDanger" onClick={() => void mutate(p.id, "DELETE")}>{busy ? "Disconnecting…" : "Disconnect"}</button><button disabled={!!busy} className="phIconButton" onClick={() => setRemove(null)}>Cancel</button></div>}
+            {remove === p.id && <div className="phConfirm" role="alert"><p>Disconnect {p.name}? {p.required ? "Agar is capability ka koi dusra connected provider nahi hai to disconnect block ho jayega." : "It will no longer be used for generation."}</p><button disabled={!!busy} className="phButton phDanger" onClick={() => void mutate(p.id, "DELETE")}>{busy ? "Disconnecting…" : "Disconnect"}</button><button disabled={!!busy} className="phIconButton" onClick={() => setRemove(null)}>Cancel</button></div>}
           </article>;
         })}</div></section>;
     })}
-    <p className="phFootnote">Provider capabilities shown here are connected in Brahma. Optional tools do not replace the required setup. Provider billing and plan restrictions still apply.</p>
+    <p className="phFootnote">Core provider off karne se pehle us capability ka alternative connect + on hona chahiye ({REQUIRED_CAPABILITIES.map(capability => CAPABILITY_LABELS[capability]).join(", ")}). Provider billing and plan restrictions still apply.</p>
   </section>;
 }
 

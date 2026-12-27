@@ -45,7 +45,11 @@ export async function tryOptionalImageProviders(
   userId: string,
   prompt: string,
   feature:
-    string
+    string,
+  options?: {
+    /** Pinned provider: try only this one, no substitution. */
+    only?: "stability" | "replicate";
+  }
 ): Promise<GeneratedImage | null> {
   const supabase =
     await createClient();
@@ -91,7 +95,10 @@ export async function tryOptionalImageProviders(
           credential.status ===
             "connected" &&
           credential.is_enabled !==
-            false
+            false &&
+          (!options?.only ||
+            credential.provider ===
+              options.only)
       )
       .sort(
         (left, right) =>

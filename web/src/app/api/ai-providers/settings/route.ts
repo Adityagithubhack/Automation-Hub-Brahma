@@ -5,6 +5,13 @@ import {
 import {
   createClient,
 } from "@/lib/supabase/server";
+import {
+  isProviderId,
+  validateProviderToggle,
+} from "@/lib/ai-providers/routing-core";
+import {
+  getProviderStates,
+} from "@/lib/ai-providers/routing-server";
 
 export const runtime = "nodejs";
 
@@ -141,17 +148,37 @@ export async function PATCH(
       body?.provider;
 
     if (
-      !isOptionalProvider(
+      !isProviderId(
         provider
       )
     ) {
       return NextResponse.json(
         {
           error:
-            "Only optional providers can be controlled.",
+            "Unknown provider.",
         },
         { status: 400 }
       );
+    }
+
+    if (body?.isEnabled === false) {
+      const states =
+        await getProviderStates(user.id);
+      const safetyError =
+        validateProviderToggle(
+          states,
+          provider,
+          false
+        );
+      if (safetyError) {
+        return NextResponse.json(
+          {
+            error: safetyError,
+            code: "provider_required_no_alternative",
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const updateData:

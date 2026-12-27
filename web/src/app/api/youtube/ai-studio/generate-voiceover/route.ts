@@ -21,6 +21,9 @@ import {
   restoreMediaJobFile,
 } from "@/lib/youtube/media-object-storage";
 import {
+  getRoutedProviderForTask,
+} from "@/lib/ai-providers/routing-server";
+import {
   buildQueuedVoiceoverManifest,
   buildVoiceoverQueuePayload,
   FREE_VOICEOVER_PROVIDER,
@@ -298,6 +301,19 @@ export async function POST(request: Request) {
         "OpenAI TTS connection unavailable:",
         error
       );
+    }
+
+    /*
+     * Per-task routing: a pinned voice provider is exclusive.
+     * If it is off/unavailable, the free voice queue below is the
+     * only fallback (no silent paid substitution).
+     */
+    const routedVoiceProvider =
+      await getRoutedProviderForTask(user.id, "voice");
+    if (routedVoiceProvider === "elevenlabs") {
+      openAiTts = null;
+    } else if (routedVoiceProvider === "openai") {
+      elevenLabs = null;
     }
 
     let edgeTtsAvailable = true;

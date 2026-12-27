@@ -15,6 +15,9 @@ import {
   getOptionalOpenAiTtsRuntimeForUser,
 } from "@/lib/ai-providers/openai-tts-runtime";
 import {
+  getRoutedProviderForTask,
+} from "@/lib/ai-providers/routing-server";
+import {
   AudioProviderUnavailableError,
   audioErrorBody,
   isLocalEdgeTtsEnabled,
@@ -99,7 +102,7 @@ export async function POST(request: Request) {
      * enabled on a developer machine, where it previews the exact
      * Edge voice; hosted providers preview their mapped voice.
      */
-    const [elevenLabs, openAiTts] = await Promise.all([
+    let [elevenLabs, openAiTts] = await Promise.all([
       getOptionalElevenLabsRuntimeForUser(user.id).catch(
         (error) => {
           console.warn(
@@ -119,6 +122,15 @@ export async function POST(request: Request) {
         }
       ),
     ]);
+
+    // Pinned voice provider is exclusive for preview too.
+    const routedVoiceProvider =
+      await getRoutedProviderForTask(user.id, "voice");
+    if (routedVoiceProvider === "elevenlabs") {
+      openAiTts = null;
+    } else if (routedVoiceProvider === "openai") {
+      elevenLabs = null;
+    }
 
     const providerOrder = ttsProviderOrder({
       hasElevenLabs: Boolean(elevenLabs),

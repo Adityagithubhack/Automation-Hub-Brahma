@@ -2,7 +2,14 @@ import { createClient } from "@/lib/supabase/server";
 import { decryptProviderSecret } from "@/lib/ai-providers/credentials";
 import {
   tryOptionalTextProviders,
+  type OptionalTextProviderSource,
 } from "@/lib/ai-providers/text-fallback-runtime";
+import {
+  getRoutedProviderForFeature,
+} from "@/lib/ai-providers/routing-server";
+import {
+  PROVIDER_NAMES,
+} from "@/lib/ai-providers/routing-core";
 
 export type GroqCredentialSource =
   | "personal"
@@ -39,6 +46,7 @@ type GroqCredentialRow = {
   encryption_tag: string;
   secret_preview: string | null;
   status: string;
+  is_enabled: boolean;
 };
 
 function withGroqAuthorization(
@@ -79,7 +87,8 @@ export async function getGroqRuntimeForUser(
       encryption_iv,
       encryption_tag,
       secret_preview,
-      status
+      status,
+      is_enabled
     `)
     .eq("user_id", userId)
     .eq("provider", "groq")
@@ -96,30 +105,79 @@ export async function getGroqRuntimeForUser(
   const row =
     credential as GroqCredentialRow | null;
 
+  const groqUsable =
+    Boolean(row) &&
+    row!.status === "connected" &&
+    row!.is_enabled !== false;
+
   /*
-   * Core Brahma rule:
-   *
-   * No connected personal Groq credential =
-   * no Groq generation.
-   *
-   * The universal key must never unlock AI
-   * for a user by itself.
+   * Per-task routing: a pinned provider is used exclusively.
+   * Groq switched off (or not connected) with a connected text
+   * alternative routes to that alternative instead of blocking.
+   * The universal key never unlocks AI by itself and never
+   * substitutes for a pinned/off provider.
    */
-  if (!row || row.status !== "connected") {
-    throw new GroqRuntimeError(
-      "GROQ_NOT_CONNECTED",
-      "Connect your Groq account in AI Providers before using Brahma AI.",
-      428
+  const routedProvider =
+    await getRoutedProviderForFeature(userId, feature);
+
+  const optionalOnlyRuntime = (
+    only?: OptionalTextProviderSource
+  ) => ({
+    secretPreview: row?.secret_preview ?? null,
+    request: async (
+      _input: string | URL,
+      init?: RequestInit
+    ): Promise<{
+      response: Response;
+      source: GroqCredentialSource;
+    }> => {
+      const result =
+        await tryOptionalTextProviders(
+          userId,
+          feature,
+          init,
+          only ? { only } : undefined
+        );
+      if (result) {
+        return result;
+      }
+      throw new GroqRuntimeError(
+        "TEXT_PROVIDER_UNAVAILABLE",
+        only
+          ? `${PROVIDER_NAMES[only] ?? only} se response nahi mila. Ye task usi provider par pinned hai — AI Providers me check karo ki wo connected + on hai, ya routing Auto kar do.`
+          : "Koi text provider available nahi hai. AI Providers me Groq ya koi dusra text provider (Gemini, OpenAI, etc.) connect + on karo.",
+        only ? 502 : 428
+      );
+    },
+  });
+
+  if (routedProvider && routedProvider !== "groq") {
+    return optionalOnlyRuntime(
+      routedProvider as OptionalTextProviderSource
     );
   }
+
+  if (!groqUsable) {
+    if (routedProvider === "groq") {
+      throw new GroqRuntimeError(
+        "GROQ_PINNED_BUT_OFF",
+        "Ye task Groq par pinned hai, lekin Groq off / connected nahi hai. AI Providers me Groq on karo ya routing badal do.",
+        428
+      );
+    }
+    return optionalOnlyRuntime();
+  }
+
+  // groqUsable guarantees a connected row here.
+  const groqRow = row!;
 
   let personalApiKey: string;
 
   try {
     personalApiKey = decryptProviderSecret({
-      encryptedSecret: row.encrypted_secret,
-      encryptionIv: row.encryption_iv,
-      encryptionTag: row.encryption_tag,
+      encryptedSecret: groqRow.encrypted_secret,
+      encryptionIv: groqRow.encryption_iv,
+      encryptionTag: groqRow.encryption_tag,
     }).trim();
   } catch {
     throw new GroqRuntimeError(
@@ -402,7 +460,10 @@ export async function getGroqRuntimeForUser(
           500
       );
 
-    if (canTryOptionalProviders) {
+    if (
+      canTryOptionalProviders &&
+      !routedProvider
+    ) {
       const optionalResult =
         await tryOptionalTextProviders(
           userId,
@@ -423,7 +484,8 @@ export async function getGroqRuntimeForUser(
     if (
       personalResponse?.status ===
         429 &&
-      fallbackApiKey
+      fallbackApiKey &&
+      !routedProvider
     ) {
       try {
         const fallbackResponse =
@@ -468,6 +530,6 @@ export async function getGroqRuntimeForUser(
 
   return {
     request,
-    secretPreview: row.secret_preview,
+    secretPreview: groqRow.secret_preview,
   };
 }

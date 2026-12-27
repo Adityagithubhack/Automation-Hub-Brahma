@@ -5,6 +5,7 @@ import {
   maskProviderSecret,
 } from "@/lib/ai-providers/credentials";
 import { createClient } from "@/lib/supabase/server";
+import { disconnectSafetyError } from "@/lib/ai-providers/routing-server";
 
 export const runtime = "nodejs";
 
@@ -328,7 +329,15 @@ export async function DELETE() {
       );
     }
 
-    const {
+        const safetyError = await disconnectSafetyError(user.id, "pexels");
+    if (safetyError) {
+      return NextResponse.json(
+        { error: safetyError, code: "provider_required_no_alternative" },
+        { status: 409 }
+      );
+    }
+
+const {
       error: deleteError,
     } = await supabase
       .from(
