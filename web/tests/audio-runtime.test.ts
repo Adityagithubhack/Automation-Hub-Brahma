@@ -150,7 +150,7 @@ test("unavailable providers produce structured 503 errors", () => {
   const music = musicUnavailableError();
   assert.equal(music.status, 503);
   assert.equal(music.code, "MUSIC_PROVIDER_UNAVAILABLE");
-  assert.match(music.message, /upload your own music/);
+  assert.match(music.message, /ElevenLabs \(free\)/);
 });
 
 function mp3Frame(): Buffer {

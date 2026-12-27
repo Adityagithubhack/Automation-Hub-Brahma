@@ -7566,6 +7566,18 @@ export default function YouTubeAIStudioProjectPage() {
                               : "Generate AI Music 🎵"}
                         </button>
 
+                        <span
+                          style={{
+                            fontSize: "12px",
+                            opacity: 0.65,
+                            alignSelf: "center",
+                          }}
+                        >
+                          AI music ke liye ElevenLabs (free)
+                          AI Providers me connect hona chahiye.
+                          Bina music ke bhi video banega.
+                        </span>
+
                         {bgmResult && (
                           <span
                             style={{

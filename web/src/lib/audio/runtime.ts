@@ -165,7 +165,7 @@ export function musicUnavailableError(detail?: string) {
     "MUSIC_PROVIDER_UNAVAILABLE",
     detail
       ? `Background music generation is unavailable: ${detail}`
-      : "Background music generation is unavailable. Connect ElevenLabs in AI Providers, upload your own music, or continue without music.",
+      : "Background music ke liye ElevenLabs (free) AI Providers me connect karo, ya apna music upload karo. Bina music ke video bhi banega — No Music choose karke aage badho.",
     {
       hint: "The local Stable Audio (MLX) fallback only runs on Apple Silicon macOS with BRAHMA_ENABLE_LOCAL_STABLE_AUDIO=1. It is never available on Vercel.",
     }

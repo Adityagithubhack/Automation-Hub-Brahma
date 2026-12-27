@@ -28,7 +28,7 @@ const catalog = [
     ["xai", "xAI", "https://console.x.ai/"],
     ["fireworks", "Fireworks AI", "https://fireworks.ai/"],
   ].map(([id, name, url]) => ({ id, name, url, mark: name.slice(0, 2), category: "Text", required: false, tasks: ["Script fallback", "Metadata fallback", "Insights", "Scene queries"] })),
-  { id: "elevenlabs", name: "ElevenLabs", mark: "Ⅱ", category: "Audio", required: false, tasks: ["Voiceovers", "Background music"], url: "https://elevenlabs.io/app/settings/api-keys" },
+  { id: "elevenlabs", name: "ElevenLabs", mark: "Ⅱ", category: "Audio", required: false, requiredForMusic: true, tasks: ["Voiceovers", "Background music"], url: "https://elevenlabs.io/app/settings/api-keys" },
   { id: "stability", name: "Stability AI", mark: "S", category: "Images", required: false, tasks: ["Thumbnail fallback"], url: "https://platform.stability.ai/account/keys" },
   { id: "replicate", name: "Replicate", mark: "R", category: "Images", required: false, tasks: ["Thumbnail fallback"], url: "https://replicate.com/account/api-tokens" },
   { id: "pixabay", name: "Pixabay", mark: "Pi", category: "Footage", required: false, tasks: ["Stock video fallback"], url: "https://pixabay.com/api/docs/" },
@@ -264,6 +264,19 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
       </section>
     )}
 
+    {!loading && !coverage.music && (
+      <section className="phSetupNotice" aria-label="Music provider setup" role="status">
+        <div className="phSetupCopy">
+          <span className="phSetupEyebrow">MUSIC KE LIYE REQUIRED</span>
+          <strong>Background music ke liye ElevenLabs connect karo (free hai)</strong>
+          <p>App unlock isse nahi rukega aur bina music ke video bhi banega. Sirf AI background music chahiye to ElevenLabs free connect karo, ya koi dusra music provider.</p>
+        </div>
+        <div className="phSetupActions">
+          <button type="button" className="phSetupAction" onClick={() => { setFilter("All"); setSearch(""); setEditing("elevenlabs"); setKey(""); setRemove(null); }}>Add ElevenLabs key →</button>
+        </div>
+      </section>
+    )}
+
     <section className="phRouting" aria-label="Task routing">
       <h3>Task routing — kaunsa provider kya karega</h3>
       <p>
@@ -314,9 +327,9 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
     {error && <div role="alert" className="phError">{error} <button onClick={() => void load()}>Retry loading</button></div>}
     {!visible.length && <p>No providers match this search.</p>}
     {[true, false].map(required => {
-      const rows = visible.filter(p => p.required === required);
+      const rows = visible.filter(p => (p.required || Boolean((p as { requiredForMusic?: boolean }).requiredForMusic)) === required);
       if (!rows.length) return null;
-      return <section key={String(required)}><div className="phSectionHeading"><h3>{required ? "Core providers" : "Alternatives & extras"}</h3><span>{required ? "Har capability ka default provider — alternative connected ho to inhe off bhi kar sakte ho" : "Optional · Your own keys only"}</span></div>
+      return <section key={String(required)}><div className="phSectionHeading"><h3>{required ? "Core providers" : "Alternatives & extras"}</h3><span>{required ? "Unlock ke liye 3 core + music ke liye ElevenLabs (free) — alternative connected ho to off bhi kar sakte ho" : "Optional · Your own keys only"}</span></div>
         <div className="phGrid">{rows.map(p => {
           const connection = connections.find(c => c.provider === p.id);
           const connected = connection?.connected;
@@ -326,7 +339,7 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
             (connection?.status || "").toLowerCase()
           );
           return <article className="phCard" key={p.id}>
-            <div className="phCardHeader"><div className={`phMark phMark-${p.category.toLowerCase()}`} aria-hidden="true">{p.mark}</div><div className="phIdentity"><h4>{p.name}</h4><span>{p.required ? "Required" : p.category}</span></div><span className={`phBadge ${health.kind === "connected" && !loading ? "phConnected" : ""} ${health.kind !== "connected" && !loading ? `phStatus-${health.kind}` : ""}`}>{status === "Connected" && <span className="phDot" />}{status}</span></div>
+            <div className="phCardHeader"><div className={`phMark phMark-${p.category.toLowerCase()}`} aria-hidden="true">{p.mark}</div><div className="phIdentity"><h4>{p.name}</h4><span>{p.required ? "Required" : (p as { requiredForMusic?: boolean }).requiredForMusic ? "Required for music" : p.category}</span></div><span className={`phBadge ${health.kind === "connected" && !loading ? "phConnected" : ""} ${health.kind !== "connected" && !loading ? `phStatus-${health.kind}` : ""}`}>{status === "Connected" && <span className="phDot" />}{status}</span></div>
             <div className="phTasks">{p.tasks.map(task => <span key={task}>{task}</span>)}</div>
             <p className="phAccount">{connection?.accountLabel || connection?.secretPreview || (p.id === "pollinations" ? "Connect your personal account" : "Connect with your personal API key")}</p>
             {!loading && health.detail && (

@@ -11,6 +11,7 @@ import {
 } from "@/lib/ai-providers/routing-core";
 import {
   getProviderStates,
+  getTaskRouting,
 } from "@/lib/ai-providers/routing-server";
 
 export const runtime = "nodejs";
@@ -164,11 +165,14 @@ export async function PATCH(
     if (body?.isEnabled === false) {
       const states =
         await getProviderStates(user.id);
+      const { routing } =
+        await getTaskRouting(user.id);
       const safetyError =
         validateProviderToggle(
           states,
           provider,
-          false
+          false,
+          routing
         );
       if (safetyError) {
         return NextResponse.json(

@@ -41,6 +41,8 @@ export const PROVIDER_CATALOG: Array<{
   name: string;
   capabilities: ProviderCapability[];
   mandatory?: boolean;
+  /** Required for one capability's step, but NOT part of app unlock. */
+  requiredFor?: ProviderCapability;
 }> = [
   { id: "groq", name: "Groq", capabilities: ["text"], mandatory: true },
   { id: "gemini", name: "Gemini", capabilities: ["text"] },
@@ -57,7 +59,7 @@ export const PROVIDER_CATALOG: Array<{
   { id: "replicate", name: "Replicate", capabilities: ["image"] },
   { id: "pexels", name: "Pexels", capabilities: ["footage"], mandatory: true },
   { id: "pixabay", name: "Pixabay", capabilities: ["footage"] },
-  { id: "elevenlabs", name: "ElevenLabs", capabilities: ["voice", "music"] },
+  { id: "elevenlabs", name: "ElevenLabs", capabilities: ["voice", "music"], requiredFor: "music" },
 ];
 
 export const PROVIDER_NAMES: Record<string, string> =
@@ -88,7 +90,7 @@ export const ROUTING_TASKS: Array<{
   { id: "thumbnail", label: "Thumbnail image", capability: "image", hint: "Thumbnail generation" },
   { id: "visuals", label: "Stock visuals", capability: "footage", hint: "Scene stock video footage" },
   { id: "voice", label: "Voiceover", capability: "voice", hint: "Paid voice; off ho to free voice chalegi" },
-  { id: "music", label: "Background music", capability: "music", hint: "BGM generation" },
+  { id: "music", label: "Background music", capability: "music", hint: "ElevenLabs (free) zaroori hai; bina music video bhi banega" },
 ];
 
 /** Runtime feature strings -> routing task. */
@@ -208,13 +210,25 @@ function alternativesFor(
 export function validateProviderToggle(
   states: ProviderState[],
   providerId: ProviderId,
-  enable: boolean
+  enable: boolean,
+  routing: TaskRouting = {}
 ): string | null {
   if (enable) return null;
   const provider = PROVIDER_CATALOG.find(
     (item) => item.id === providerId
   );
   if (!provider) return "Unknown provider.";
+
+  // Required-for-music (ElevenLabs): off blocked only while it is the
+  // sole usable music provider AND music routing pins it. App unlock
+  // never depends on music, so otherwise it can always turn off.
+  if (
+    provider.requiredFor === "music" &&
+    routing.music === providerId &&
+    alternativesFor(states, providerId, "music").length === 0
+  ) {
+    return `${provider.name} abhi off nahi kar sakte — Background music isi par pin hai aur koi dusra music provider connected nahi hai. Pehle music routing Auto karo ya dusra music provider connect karo. Bina music ke video phir bhi banega.`;
+  }
 
   for (const capability of provider.capabilities) {
     if (!REQUIRED_CAPABILITIES.includes(capability)) continue;

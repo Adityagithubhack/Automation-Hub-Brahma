@@ -104,3 +104,18 @@ test("routing assignment validation", () => {
     null
   );
 });
+
+test("ElevenLabs required for music but not for unlock", () => {
+  assert.equal(requiredCapabilitiesCovered(mandatoryOnly), true);
+  assert.equal(capabilityCoverage(mandatoryOnly).music, false);
+  const withEleven = [...mandatoryOnly, state("elevenlabs")];
+  assert.equal(capabilityCoverage(withEleven).music, true);
+  // Off allowed when music not pinned to it
+  assert.equal(validateProviderToggle(withEleven, "elevenlabs", false), null);
+  assert.equal(validateProviderToggle(withEleven, "elevenlabs", false, {}), null);
+  // Blocked while sole music provider and music pinned to it
+  assert.match(
+    validateProviderToggle(withEleven, "elevenlabs", false, { music: "elevenlabs" }) ?? "",
+    /Background music isi par pin hai/
+  );
+});
