@@ -23,8 +23,33 @@ const workspaceRoot = path.resolve(process.env.BRAHMA_RENDER_WORKSPACE || path.j
 if (!supabaseUrl || !serviceKey) {
   throw new Error("Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the worker environment.");
 }
+// New-format sb_secret_ keys are not JWTs: sending one as
+// Authorization: Bearer makes Storage reject uploads/downloads with
+// "Invalid Compact JWS". Keep it in the apikey header only; the
+// gateway maps it to service_role. Legacy JWT keys keep Bearer.
+const isNewFormatKey =
+  serviceKey.startsWith("sb_secret_") ||
+  serviceKey.startsWith("sb_publishable_");
 const supabase = createClient(supabaseUrl, serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false },
+  ...(isNewFormatKey
+    ? {
+        global: {
+          fetch: async (input, init) => {
+            const headers = new Headers(init?.headers);
+            const authorization = headers.get("Authorization");
+            if (
+              authorization &&
+              authorization.replace(/^Bearer\s+/i, "") === serviceKey
+            ) {
+              headers.delete("Authorization");
+            }
+            if (!headers.has("apikey")) headers.set("apikey", serviceKey);
+            return fetch(input, { ...init, headers });
+          },
+        },
+      }
+    : {}),
 });
 
 function safeRelativePath(value) {
@@ -214,7 +239,14 @@ async function processVoiceoverJob(job) {
   const manifestPath = path.join(mediaRoot, "manifest.json");
   await rm(root, { recursive: true, force: true });
   await mkdir(mediaRoot, { recursive: true });
-  await downloadObject(userId, mediaJobId, "manifest.json", manifestPath);
+  try {
+    await downloadObject(userId, mediaJobId, "manifest.json", manifestPath);
+  } catch (error) {
+    const embedded = job.payload?.manifest;
+    if (!embedded || typeof embedded !== "object") throw error;
+    console.warn(`Manifest download failed (${error.message}); using queue payload manifest.`);
+    await writeFile(manifestPath, JSON.stringify(embedded, null, 2));
+  }
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   if (manifest.jobId !== mediaJobId || manifest.userId !== userId || manifest.projectId !== job.project_id) {
     throw new Error("Manifest owner/project does not match queued voiceover.");
@@ -388,7 +420,14 @@ async function processJob(job) {
   const manifestPath = path.join(mediaRoot, "manifest.json");
   await rm(root, { recursive: true, force: true });
   await mkdir(mediaRoot, { recursive: true });
-  await downloadObject(userId, mediaJobId, "manifest.json", manifestPath);
+  try {
+    await downloadObject(userId, mediaJobId, "manifest.json", manifestPath);
+  } catch (error) {
+    const embedded = job.payload?.manifest;
+    if (!embedded || typeof embedded !== "object") throw error;
+    console.warn(`Manifest download failed (${error.message}); using queue payload manifest.`);
+    await writeFile(manifestPath, JSON.stringify(embedded, null, 2));
+  }
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   if (manifest.jobId !== mediaJobId || manifest.userId !== userId || manifest.projectId !== job.project_id) {
     throw new Error("Manifest owner/project does not match queued render.");

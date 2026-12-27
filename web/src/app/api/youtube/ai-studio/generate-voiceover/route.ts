@@ -456,12 +456,25 @@ export async function POST(request: Request) {
         manifestJson,
         "utf8"
       );
-      await persistMediaJobFile(
-        user.id,
-        jobId,
-        "manifest.json",
-        Buffer.from(manifestJson, "utf8")
-      );
+      let manifestPersisted = true;
+      try {
+        await persistMediaJobFile(
+          user.id,
+          jobId,
+          "manifest.json",
+          Buffer.from(manifestJson, "utf8")
+        );
+      } catch (error) {
+        // Storage auth/config faults (e.g. sb_secret_ key sent as
+        // Bearer -> "Invalid Compact JWS") must not strand voice:
+        // the manifest also travels in the queue payload and the
+        // worker falls back to it.
+        manifestPersisted = false;
+        console.error(
+          "Queued voiceover manifest persist failed; embedding manifest in queue payload:",
+          error instanceof Error ? error.message : error
+        );
+      }
 
       const admin = createAdminClient();
       const { data: queued, error: queueError } = await admin
@@ -471,12 +484,15 @@ export async function POST(request: Request) {
           project_id: project.id,
           media_job_id: jobId,
           idempotency_key: randomUUID(),
-          payload: buildVoiceoverQueuePayload({
-            voice,
-            rate,
-            pitch,
-            targetVideoMinutes,
-          }),
+          payload: {
+            ...buildVoiceoverQueuePayload({
+              voice,
+              rate,
+              pitch,
+              targetVideoMinutes,
+            }),
+            ...(manifestPersisted ? {} : { manifest }),
+          },
           status: "queued",
           progress: 0,
           stage: "voiceover queued (free)",
