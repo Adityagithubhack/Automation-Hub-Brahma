@@ -620,7 +620,7 @@ export async function tryOptionalTextProviders(
       payload?.candidates?.[0]
         ?.content?.parts
         ?.map(
-          (part: any) =>
+          (part: { text?: unknown }) =>
             typeof part?.text ===
             "string"
               ? part.text
@@ -723,7 +723,7 @@ export async function tryOptionalTextProviders(
     const content =
       result.payload?.output
         ?.flatMap(
-          (item: any) =>
+          (item: { type?: unknown; text?: unknown; content?: unknown }) =>
             Array.isArray(
               item?.content
             )
@@ -731,7 +731,7 @@ export async function tryOptionalTextProviders(
               : []
         )
         .find(
-          (item: any) =>
+          (item: { type?: unknown; text?: unknown; content?: unknown }) =>
             item?.type ===
               "output_text" &&
             typeof item?.text ===
@@ -882,14 +882,14 @@ export async function tryOptionalTextProviders(
     const content =
       payload?.content
         ?.filter(
-          (item: any) =>
+          (item: { type?: unknown; text?: unknown; content?: unknown }) =>
             item?.type ===
               "text" &&
             typeof item?.text ===
               "string"
         )
         .map(
-          (item: any) =>
+          (item: { type?: unknown; text?: unknown; content?: unknown }) =>
             item.text
         )
         .join("")

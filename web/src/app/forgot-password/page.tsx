@@ -116,7 +116,7 @@ export default function ForgotPasswordPage() {
         </form>
         {message && <p className="loginMessage" role="status">{message}</p>}
         {error && <p className="loginError" role="alert">{error}</p>}
-        <div className="authSwitch"><span>Remember your password?</span><button type="button" onClick={() => window.location.assign("/login")}>Back to login</button></div>
+        <div className="authSwitch"><span>Remember your password?</span><button type="button" onClick={() => router.push("/login")}>Back to login</button></div>
         <p className="loginFooter">AI prepares. You approve. Nothing is published automatically.</p>
       </section>
     </main>

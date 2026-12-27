@@ -1,36 +1,59 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Brahma — Web App
 
-## Getting Started
+Next.js (App Router) + React + TypeScript app for Automation Hub — Brahma:
+a YouTube creation & growth workspace. AI prepares, human approves.
 
-First, run the development server:
+**Live:** https://automation-hub-brahma.vercel.app
+
+## Setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env.local   # fill in your own values (see below)
+npm install
+npm run dev                  # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+You also need a Supabase project with the schema applied — run the SQL files
+in `supabase/migrations/` in filename order against your project.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment variables
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+All variables are documented with placeholders in [`.env.example`](.env.example).
+Required to run the app:
 
-## Learn More
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable (anon) key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only Supabase service-role key |
+| `APP_URL` | Public base URL, used for OAuth callbacks |
+| `GOOGLE_YOUTUBE_CLIENT_ID` / `GOOGLE_YOUTUBE_CLIENT_SECRET` | Google OAuth client for YouTube connection |
+| `AI_PROVIDER_ENCRYPTION_KEY` | Encrypts per-user AI provider credentials |
 
-To learn more about Next.js, take a look at the following resources:
+Optional: `GROQ_API_KEY`, `PEXELS_API_KEY` (server fallbacks),
+`POLLINATIONS_APP_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `CRON_SECRET`,
+and media-tooling paths (`BRAHMA_FFMPEG_PATH`, `BRAHMA_EDGE_TTS_PATH`,
+`BRAHMA_VIDEO_JOBS_ROOT`).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Without Supabase env vars the app still builds and public pages render, but
+sign-in and data features need real values.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Scripts
 
-## Deploy on Vercel
+| Command | What |
+| --- | --- |
+| `npm run dev` | Development server |
+| `npm run build` | Production build |
+| `npm run start` | Serve the production build |
+| `npm run lint` | ESLint |
+| `npm test` | Unit tests (Node test runner) |
+| `npm run cleanup:media` | Report stale rendered-video job files |
+| `npm run cleanup:media:delete` | Delete stale rendered-video job files |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Layout
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/app/` — pages (dashboard, login, onboarding, AI Studio project) and API routes
+- `src/app/api/youtube/ai-studio/` — AI Studio generation/render/publish endpoints
+- `src/lib/` — Supabase clients, YouTube client, AI-provider runtimes
+- `src/components/` — dashboard/explorer/settings components
+- `supabase/migrations/` — database schema

@@ -10,6 +10,7 @@ import {
   calculateTopicClustering,
   type RawYouTubeVideo,
 } from "@/lib/youtube/trend-ranking";
+import type { YouTubeVideoItem } from "@/lib/youtube/api-types";
 
 type YouTubeAccount = {
   platform_user_id: string;
@@ -622,7 +623,7 @@ export async function GET(
       (
         videosData.items ?? []
       ).map(
-        (item: any) => ({
+        (item: YouTubeVideoItem) => ({
           id:
             item.id ?? "",
 
@@ -698,20 +699,6 @@ export async function GET(
           video.topFivePercent
       ).length;
 
-    const saturationSummary = {
-      low: clusteredVideos.filter(
-        (video) =>
-          video.saturation === "Low"
-      ).length,
-      medium: clusteredVideos.filter(
-        (video) =>
-          video.saturation === "Medium"
-      ).length,
-      high: clusteredVideos.filter(
-        (video) =>
-          video.saturation === "High"
-      ).length,
-    };
 
     return NextResponse.json({
       mode:

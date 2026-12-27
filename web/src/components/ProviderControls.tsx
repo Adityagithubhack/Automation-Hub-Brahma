@@ -126,6 +126,7 @@ export default function ProviderControls() {
     `/api/ai-providers/summary?range=${usageRange}`,
     { cache: "no-store", signal }
   ); const data = await response.json(); if (!response.ok || !Array.isArray(data.providers)) throw new Error(data.error || "Unable to load controls."); if (!signal?.aborted) setProviders(data.providers); } catch (cause) { if (!signal?.aborted) setError(cause instanceof Error ? cause.message : "Unable to load controls."); } finally { if (!signal?.aborted) setLoading(false); } }, [usageRange]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
   async function toggle(provider: Provider) { if (MANDATORY.has(provider.provider)) return; setSaving(provider.provider); setError(""); try { const response = await fetch("/api/ai-providers/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: provider.provider, isEnabled: provider.isEnabled === false }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to update provider."); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update provider."); } finally { setSaving(null); } }
   const visible = providers.filter((provider) =>

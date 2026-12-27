@@ -103,6 +103,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     void load();
   }, [load]);
 
@@ -128,6 +129,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     void refreshStorageEstimate();
   }, [refreshStorageEstimate]);
 

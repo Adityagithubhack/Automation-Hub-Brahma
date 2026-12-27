@@ -452,6 +452,7 @@ export default function ChannelAnalytics() {
         const sections = SECTION_LABELS.map((item) => item.id);
         const ranges = RANGE_LABELS.map(([id]) => id);
 
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
         if (sections.includes(saved.section)) setSection(saved.section);
         if (ranges.includes(saved.range)) setRange(saved.range);
         if (["all", "video", "shorts", "live"].includes(saved.contentType)) {
@@ -499,6 +500,9 @@ export default function ChannelAnalytics() {
   ]);
 
   const loadAnalytics = useCallback(async () => {
+    // refreshKey is an intentional reload trigger: bumping it recreates
+    // this callback, which the effect below depends on.
+    void refreshKey;
     if (!hydrated) return;
     if (customRangeError) {
       setLoading(false);
@@ -569,10 +573,12 @@ export default function ChannelAnalytics() {
   ]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     setChannelImageFailed(false);
   }, [data?.channel.id]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     void loadAnalytics();
     return () => {
       analyticsAbortController.current?.abort();
@@ -791,6 +797,7 @@ export default function ChannelAnalytics() {
           {data?.channel && (
             <div className="ca-channel">
               {data.channel.thumbnail && !channelImageFailed ? (
+                // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable
                 <img
                   src={data.channel.thumbnail}
                   alt=""
@@ -929,6 +936,7 @@ export default function ChannelAnalytics() {
             </div>
             {data.content.map((item, index) => (
               <button key={item.id} type="button" className={`ca-content-row ${selectedVideoId === item.id ? "active" : ""}`} onClick={() => setSelectedVideoId(item.id)}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                 <img src={item.thumbnail} alt="" />
                 <div><strong>#{index + 1} · {item.title}</strong><span>{item.publishedAt ? new Date(item.publishedAt).toLocaleDateString() : "Published video"}</span></div>
                 <b>{formatNumber(item.views)} views</b>

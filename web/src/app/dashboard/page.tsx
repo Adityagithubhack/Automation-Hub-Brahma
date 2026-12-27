@@ -8,7 +8,7 @@ import WorkspaceSettings from "@/components/WorkspaceSettings";
 import HelpSupport from "@/components/HelpSupport";
 
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
@@ -22,6 +22,76 @@ import {
   normalizeWorkspacePreferences,
   readCachedWorkspacePreferences,
 } from "@/lib/workspace-preferences";
+
+
+type ConnectedAccount = {
+  platform: string;
+  platform_username?: string | null;
+  [key: string]: unknown;
+};
+
+type AiProviderState = {
+  connected?: boolean;
+  [key: string]: unknown;
+} | null;
+
+type GrowthVideo = {
+  id: string;
+  title: string;
+  thumbnail?: string | null;
+  views?: number;
+  performanceRatio?: number;
+  engagementRate?: number;
+  [key: string]: unknown;
+};
+
+type YoutubeGrowthData = {
+  analyzedVideos?: number;
+  videos?: GrowthVideo[];
+  topPerformers?: GrowthVideo[];
+  channel?: {
+    title?: string;
+    subscribers?: number;
+    views?: number;
+    [key: string]: unknown;
+  };
+  baseline?: {
+    averageViews?: number;
+    overallEngagementRate?: number;
+    [key: string]: unknown;
+  };
+  summary?: {
+    winners?: number;
+    normal?: number;
+    underperformers?: number;
+    [key: string]: unknown;
+  };
+  opportunities?: {
+    highEngagement?: GrowthVideo[];
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+type AiStrategy = {
+  recommendedAngle?: string;
+  whyThisAngle?: string;
+  titles?: string[];
+  hooks?: string[];
+  [key: string]: unknown;
+};
+
+type GeneratedScript = {
+  title?: string;
+  [key: string]: unknown;
+};
+
+type RenderResult = {
+  publishedVideoId?: string;
+  publishMetadata?: { title?: string; [key: string]: unknown };
+  thumbnail?: { status?: string; [key: string]: unknown };
+  [key: string]: unknown;
+};
 
 type YouTubeChannelSummary = {
   id: string;
@@ -1065,16 +1135,16 @@ type SavedYoutubeProject = {
   }[];
   status: string;
   target_video_minutes: number | null;
-  generated_script: any | null;
-  scene_plan: any | null;
+  generated_script: GeneratedScript | null;
+  scene_plan: Record<string, unknown> | null;
   voice_settings: {
     voice?: string;
     rate?: number;
     pitch?: number;
   } | null;
   voiceover_job_id: string | null;
-  voiceover_result: any | null;
-  render_result: any | null;
+  voiceover_result: Record<string, unknown> | null;
+  render_result: RenderResult | null;
   updated_at: string;
 };
 
@@ -1192,224 +1262,13 @@ type ExtendedAiProviderId =
   (typeof EXTENDED_AI_PROVIDERS)[number]["id"];
 
 type ExtendedAiProviderState = {
-  data: any;
+  data: unknown;
   loading: boolean;
   saving: boolean;
   removing: boolean;
   error: string;
 };
 
-function OptionalTextAiProviderCard({
-  label,
-  description,
-  providerData,
-  loading,
-  saving,
-  removing,
-  apiKeyInput,
-  showKeyForm,
-  error,
-  keyUrl,
-  onApiKeyChange,
-  onShowForm,
-  onCancel,
-  onSave,
-  onRemove,
-}: {
-  label: string;
-  description: string;
-  providerData: any;
-  loading: boolean;
-  saving: boolean;
-  removing: boolean;
-  apiKeyInput: string;
-  showKeyForm: boolean;
-  error: string;
-  keyUrl: string;
-  onApiKeyChange:
-    (value: string) => void;
-  onShowForm: () => void;
-  onCancel: () => void;
-  onSave: () => void;
-  onRemove: () => void;
-}) {
-  return (
-    <div className="youtubeComingSoon providerCard">
-      <span className="cardEyebrow">
-        {label.toUpperCase()}
-      </span>
-
-      <span className="providerOptionalBadge">
-        Optional
-      </span>
-
-      <h3>
-        {loading
-          ? "Checking connection..."
-          : providerData?.connected
-            ? "Connected ✓"
-            : `${label} AI`}
-      </h3>
-
-      <p>{description}</p>
-
-      {providerData?.connected &&
-        providerData?.credential && (
-          <small
-            style={{
-              display: "block",
-              marginTop: "14px",
-              opacity: 0.65,
-            }}
-          >
-            {providerData.credential
-              .secret_preview ??
-              `Connected ${label} key`}
-          </small>
-        )}
-
-      {showKeyForm && (
-        <div
-          style={{
-            display: "grid",
-            gap: "10px",
-            marginTop: "16px",
-          }}
-        >
-          <input
-            type="password"
-            value={apiKeyInput}
-            onChange={(event) =>
-              onApiKeyChange(
-                event.target.value
-              )
-            }
-            placeholder={`Paste ${label} API key`}
-            autoComplete="off"
-            disabled={saving}
-            style={{
-              width: "100%",
-              padding: "12px 14px",
-              border:
-                "1px solid var(--border)",
-              borderRadius: "12px",
-              background: "var(--card)",
-              color: "inherit",
-            }}
-          />
-
-          <div
-            style={{
-              display: "flex",
-              gap: "8px",
-              flexWrap: "wrap",
-            }}
-          >
-            <button
-              type="button"
-              className="primaryButton"
-              onClick={onSave}
-              disabled={
-                saving ||
-                !apiKeyInput.trim()
-              }
-            >
-              {saving
-                ? "Verifying..."
-                : providerData?.connected
-                  ? "Replace Key"
-                  : `Connect ${label}`}
-            </button>
-
-            <button
-              type="button"
-              className="secondaryButton"
-              onClick={onCancel}
-              disabled={saving}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {!showKeyForm && (
-        <div
-          style={{
-            display: "flex",
-            gap: "8px",
-            flexWrap: "wrap",
-            marginTop: "16px",
-          }}
-        >
-          <button
-            type="button"
-            className={
-              providerData?.connected
-                ? "secondaryButton"
-                : "primaryButton"
-            }
-            onClick={onShowForm}
-            disabled={loading}
-          >
-            {providerData?.connected
-              ? `Replace ${label} Key`
-              : `Add ${label} Key`}
-          </button>
-
-          {providerData?.connected && (
-            <button
-              type="button"
-              className="secondaryButton dangerButton"
-              onClick={onRemove}
-              disabled={removing}
-            >
-              {removing
-                ? "Removing..."
-                : "Remove"}
-            </button>
-          )}
-        </div>
-      )}
-
-      <a
-        href={keyUrl}
-        target="_blank"
-        rel="noreferrer"
-        style={{
-          display: "inline-block",
-          marginTop: "14px",
-          fontSize: "13px",
-        }}
-      >
-        Get a {label} API key ↗
-      </a>
-
-      <small
-        style={{
-          display: "block",
-          marginTop: "12px",
-          opacity: 0.58,
-        }}
-      >
-        Personal key only. No Brahma master-key
-        fallback. AI routing will use this provider
-        only after it is connected.
-      </small>
-
-      {error && (
-        <p
-          style={{
-            marginTop: "12px",
-            color: "#dc2626",
-          }}
-        >
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
 
 export default function Home() {
   const router = useRouter();
@@ -1488,164 +1347,92 @@ export default function Home() {
   const [profileName, setProfileName] = useState("");
   const [profileUsername, setProfileUsername] = useState("");
   const [profileAvatarUrl, setProfileAvatarUrl] = useState("");
-  const [greeting, setGreeting] = useState("Good evening");
-  const [connectedAccounts, setConnectedAccounts] = useState<any[]>([]);
-  const [activeYouTubeChannel, setActiveYouTubeChannel] =
+  const [, setGreeting] = useState("Good evening");
+  const [connectedAccounts, setConnectedAccounts] = useState<ConnectedAccount[]>([]);
+  const [, setActiveYouTubeChannel] =
     useState<ConnectedYouTubeChannel | null>(null);
 
-  const [groqProvider, setGroqProvider] = useState<any>(null);
-  const [groqProviderLoading, setGroqProviderLoading] = useState(false);
-  const [groqProviderSaving, setGroqProviderSaving] = useState(false);
-  const [groqProviderRemoving, setGroqProviderRemoving] = useState(false);
-  const [groqApiKeyInput, setGroqApiKeyInput] = useState("");
-  const [showGroqKeyForm, setShowGroqKeyForm] = useState(false);
-  const [groqProviderError, setGroqProviderError] = useState("");
+  const [groqProvider, setGroqProvider] = useState<AiProviderState>(null);
+  const [, setGroqProviderLoading] = useState(false);
+  const [, setGroqProviderError] = useState("");
   const [providerGateChecked, setProviderGateChecked] = useState(false);
   const [providerGateNotice, setProviderGateNotice] = useState("");
   const [youtubeConnectionNotice, setYoutubeConnectionNotice] =
     useState("");
     const [pollinationsProvider, setPollinationsProvider] =
-    useState<any>(null);
+    useState<AiProviderState>(null);
 
   const [
-    pollinationsProviderLoading,
+    ,
     setPollinationsProviderLoading,
   ] = useState(false);
 
-  const [
-    pollinationsProviderRemoving,
-    setPollinationsProviderRemoving,
-  ] = useState(false);
 
   const [
-    pollinationsProviderError,
+    ,
     setPollinationsProviderError,
   ] = useState("");
 
   const [pexelsProvider, setPexelsProvider] =
-    useState<any>(null);
+    useState<AiProviderState>(null);
 
   const [
-    pexelsProviderLoading,
+    ,
     setPexelsProviderLoading,
   ] = useState(false);
 
-  const [
-    pexelsProviderSaving,
-    setPexelsProviderSaving,
-  ] = useState(false);
+
+
+
 
   const [
-    pexelsProviderRemoving,
-    setPexelsProviderRemoving,
-  ] = useState(false);
-
-  const [
-    pexelsApiKeyInput,
-    setPexelsApiKeyInput,
-  ] = useState("");
-
-  const [
-    showPexelsKeyForm,
-    setShowPexelsKeyForm,
-  ] = useState(false);
-
-  const [
-    pexelsProviderError,
+    ,
     setPexelsProviderError,
   ] = useState("");
 
   const [
-    elevenLabsProvider,
+    ,
     setElevenLabsProvider,
-  ] = useState<any>(null);
+  ] = useState<AiProviderState>(null);
 
   const [
-    elevenLabsProviderLoading,
+    ,
     setElevenLabsProviderLoading,
   ] = useState(false);
 
-  const [
-    elevenLabsProviderSaving,
-    setElevenLabsProviderSaving,
-  ] = useState(false);
+
+
+
 
   const [
-    elevenLabsProviderRemoving,
-    setElevenLabsProviderRemoving,
-  ] = useState(false);
-
-  const [
-    elevenLabsApiKeyInput,
-    setElevenLabsApiKeyInput,
-  ] = useState("");
-
-  const [
-    showElevenLabsKeyForm,
-    setShowElevenLabsKeyForm,
-  ] = useState(false);
-
-  const [
-    elevenLabsProviderError,
+    ,
     setElevenLabsProviderError,
   ] = useState("");
 
-  const [geminiProvider, setGeminiProvider] =
-    useState<any>(null);
+  const [, setGeminiProvider] =
+    useState<AiProviderState>(null);
   const [
-    geminiProviderLoading,
+    ,
     setGeminiProviderLoading,
   ] = useState(false);
   const [
-    geminiProviderSaving,
-    setGeminiProviderSaving,
-  ] = useState(false);
-  const [
-    geminiProviderRemoving,
-    setGeminiProviderRemoving,
-  ] = useState(false);
-  const [
-    geminiApiKeyInput,
-    setGeminiApiKeyInput,
-  ] = useState("");
-  const [
-    showGeminiKeyForm,
-    setShowGeminiKeyForm,
-  ] = useState(false);
-  const [
-    geminiProviderError,
+    ,
     setGeminiProviderError,
   ] = useState("");
 
-  const [openAiProvider, setOpenAiProvider] =
-    useState<any>(null);
+  const [, setOpenAiProvider] =
+    useState<AiProviderState>(null);
   const [
-    openAiProviderLoading,
+    ,
     setOpenAiProviderLoading,
   ] = useState(false);
   const [
-    openAiProviderSaving,
-    setOpenAiProviderSaving,
-  ] = useState(false);
-  const [
-    openAiProviderRemoving,
-    setOpenAiProviderRemoving,
-  ] = useState(false);
-  const [
-    openAiApiKeyInput,
-    setOpenAiApiKeyInput,
-  ] = useState("");
-  const [
-    showOpenAiKeyForm,
-    setShowOpenAiKeyForm,
-  ] = useState(false);
-  const [
-    openAiProviderError,
+    ,
     setOpenAiProviderError,
   ] = useState("");
 
   const [
-    extendedAiProviderStates,
+    ,
     setExtendedAiProviderStates,
   ] = useState<
     Record<
@@ -1672,49 +1459,7 @@ export default function Home() {
     >
   );
 
-  const [
-    extendedAiProviderInputs,
-    setExtendedAiProviderInputs,
-  ] = useState<
-    Record<
-      ExtendedAiProviderId,
-      string
-    >
-  >(() =>
-    Object.fromEntries(
-      EXTENDED_AI_PROVIDERS.map(
-        (provider) => [
-          provider.id,
-          "",
-        ]
-      )
-    ) as Record<
-      ExtendedAiProviderId,
-      string
-    >
-  );
 
-  const [
-    extendedAiProviderForms,
-    setExtendedAiProviderForms,
-  ] = useState<
-    Record<
-      ExtendedAiProviderId,
-      boolean
-    >
-  >(() =>
-    Object.fromEntries(
-      EXTENDED_AI_PROVIDERS.map(
-        (provider) => [
-          provider.id,
-          false,
-        ]
-      )
-    ) as Record<
-      ExtendedAiProviderId,
-      boolean
-    >
-  );
 
   const requiredProvidersConnected = Boolean(
     providerGateChecked &&
@@ -1910,7 +1655,7 @@ export default function Home() {
   ] = useState("");
 
   const [youtubeGrowthData, setYoutubeGrowthData] =
-    useState<any | null>(null);
+    useState<YoutubeGrowthData | null>(null);
 
   const [youtubeGrowthLoading, setYoutubeGrowthLoading] =
     useState(false);
@@ -1937,7 +1682,7 @@ export default function Home() {
     useState("");
 
   const [growthAiStrategy, setGrowthAiStrategy] =
-    useState<any | null>(null);
+    useState<AiStrategy | null>(null);
 
   const [growthAiStrategyVideoId, setGrowthAiStrategyVideoId] =
     useState<string | null>(null);
@@ -2733,7 +2478,7 @@ export default function Home() {
     useState<TrendVideo | null>(null);
 
   const [trendStudioStrategy, setTrendStudioStrategy] =
-    useState<any | null>(null);
+    useState<AiStrategy | null>(null);
 
   const [
     trendStudioStrategyVideoId,
@@ -2914,6 +2659,7 @@ export default function Home() {
      * The Learning library only exists
      * when the Learning view is active.
      */
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     setGrowthView("learning");
 
     let attempts = 0;
@@ -3000,7 +2746,7 @@ export default function Home() {
         const selectedCategoryStillAvailable =
           trendCategory === "0" ||
           (data.categories ?? []).some(
-            (category: any) =>
+            (category: { id: string; trendAvailable?: boolean }) =>
               category.id === trendCategory &&
               (trendDiscoveryMode === "niche" ||
                 category.trendAvailable)
@@ -3304,92 +3050,7 @@ export default function Home() {
     }
   }
 
-  async function saveGroqProvider() {
-    const apiKey = groqApiKeyInput.trim();
 
-    if (!apiKey) {
-      setGroqProviderError(
-        "Enter your Groq API key."
-      );
-      return;
-    }
-
-    setGroqProviderSaving(true);
-    setGroqProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/groq",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            apiKey,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ?? "Failed to connect Groq."
-        );
-      }
-
-      setGroqApiKeyInput("");
-      setShowGroqKeyForm(false);
-
-      await loadGroqProvider();
-      loadPollinationsProvider();
-    } catch (error) {
-      setGroqProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to connect Groq."
-      );
-    } finally {
-      setGroqProviderSaving(false);
-    }
-  }
-
-  async function removeGroqProvider() {
-    setGroqProviderRemoving(true);
-    setGroqProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/groq",
-        {
-          method: "DELETE",
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ?? "Failed to remove Groq connection."
-        );
-      }
-
-      setGroqProvider(null);
-      setGroqApiKeyInput("");
-      setShowGroqKeyForm(false);
-
-      await loadGroqProvider();
-    } catch (error) {
-      setGroqProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to remove Groq connection."
-      );
-    } finally {
-      setGroqProviderRemoving(false);
-    }
-  }
 
   async function loadPexelsProvider() {
     setPexelsProviderLoading(true);
@@ -3425,95 +3086,7 @@ export default function Home() {
     }
   }
 
-  async function savePexelsProvider() {
-    const apiKey =
-      pexelsApiKeyInput.trim();
 
-    if (!apiKey) {
-      setPexelsProviderError(
-        "Enter your Pexels API key."
-      );
-      return;
-    }
-
-    setPexelsProviderSaving(true);
-    setPexelsProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/pexels",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-          body: JSON.stringify({
-            apiKey,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to connect Pexels."
-        );
-      }
-
-      setPexelsApiKeyInput("");
-      setShowPexelsKeyForm(false);
-
-      await loadPexelsProvider();
-    } catch (error) {
-      setPexelsProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to connect Pexels."
-      );
-    } finally {
-      setPexelsProviderSaving(false);
-    }
-  }
-
-  async function removePexelsProvider() {
-    setPexelsProviderRemoving(true);
-    setPexelsProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/pexels",
-        {
-          method: "DELETE",
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to remove Pexels connection."
-        );
-      }
-
-      setPexelsProvider(null);
-      setPexelsApiKeyInput("");
-      setShowPexelsKeyForm(false);
-
-      await loadPexelsProvider();
-    } catch (error) {
-      setPexelsProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to remove Pexels connection."
-      );
-    } finally {
-      setPexelsProviderRemoving(false);
-    }
-  }
 
   async function loadElevenLabsProvider() {
     setElevenLabsProviderLoading(true);
@@ -3550,97 +3123,7 @@ export default function Home() {
     }
   }
 
-  async function saveElevenLabsProvider() {
-    const apiKey =
-      elevenLabsApiKeyInput.trim();
 
-    if (!apiKey) {
-      setElevenLabsProviderError(
-        "Enter your ElevenLabs API key."
-      );
-      return;
-    }
-
-    setElevenLabsProviderSaving(true);
-    setElevenLabsProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/elevenlabs",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-          body: JSON.stringify({
-            apiKey,
-          }),
-        }
-      );
-
-      const data =
-        await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to connect ElevenLabs."
-        );
-      }
-
-      setElevenLabsApiKeyInput("");
-      setShowElevenLabsKeyForm(false);
-
-      await loadElevenLabsProvider();
-    } catch (error) {
-      setElevenLabsProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to connect ElevenLabs."
-      );
-    } finally {
-      setElevenLabsProviderSaving(false);
-    }
-  }
-
-  async function removeElevenLabsProvider() {
-    setElevenLabsProviderRemoving(true);
-    setElevenLabsProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/elevenlabs",
-        {
-          method: "DELETE",
-        }
-      );
-
-      const data =
-        await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to remove ElevenLabs connection."
-        );
-      }
-
-      setElevenLabsProvider(null);
-      setElevenLabsApiKeyInput("");
-      setShowElevenLabsKeyForm(false);
-
-      await loadElevenLabsProvider();
-    } catch (error) {
-      setElevenLabsProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to remove ElevenLabs connection."
-      );
-    } finally {
-      setElevenLabsProviderRemoving(false);
-    }
-  }
 
   async function loadGeminiProvider() {
     setGeminiProviderLoading(true);
@@ -3676,95 +3159,7 @@ export default function Home() {
     }
   }
 
-  async function saveGeminiProvider() {
-    const apiKey =
-      geminiApiKeyInput.trim();
 
-    if (!apiKey) {
-      setGeminiProviderError(
-        "Enter your Gemini API key."
-      );
-      return;
-    }
-
-    setGeminiProviderSaving(true);
-    setGeminiProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/gemini",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-          body: JSON.stringify({
-            apiKey,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to connect Gemini."
-        );
-      }
-
-      setGeminiApiKeyInput("");
-      setShowGeminiKeyForm(false);
-
-      await loadGeminiProvider();
-    } catch (error) {
-      setGeminiProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to connect Gemini."
-      );
-    } finally {
-      setGeminiProviderSaving(false);
-    }
-  }
-
-  async function removeGeminiProvider() {
-    setGeminiProviderRemoving(true);
-    setGeminiProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/gemini",
-        {
-          method: "DELETE",
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to remove Gemini connection."
-        );
-      }
-
-      setGeminiProvider(null);
-      setGeminiApiKeyInput("");
-      setShowGeminiKeyForm(false);
-
-      await loadGeminiProvider();
-    } catch (error) {
-      setGeminiProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to remove Gemini connection."
-      );
-    } finally {
-      setGeminiProviderRemoving(false);
-    }
-  }
 
   async function loadOpenAiProvider() {
     setOpenAiProviderLoading(true);
@@ -3800,104 +3195,14 @@ export default function Home() {
     }
   }
 
-  async function saveOpenAiProvider() {
-    const apiKey =
-      openAiApiKeyInput.trim();
 
-    if (!apiKey) {
-      setOpenAiProviderError(
-        "Enter your OpenAI API key."
-      );
-      return;
-    }
 
-    setOpenAiProviderSaving(true);
-    setOpenAiProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/openai",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-          body: JSON.stringify({
-            apiKey,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to connect OpenAI."
-        );
-      }
-
-      setOpenAiApiKeyInput("");
-      setShowOpenAiKeyForm(false);
-
-      await loadOpenAiProvider();
-    } catch (error) {
-      setOpenAiProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to connect OpenAI."
-      );
-    } finally {
-      setOpenAiProviderSaving(false);
-    }
-  }
-
-  async function removeOpenAiProvider() {
-    setOpenAiProviderRemoving(true);
-    setOpenAiProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/openai",
-        {
-          method: "DELETE",
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to remove OpenAI connection."
-        );
-      }
-
-      setOpenAiProvider(null);
-      setOpenAiApiKeyInput("");
-      setShowOpenAiKeyForm(false);
-
-      await loadOpenAiProvider();
-    } catch (error) {
-      setOpenAiProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to remove OpenAI connection."
-      );
-    } finally {
-      setOpenAiProviderRemoving(false);
-    }
-  }
-
-  function updateExtendedAiProvider(
-    provider:
-      ExtendedAiProviderId,
-    patch:
-      Partial<
-        ExtendedAiProviderState
-      >
-  ) {
+  const updateExtendedAiProvider =
+    useCallback(
+      (
+        provider: ExtendedAiProviderId,
+        patch: Partial<ExtendedAiProviderState>
+      ) => {
     setExtendedAiProviderStates(
       (current) => ({
         ...current,
@@ -3907,12 +3212,15 @@ export default function Home() {
         },
       })
     );
-  }
+      },
+      []
+    );
 
-  async function loadExtendedAiProvider(
-    provider:
-      ExtendedAiProviderId
-  ) {
+  const loadExtendedAiProvider =
+    useCallback(
+      async (
+        provider: ExtendedAiProviderId
+      ) => {
     updateExtendedAiProvider(
       provider,
       {
@@ -3959,167 +3267,9 @@ export default function Home() {
         }
       );
     }
-  }
-
-  async function saveExtendedAiProvider(
-    provider:
-      ExtendedAiProviderId
-  ) {
-    const apiKey =
-      extendedAiProviderInputs[
-        provider
-      ]?.trim() ?? "";
-
-    if (!apiKey) {
-      updateExtendedAiProvider(
-        provider,
-        {
-          error:
-            "Enter your API key.",
-        }
-      );
-      return;
-    }
-
-    updateExtendedAiProvider(
-      provider,
-      {
-        saving: true,
-        error: "",
-      }
+      },
+      [updateExtendedAiProvider]
     );
-
-    try {
-      const response = await fetch(
-        `/api/ai-providers/${provider}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-          body: JSON.stringify({
-            apiKey,
-          }),
-        }
-      );
-
-      const data =
-        await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to connect provider."
-        );
-      }
-
-      setExtendedAiProviderInputs(
-        (current) => ({
-          ...current,
-          [provider]: "",
-        })
-      );
-
-      setExtendedAiProviderForms(
-        (current) => ({
-          ...current,
-          [provider]: false,
-        })
-      );
-
-      updateExtendedAiProvider(
-        provider,
-        {
-          saving: false,
-        }
-      );
-
-      await loadExtendedAiProvider(
-        provider
-      );
-    } catch (error) {
-      updateExtendedAiProvider(
-        provider,
-        {
-          saving: false,
-          error:
-            error instanceof Error
-              ? error.message
-              : "Failed to connect provider.",
-        }
-      );
-    }
-  }
-
-  async function removeExtendedAiProvider(
-    provider:
-      ExtendedAiProviderId
-  ) {
-    updateExtendedAiProvider(
-      provider,
-      {
-        removing: true,
-        error: "",
-      }
-    );
-
-    try {
-      const response = await fetch(
-        `/api/ai-providers/${provider}`,
-        {
-          method: "DELETE",
-        }
-      );
-
-      const data =
-        await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to remove provider."
-        );
-      }
-
-      setExtendedAiProviderInputs(
-        (current) => ({
-          ...current,
-          [provider]: "",
-        })
-      );
-
-      setExtendedAiProviderForms(
-        (current) => ({
-          ...current,
-          [provider]: false,
-        })
-      );
-
-      updateExtendedAiProvider(
-        provider,
-        {
-          data: null,
-          removing: false,
-        }
-      );
-
-      await loadExtendedAiProvider(
-        provider
-      );
-    } catch (error) {
-      updateExtendedAiProvider(
-        provider,
-        {
-          removing: false,
-          error:
-            error instanceof Error
-              ? error.message
-              : "Failed to remove provider.",
-        }
-      );
-    }
-  }
 
   useEffect(() => {
     let cancelled = false;
@@ -4161,7 +3311,7 @@ export default function Home() {
           )
       )
     );
-  }, [activeTab]);
+  }, [activeTab, loadExtendedAiProvider]);
 
   useEffect(() => {
     if (!providerGateChecked || requiredProvidersConnected) {
@@ -4173,6 +3323,7 @@ export default function Home() {
       activeTab === "ai-studio" ||
       activeTab === "growth"
     ) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
       setProviderGateNotice(
         "Connect your personal Groq key, Pollinations account and Pexels key in AI Providers to unlock Trends, AI Studio and Growth."
       );
@@ -4217,40 +3368,6 @@ export default function Home() {
     }
   }
 
-  async function removePollinationsProvider() {
-    setPollinationsProviderRemoving(true);
-    setPollinationsProviderError("");
-
-    try {
-      const response = await fetch(
-        "/api/ai-providers/pollinations",
-        {
-          method: "DELETE",
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error ??
-            "Failed to remove Pollinations connection."
-        );
-      }
-
-      setPollinationsProvider(null);
-
-      await loadPollinationsProvider();
-    } catch (error) {
-      setPollinationsProviderError(
-        error instanceof Error
-          ? error.message
-          : "Failed to remove Pollinations connection."
-      );
-    } finally {
-      setPollinationsProviderRemoving(false);
-    }
-  }
   async function loadSavedYoutubeProjects() {
     setSavedProjectsLoading(true);
     setSavedProjectsError("");
@@ -4664,9 +3781,6 @@ export default function Home() {
       return;
     }
 
-    const navigation = performance.getEntriesByType(
-      "navigation"
-    )[0] as PerformanceNavigationTiming | undefined;
 
     const lastProject =
       window.sessionStorage.getItem(
@@ -4718,6 +3832,7 @@ export default function Home() {
     ];
 
     if (isWorkspaceTab(tab) && youtubeTabs.includes(tab)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
       setActiveTab(tab);
     }
 
@@ -4810,6 +3925,7 @@ export default function Home() {
       return;
     }
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     loadSavedYoutubeProjects();
   }, [activeTab]);
 
@@ -5462,7 +4578,7 @@ export default function Home() {
         youtubeGrowthData?.topPerformers ?? []
       )
         .slice(0, 5)
-        .map((video: any) => video.title)
+        .map((video: GrowthVideo) => video.title)
         .filter(Boolean);
 
       const response = await fetch(
@@ -5998,70 +5114,6 @@ export default function Home() {
           project.published_video_id !== null
       );
 
-    const checkpointHealth =
-      publishedProjects.reduce(
-        (totals, project) => {
-          if (!project.published_at) {
-            return totals;
-          }
-
-          const publishedTime =
-            new Date(project.published_at).getTime();
-
-          if (!Number.isFinite(publishedTime)) {
-            return totals;
-          }
-
-          const ageHours =
-            (Date.now() - publishedTime) /
-            (1000 * 60 * 60);
-
-          const checkpoints = [
-            {
-              measuredAt: project.measured_24h_at,
-              minAge:
-                youtubeLearningCheckpointWindows["24h"].minAgeHours,
-              maxAge:
-                youtubeLearningCheckpointWindows["24h"].maxAgeHours,
-            },
-            {
-              measuredAt: project.measured_72h_at,
-              minAge:
-                youtubeLearningCheckpointWindows["72h"].minAgeHours,
-              maxAge:
-                youtubeLearningCheckpointWindows["72h"].maxAgeHours,
-            },
-            {
-              measuredAt: project.measured_7d_at,
-              minAge:
-                youtubeLearningCheckpointWindows["7d"].minAgeHours,
-              maxAge:
-                youtubeLearningCheckpointWindows["7d"].maxAgeHours,
-            },
-          ];
-
-          for (const checkpoint of checkpoints) {
-            if (checkpoint.measuredAt) {
-              continue;
-            }
-
-            if (ageHours < checkpoint.minAge) {
-              totals.waiting += 1;
-            } else if (ageHours <= checkpoint.maxAge) {
-              totals.due += 1;
-            } else {
-              totals.missed += 1;
-            }
-          }
-
-          return totals;
-        },
-        {
-          waiting: 0,
-          due: 0,
-          missed: 0,
-        }
-      );
 
     const waitingItems: Array<{
       projectId: string;
@@ -6429,7 +5481,7 @@ export default function Home() {
   const verifiedTopPerformers = [
     ...(youtubeGrowthData?.videos ?? []),
   ]
-    .filter((video: any) => {
+    .filter((video: GrowthVideo) => {
       const performanceRatio =
         Number(video.performanceRatio ?? 0);
 
@@ -6440,7 +5492,7 @@ export default function Home() {
       );
     })
     .sort(
-      (a: any, b: any) =>
+      (a: GrowthVideo, b: GrowthVideo) =>
         Number(b.performanceRatio ?? 0) -
           Number(a.performanceRatio ?? 0) ||
         Number(b.views ?? 0) -
@@ -6591,10 +5643,6 @@ export default function Home() {
       youtubeGrowthData.summary?.winners ?? 0
     );
 
-    const normal = Number(
-      youtubeGrowthData.summary?.normal ?? 0
-    );
-
     const underperformers = Number(
       youtubeGrowthData.summary?.underperformers ?? 0
     );
@@ -6645,7 +5693,7 @@ export default function Home() {
     );
 
     const totalSampleViews = videos.reduce(
-      (sum: number, video: any) =>
+      (sum: number, video: GrowthVideo) =>
         sum + Number(video.views ?? 0),
       0
     );
@@ -6655,7 +5703,7 @@ export default function Home() {
     );
 
     const ratios = videos
-      .map((video: any) =>
+      .map((video: GrowthVideo) =>
         Number(video.performanceRatio ?? 0)
       )
       .filter((value: number) =>
@@ -6703,10 +5751,6 @@ export default function Home() {
     if (!youtubeGrowthData) {
       return null;
     }
-
-    const analyzed = Number(
-      youtubeGrowthData.analyzedVideos ?? 0
-    );
 
     const engagement = Number(
       youtubeGrowthData.baseline?.overallEngagementRate ?? 0
@@ -6918,6 +5962,7 @@ export default function Home() {
               </span>
 
               {profileAvatarUrl && (
+                // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable
                 <img
                   src={profileAvatarUrl}
                   alt={`${profileName || "Brahma account"} profile`}
@@ -8588,6 +7633,7 @@ export default function Home() {
                                     "linear-gradient(135deg, #0f172a, #1e3a8a)",
                                 }}
                               >
+                                {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                                 <img
                                   src={`https://i.ytimg.com/vi/${video.published_video_id}/mqdefault.jpg`}
                                   alt=""
@@ -9981,7 +9027,7 @@ export default function Home() {
                     }}
                   >
                     {verifiedTopPerformers.map(
-                      (video: any, index: number) => (
+                      (video: GrowthVideo, index: number) => (
                         <div
                           className="statCard growthPerformerCard"
                           key={video.id}
@@ -9993,6 +9039,7 @@ export default function Home() {
                             #{index + 1}
                           </span>
 
+                          {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                           <img
                             src={
                               video.thumbnail ??
@@ -10083,6 +9130,7 @@ export default function Home() {
                         alignItems: "start",
                       }}
                     >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                       <img
                         src={
                           nextGrowthRecommendation.video.thumbnail ??
@@ -10613,6 +9661,7 @@ export default function Home() {
                                 : "1px solid rgba(245,158,11,0.16)",
                             }}
                           >
+                            {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                             <img
                               src={`https://img.youtube.com/vi/${recommendation.video.id}/hqdefault.jpg`}
                               alt={recommendation.video.title}
@@ -11180,7 +10229,7 @@ export default function Home() {
                         youtubeGrowthData.opportunities?.highEngagement ?? []
                       )
                         .slice(0, 5)
-                        .map((video: any) => (
+                        .map((video: GrowthVideo) => (
                           <div
                             key={video.id}
                             className="growthEngagementCard"
@@ -11637,6 +10686,7 @@ export default function Home() {
                         }}
                       >
                         {video.thumbnail ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable
                           <img
                             src={video.thumbnail}
                             alt=""
@@ -11770,6 +10820,7 @@ export default function Home() {
 
                       <div className="videoAnalyticsHero">
                         {selectedYouTubeAnalyticsVideo.thumbnail ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable
                           <img
                             src={
                               selectedYouTubeAnalyticsVideo.thumbnail
@@ -14041,6 +13092,7 @@ export default function Home() {
                                 target="_blank"
                                 rel="noreferrer"
                               >
+                                {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                                 <img
                                   src={video.thumbnail}
                                   alt={video.title}
@@ -14426,7 +13478,7 @@ export default function Home() {
                                         <h3>Title ideas</h3>
                                         <ul>
                                           {trendStudioStrategy.titles
-                                            .slice(0, 3)
+                                            ?.slice(0, 3)
                                             .map(
                                               (
                                                 title: string,
@@ -14446,7 +13498,7 @@ export default function Home() {
                                         <h3>Hook ideas</h3>
                                         <ul>
                                           {trendStudioStrategy.hooks
-                                            .slice(0, 3)
+                                            ?.slice(0, 3)
                                             .map(
                                               (
                                                 hook: string,
@@ -14612,7 +13664,7 @@ export default function Home() {
               <span className="cardEyebrow">YOUTUBE AI STUDIO</span>
               <h2>Create your next YouTube video</h2>
               <p>
-                Start from Brahma's Growth and Trend intelligence,
+                Start from Brahma&apos;s Growth and Trend intelligence,
                 or bring your own script and build the complete
                 production from scratch.
               </p>
@@ -14760,6 +13812,7 @@ export default function Home() {
                     flexWrap: "wrap",
                   }}
                 >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                   <img
                     src={
                       youtubeReferenceVideo.thumbnail
@@ -15393,6 +14446,7 @@ export default function Home() {
                               </div>
                             </div>
                           ) : (
+                            // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable
                             <img
                               src={`https://i.ytimg.com/vi/${project.source_video_id}/hqdefault.jpg`}
                               data-fallback={

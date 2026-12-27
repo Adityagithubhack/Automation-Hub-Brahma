@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import type {
+  YouTubePlaylistItem,
+  YouTubeVideoItem,
+} from "@/lib/youtube/api-types";
 
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -133,7 +137,7 @@ export async function GET() {
       playlistData?.items ?? []
     )
       .map(
-        (item: any) =>
+        (item: YouTubePlaylistItem) =>
           item.contentDetails?.videoId
       )
       .filter(Boolean);
@@ -181,9 +185,9 @@ export async function GET() {
         );
       }
 
-      const byId = new Map(
+      const byId = new Map<string, YouTubeVideoItem>(
         (videosData?.items ?? []).map(
-          (video: any) => [
+          (video: YouTubeVideoItem) => [
             video.id,
             video,
           ]
@@ -193,7 +197,7 @@ export async function GET() {
       videos = videoIds
         .map((id: string) => byId.get(id))
         .filter(Boolean)
-        .map((video: any) => ({
+        .map((video: YouTubeVideoItem) => ({
           id: video.id,
           title:
             video.snippet?.title ??

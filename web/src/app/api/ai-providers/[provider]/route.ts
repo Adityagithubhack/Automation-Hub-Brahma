@@ -59,24 +59,42 @@ function getProvider(
 }
 
 function modelIds(
-  payload: any
+  payload: unknown
 ) {
-  const values = Array.isArray(payload)
+  const record =
+    payload !== null &&
+    typeof payload === "object"
+      ? (payload as {
+          data?: unknown;
+          models?: unknown;
+        })
+      : null;
+
+  const values: unknown[] = Array.isArray(payload)
     ? payload
-    : Array.isArray(payload?.data)
-      ? payload.data
-      : Array.isArray(payload?.models)
-        ? payload.models
+    : Array.isArray(record?.data)
+      ? record.data
+      : Array.isArray(record?.models)
+        ? record.models
         : [];
 
   return values
-    .map((item: any) =>
-      typeof item?.id === "string"
-        ? item.id
-        : typeof item?.name === "string"
-          ? item.name
-          : ""
-    )
+    .map((item) => {
+      const entry =
+        item !== null &&
+        typeof item === "object"
+          ? (item as {
+              id?: unknown;
+              name?: unknown;
+            })
+          : null;
+
+      return typeof entry?.id === "string"
+        ? entry.id
+        : typeof entry?.name === "string"
+          ? entry.name
+          : "";
+    })
     .filter(Boolean)
     .slice(0, 30);
 }

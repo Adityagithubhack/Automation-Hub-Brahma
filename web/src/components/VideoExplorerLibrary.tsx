@@ -180,6 +180,7 @@ export default function VideoExplorerLibrary({
             "object" &&
           !Array.isArray(parsed)
         ) {
+          // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
           setCustomNames(parsed);
         }
       }
@@ -221,6 +222,7 @@ export default function VideoExplorerLibrary({
           ? viewState.filter
           : "all";
 
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
       setSearch(nextSearch);
 
       setFilter(
@@ -275,13 +277,13 @@ export default function VideoExplorerLibrary({
     loadedLibraryView,
   ]);
 
-  const items =
-    view === "saved"
-      ? [
-          ...savedVideos,
-          ...savedPlaylists,
-        ]
-      : history;
+  const items = useMemo(
+    () =>
+      view === "saved"
+        ? [...savedVideos, ...savedPlaylists]
+        : history,
+    [view, savedVideos, savedPlaylists, history]
+  );
 
   const filteredItems =
     useMemo(() => {
@@ -763,6 +765,7 @@ export default function VideoExplorerLibrary({
                         "#0f172a",
                     }}
                   >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                     <img
                       src={item.thumbnail}
                       data-fallback={
@@ -1326,6 +1329,7 @@ export default function VideoExplorerLibrary({
                       "#f8fafc",
                   }}
                 >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                   <img
                     src={
                       pendingRemoval.thumbnail

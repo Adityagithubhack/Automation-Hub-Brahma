@@ -20,6 +20,18 @@ function isDueForCheckpoint(
 
 type DueCheckpoint = "24h" | "72h" | "7d";
 
+
+type LearningHistoryRow = {
+  views_24h: number | null;
+  views_72h: number | null;
+  views_7d: number | null;
+  actual_views: number | null;
+  measurement_age_hours: number | null;
+  recovery_views?: number | null;
+  recovery_age_hours?: number | null;
+  [key: string]: unknown;
+};
+
 type DueProject = {
   projectId: string;
   userId: string;
@@ -140,7 +152,7 @@ async function syncDueProject(
       item
     );
 
-  let history: any[] = [];
+  let history: LearningHistoryRow[] = [];
 
   if (item.memoryVideoId) {
     const {

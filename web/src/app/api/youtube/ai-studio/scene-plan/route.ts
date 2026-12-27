@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getGroqRuntimeForUser } from "@/lib/ai-providers/groq-runtime";
+import type { ChatCompletionData } from "@/lib/ai-providers/chat-types";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -254,7 +255,7 @@ async function improveVisualQueries(
     }));
 
     try {
-      let data: any = null;
+      let data: ChatCompletionData | null = null;
       let requestSucceeded = false;
 
       for (let attempt = 0; attempt < 3; attempt++) {

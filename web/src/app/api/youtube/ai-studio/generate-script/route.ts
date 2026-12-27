@@ -1,14 +1,38 @@
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+import type { ChatCompletionData } from "@/lib/ai-providers/chat-types";
 import {
   getGroqRuntimeForUser,
   GroqRuntimeError,
-  type GroqCredentialSource,
 } from "@/lib/ai-providers/groq-runtime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
+
+
+
+type RawScriptSection = {
+  heading?: string;
+  narration?: string;
+  visualNotes?: string;
+  visual_notes?: string;
+  outro?: string;
+  callToAction?: string;
+  call_to_action?: string;
+  [key: string]: unknown;
+};
+
+type ScriptDocument = {
+  title?: unknown;
+  hook?: unknown;
+  intro?: unknown;
+  sections?: RawScriptSection[];
+  outro?: unknown;
+  callToAction?: unknown;
+  call_to_action?: unknown;
+  [key: string]: unknown;
+};
 
 type GenerateScriptRequest = {
   projectId: string;
@@ -224,7 +248,7 @@ export async function POST(request: Request) {
         : null;
 
     let response: Response | null = null;
-    let data: any = null;
+    let data: ChatCompletionData | null = null;
 
     const groq = await getGroqRuntimeForUser(
       user.id,
@@ -232,7 +256,6 @@ export async function POST(request: Request) {
         feature: "youtube-script",
       }
     );
-    let groqSource: GroqCredentialSource = "personal";
 
     const maxInitialGenerationAttempts = 3;
 
@@ -365,7 +388,6 @@ VIDEO DURATION REQUIREMENT:
       );
 
       response = groqResult.response;
-      groqSource = groqResult.source;
 
       data = await response.json();
 
@@ -409,7 +431,7 @@ VIDEO DURATION REQUIREMENT:
     }
 
     const outputText =
-      data.choices?.[0]?.message?.content;
+      data?.choices?.[0]?.message?.content;
 
     if (!outputText) {
       return NextResponse.json(
@@ -418,7 +440,7 @@ VIDEO DURATION REQUIREMENT:
       );
     }
 
-    let script: any;
+    let script: ScriptDocument;
 
     try {
       script = JSON.parse(outputText);
@@ -460,13 +482,13 @@ VIDEO DURATION REQUIREMENT:
     const lastRawSection =
       rawSections[
         rawSections.length - 1
-      ] as any;
+      ] as RawScriptSection | undefined;
 
     const normalizedSections =
       rawSections
         .map(
           (
-            section: any,
+            section: RawScriptSection,
             index: number
           ) => {
             let narration =
@@ -533,7 +555,15 @@ VIDEO DURATION REQUIREMENT:
             };
           }
         )
-        .filter(Boolean);
+        .filter(
+          (
+            section
+          ): section is {
+            heading: string;
+            narration: string;
+            visualNotes: string;
+          } => section !== null
+        );
 
     if (
       normalizedSections.length === 0
@@ -584,7 +614,7 @@ VIDEO DURATION REQUIREMENT:
     };
 
     // SCRIPT DURATION DIAGNOSTICS
-    const countSpokenWords = (candidate: any) => {
+    const countSpokenWords = (candidate: ScriptDocument) => {
       const spoken = [
         candidate?.hook,
         candidate?.intro,
@@ -721,7 +751,7 @@ VIDEO DURATION REQUIREMENT:
             batchIndexes.map(
               (sectionIndex) => {
                 const section =
-                  script.sections[
+                  script.sections?.[
                     sectionIndex
                   ];
 
@@ -763,7 +793,7 @@ VIDEO DURATION REQUIREMENT:
                       desiredWords * 1.08
                     ),
                   nextSectionHeading:
-                    script.sections[
+                    script.sections?.[
                       sectionIndex + 1
                     ]?.heading ?? null,
                 };
@@ -1044,7 +1074,7 @@ RULES:
 
               const existingNarration =
                 String(
-                  script.sections[
+                  script.sections?.[
                     sectionIndex
                   ]?.narration ?? ""
                 ).trim();
@@ -1087,8 +1117,6 @@ RULES:
             currentSpokenWordCount =
               countSpokenWords(script);
 
-            groqSource =
-              expansionResult.source;
 
             console.info(
               `[BRAHMA LONG SCRIPT] round=${expansionRound} batch=${batchStart / 2 + 1} words=${currentSpokenWordCount} target=${targetWordCount}`
@@ -1201,8 +1229,6 @@ ${JSON.stringify(script)}`,
                 shortenedScript;
               currentSpokenWordCount =
                 shortenedWords;
-              groqSource =
-                shorteningResult.source;
             }
           }
         }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { YouTubeCategoryItem } from "@/lib/youtube/api-types";
 import { createClient } from "@/lib/supabase/server";
 
 type YouTubeAccount = {
@@ -258,12 +259,12 @@ export async function GET(request: NextRequest) {
     const assignableCategories = (
       youtubeData.items ?? []
     ).filter(
-      (item: any) =>
+      (item: YouTubeCategoryItem) =>
         item.snippet?.assignable === true
     );
 
     const categories = await Promise.all(
-      assignableCategories.map(async (item: any) => {
+      assignableCategories.map(async (item: YouTubeCategoryItem) => {
         const trendAvailable =
           await checkTrendAvailability(
             accessToken,

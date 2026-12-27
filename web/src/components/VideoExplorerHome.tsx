@@ -248,6 +248,7 @@ export default function VideoExplorerHome({
           typeof saved.categoryId ===
           "string"
         ) {
+          // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
           setCategoryId(
             saved.categoryId
           );
@@ -679,6 +680,7 @@ export default function VideoExplorerHome({
                         "#0f172a",
                     }}
                   >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                     <img
                       src={video.thumbnail}
                       data-fallback={
@@ -1136,6 +1138,7 @@ export default function VideoExplorerHome({
                           "#0f172a",
                       }}
                     >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                       <img
                         src={video.thumbnail}
                         data-fallback={
@@ -1286,6 +1289,7 @@ export default function VideoExplorerHome({
                         "#0f172a",
                     }}
                   >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                     <img
                       src={
                         video.thumbnail

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { YouTubeVideoItem } from "@/lib/youtube/api-types";
 
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -474,13 +475,13 @@ export async function GET(request: NextRequest) {
         )
       : { items: [] };
 
-    const detailsById = new Map(
-      (videoDetails.items ?? []).map((item: any) => [item.id, item])
+    const detailsById = new Map<string, YouTubeVideoItem>(
+      (videoDetails.items ?? []).map((item: YouTubeVideoItem) => [item.id, item] as const)
     );
 
     const content = contentRows.map((row) => {
       const id = stringAt(contentNames, row, "video");
-      const details: any = detailsById.get(id);
+      const details = detailsById.get(id);
 
       return {
         id,

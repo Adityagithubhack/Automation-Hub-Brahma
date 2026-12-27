@@ -11,6 +11,42 @@ import {
 import VideoExplorerHome from "./VideoExplorerHome";
 import VideoExplorerLibrary from "./VideoExplorerLibrary";
 
+
+/** Minimal YouTube IFrame Player API shapes (only what Brahma calls). */
+type YouTubePlayer = {
+  playVideo: () => void;
+  pauseVideo?: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  getCurrentTime?: () => number;
+  getPlayerState?: () => number;
+  isMuted?: () => boolean;
+  mute?: () => void;
+  unMute?: () => void;
+  getVolume?: () => number;
+  setVolume?: (volume: number) => void;
+  getPlaybackRate?: () => number;
+  setPlaybackRate?: (rate: number) => void;
+  getAvailablePlaybackRates?: () => number[];
+  destroy?: () => void;
+};
+
+type YouTubePlayerEvent = {
+  target: YouTubePlayer;
+  data: number;
+};
+
+type YouTubePlayerApi = {
+  Player: new (
+    element: HTMLElement,
+    options: Record<string, unknown>
+  ) => YouTubePlayer;
+  PlayerState: {
+    PLAYING: number;
+    ENDED: number;
+    [key: string]: number;
+  };
+};
+
 type ExplorerVideo = {
   type: "video";
   id: string;
@@ -201,7 +237,7 @@ function clearPlaybackProgress(
 function loadYouTubePlayerApi() {
   const playerWindow =
     window as typeof window & {
-      YT?: any;
+      YT?: YouTubePlayerApi;
     };
 
   if (playerWindow.YT?.Player) {
@@ -229,7 +265,7 @@ function loadYouTubePlayerApi() {
     document.head.appendChild(script);
   }
 
-  return new Promise<any>(
+  return new Promise<YouTubePlayerApi>(
     (resolve, reject) => {
       let attempts = 0;
 
@@ -848,6 +884,7 @@ export default function VideoExplorer() {
     >("home");
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     setSavedVideos(
       readStoredVideos(SAVED_KEY)
     );
@@ -1056,7 +1093,8 @@ export default function VideoExplorer() {
     );
 
   // BRAHMA_PLAYER_TOOLS_V1
-  const youtubePlayerRef = useRef<any>(null);
+  const youtubePlayerRef =
+    useRef<YouTubePlayer | null>(null);
   const playerViewportRef =
     useRef<HTMLDivElement | null>(null);
   const sleepTimerRef =
@@ -1119,7 +1157,7 @@ export default function VideoExplorer() {
     }
 
     let cancelled = false;
-    let player: any = null;
+    let player: YouTubePlayer | null = null;
     let playerMount: HTMLDivElement | null = null;
     let progressTimer:
       number | null = null;
@@ -1179,7 +1217,7 @@ export default function VideoExplorer() {
               playsinline: 1,
             },
             events: {
-              onReady: (event: any) => {
+              onReady: (event: YouTubePlayerEvent) => {
                 youtubePlayerRef.current = event.target;
                 setPlayerMuted(Boolean(event.target.isMuted?.()));
                 setPlayerVolume(Number(event.target.getVolume?.() ?? 100));
@@ -1216,7 +1254,7 @@ export default function VideoExplorer() {
               },
 
               onStateChange: (
-                event: any
+                event: YouTubePlayerEvent
               ) => {
                 setPlayerIsPlaying(
                   event.data === YT.PlayerState.PLAYING
@@ -1234,7 +1272,7 @@ export default function VideoExplorer() {
                   }
                 }
               },
-              onPlaybackRateChange: (event: any) => {
+              onPlaybackRateChange: (event: YouTubePlayerEvent) => {
                 setPlayerRate(Number(event.data ?? 1));
               },
             },
@@ -2533,6 +2571,7 @@ export default function VideoExplorer() {
     }
 
     if (existingProject) {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
       window.location.assign(
         "/youtube/ai-studio/" +
           existingProject.id
@@ -2683,6 +2722,7 @@ export default function VideoExplorer() {
         );
       }
 
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
       window.location.assign(
         "/youtube/ai-studio/" +
           projectData.projectId
@@ -2943,6 +2983,7 @@ export default function VideoExplorer() {
                   background: "#f8fafc",
                 }}
               >
+                {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                 <img
                   src={
                     pendingSaveItem.thumbnail
@@ -4038,6 +4079,7 @@ export default function VideoExplorer() {
               color: "#ffffff",
             }}
           >
+            {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
             <img
               src={
                 playlistPage.playlist
@@ -4141,6 +4183,7 @@ export default function VideoExplorer() {
                   flexWrap: "wrap",
                 }}
               >
+                {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                 <img
                   src={
                     channelPage.channel
@@ -4308,6 +4351,7 @@ export default function VideoExplorer() {
                               "relative",
                           }}
                         >
+                          {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                           <img
                             src={
                               playlist.thumbnail
@@ -5092,6 +5136,7 @@ export default function VideoExplorer() {
                             : "#0f172a",
                       }}
                     >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                       <img
                         src={
                           result.thumbnail
@@ -5370,6 +5415,7 @@ export default function VideoExplorer() {
                         "pointer",
                     }}
                   >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                     <img
                       src={
                         video.thumbnail
@@ -5560,6 +5606,7 @@ export default function VideoExplorer() {
                       "left",
                   }}
                 >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
                   <img
                     src={
                       video.thumbnail

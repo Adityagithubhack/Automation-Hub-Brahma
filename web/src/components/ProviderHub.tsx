@@ -117,6 +117,7 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
     } finally { if (!signal?.aborted) setLoading(false); }
   }, []);
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
 
   async function mutate(id: string, method: "POST" | "DELETE") {

@@ -18,8 +18,8 @@ export default function PrivacyPage() {
       <p><strong>Last updated:</strong> October 29, 2026</p>
 
       <p style={paragraphStyle}>
-        This Privacy Policy explains how Brahma ("Brahma", "we", "us", or
-        "our") handles information when you access or use the Brahma creator
+        This Privacy Policy explains how Brahma (&quot;Brahma&quot;, &quot;we&quot;, &quot;us&quot;, or
+        &quot;our&quot;) handles information when you access or use the Brahma creator
         workspace, including its AI-assisted video creation, YouTube
         management, analytics, and connected-provider features. It applies to
         users in India and other countries, subject to applicable law.
@@ -272,7 +272,7 @@ export default function PrivacyPage() {
           We do not state a fixed retention period in this policy because
           the applicable periods have not been established here for every
           category of information. Information already held by Google,
-          YouTube, or another provider is also subject to that provider's
+          YouTube, or another provider is also subject to that provider&apos;s
           policies and controls.
         </p>
       </section>
@@ -331,7 +331,7 @@ export default function PrivacyPage() {
       </section>
 
       <section style={sectionStyle}>
-        <h2>12. Children's Privacy</h2>
+        <h2>12. Children&apos;s Privacy</h2>
         <p>
           Brahma is not intended for children under 13. You must also meet
           any higher minimum age or consent requirement that applies to you
@@ -354,7 +354,7 @@ export default function PrivacyPage() {
       <section style={sectionStyle}>
         <h2>14. Changes to This Policy</h2>
         <p>
-          We may revise this policy as Brahma's features, providers, or legal
+          We may revise this policy as Brahma&apos;s features, providers, or legal
           requirements change. The latest version will be published on this
           page with a revised date. Where applicable law requires notice or
           consent for a material change, we will follow the applicable

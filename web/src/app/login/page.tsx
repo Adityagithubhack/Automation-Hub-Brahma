@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { useRouter } from "next/navigation";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
 import BrahmaMark from "@/components/BrahmaMark";
@@ -8,6 +9,7 @@ import BrahmaMark from "@/components/BrahmaMark";
 type AuthMode = "signin" | "signup" | "forgot" | "reset";
 
 export default function LoginPage() {
+  const router = useRouter();
   const supabase = createClient();
 
   const [mode, setMode] = useState<AuthMode>("signin");
@@ -117,6 +119,7 @@ export default function LoginPage() {
           return;
         }
 
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
         window.location.assign("/dashboard");
         return;
       }
@@ -139,6 +142,7 @@ export default function LoginPage() {
         return;
       }
 
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
       window.location.href = "/dashboard";
     } catch (caught) {
       console.error("Email auth request failed:", caught);
@@ -174,52 +178,6 @@ export default function LoginPage() {
     }
   }
 
-  async function handleForgotPassword() {
-    clearMessages();
-
-    if (!captchaToken) {
-      setError("Complete the security verification first.");
-      return;
-    }
-
-    const identifier = email.trim();
-
-    if (!identifier) {
-      setError("Enter your account email or username first.");
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      const response = await fetch("/api/auth/forgot-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          identifier,
-          captchaToken,
-          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-            "/account/update-password"
-          )}`,
-        }),
-      });
-      const data = await response.json();
-
-      if (!response.ok) {
-        setError(data?.error ?? "Unable to send the reset link.");
-      } else {
-        setMessage(
-          "If an account matches those details, a password reset link will be sent to its registered email."
-        );
-      }
-    } catch {
-      setError("Unable to send the reset link.");
-    } finally {
-      setLoading(false);
-      setCaptchaToken("");
-      setCaptchaResetKey((key) => key + 1);
-    }
-  }
 
   function switchMode(nextMode: AuthMode) {
     setMode(nextMode);
@@ -374,7 +332,7 @@ export default function LoginPage() {
             <button
               className="forgotButton"
               type="button"
-              onClick={() => window.location.assign("/forgot-password")}
+              onClick={() => router.push("/forgot-password")}
               disabled={loading}
             >
               Forgot password?
@@ -438,7 +396,7 @@ export default function LoginPage() {
         <div className="authSwitch">
           {mode === "signin" ? (
             <>
-              <span>Don't have an account?</span>
+              <span>Don&apos;t have an account?</span>
 
               <button
                 type="button"

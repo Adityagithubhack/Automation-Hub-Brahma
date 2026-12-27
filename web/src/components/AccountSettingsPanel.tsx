@@ -152,6 +152,7 @@ export default function AccountSettingsPanel() {
   }, [supabase]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     void loadAccount();
   }, [loadAccount]);
 
@@ -466,7 +467,14 @@ export default function AccountSettingsPanel() {
 
       <div className={styles.identityCard}>
         <div className={styles.avatar}>
-          {avatarUrl ? <img src={avatarUrl} alt="" /> : initials(displayName)}
+          {
+            avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable
+              <img src={avatarUrl} alt="" />
+            ) : (
+              initials(displayName)
+            )
+          }
           <label className={styles.avatarAction} title="Change profile photo">
             <span aria-hidden="true">✎</span>
             <span className={styles.srOnly}>Change profile photo</span>

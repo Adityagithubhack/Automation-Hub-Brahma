@@ -74,6 +74,7 @@ export default function YouTubeChannelMenu() {
       // A full navigation clears the previous channel's in-memory data and
       // deliberately opens the new channel at the top of Overview instead of
       // letting browser scroll restoration keep the old channel's position.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
       window.location.assign(
         "/?tab=overview&channel_switched=1"
       );
@@ -134,6 +135,7 @@ export default function YouTubeChannelMenu() {
                   </span>
 
                   {channel.thumbnail && (
+                    // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable
                     <img
                       src={channel.thumbnail}
                       alt=""

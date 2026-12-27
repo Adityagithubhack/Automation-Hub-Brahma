@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import {
   mkdir,
-  readFile,
   unlink,
   writeFile,
 } from "node:fs/promises";

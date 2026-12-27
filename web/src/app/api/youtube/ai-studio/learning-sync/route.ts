@@ -1,5 +1,28 @@
 import { NextResponse } from "next/server";
 
+
+type LearningHistoryRow = {
+  views_24h: number | null;
+  views_72h: number | null;
+  views_7d: number | null;
+  actual_views: number | null;
+  measurement_age_hours: number | null;
+  recovery_views?: number | null;
+  recovery_age_hours?: number | null;
+  [key: string]: unknown;
+};
+
+type LearningVideoRow = LearningHistoryRow & {
+  id: string;
+  project_id: string | null;
+  published_video_id: string | null;
+  ratio_24h: number | null;
+  ratio_72h: number | null;
+  ratio_7d: number | null;
+  measured_24h_at: string | null;
+  measured_72h_at: string | null;
+  measured_7d_at: string | null;
+};
 import { createClient } from "@/lib/supabase/server";
 import { createAuthenticatedYouTubeClient } from "@/lib/youtube/client";
 import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
@@ -71,7 +94,7 @@ export async function POST(request: Request) {
     }
 
 
-    let learningVideo: any | null = null;
+    let learningVideo: LearningVideoRow | null = null;
 
     if (memoryVideoId) {
       const {
@@ -238,7 +261,7 @@ export async function POST(request: Request) {
           )
         : null;
 
-    let previousProjects: any[] = [];
+    let previousProjects: LearningHistoryRow[] = [];
 
     if (memoryVideoId) {
       const {

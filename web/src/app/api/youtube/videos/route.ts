@@ -1,6 +1,31 @@
 import { NextResponse } from "next/server";
+import type {
+  YouTubePlaylistItem,
+  YouTubeVideoItem,
+} from "@/lib/youtube/api-types";
 
 import { createClient } from "@/lib/supabase/server";
+
+
+type UploadedVideo = {
+  id: string;
+  title: string;
+  description: string;
+  publishedAt: string | null;
+  thumbnail: string | null;
+  duration: string | null;
+  definition: string | null;
+  privacyStatus: string | null;
+  categoryId: string | null;
+  tags: string[];
+  liveBroadcastContent: string | null;
+  madeForKids: boolean | null;
+  embeddable: boolean | null;
+  license: string | null;
+  views: number;
+  likes: number;
+  comments: number;
+};
 
 type YouTubeAccount = {
   platform_user_id: string;
@@ -398,12 +423,12 @@ export async function GET(
       playlistData?.items ?? []
     )
       .map(
-        (item: any) =>
+        (item: YouTubePlaylistItem) =>
           item.contentDetails?.videoId
       )
       .filter(Boolean);
 
-    let videos: any[] = [];
+    let videos: UploadedVideo[] = [];
 
     if (videoIds.length > 0) {
       const videosUrl = new URL(
@@ -462,9 +487,9 @@ export async function GET(
         );
       }
 
-      const byId = new Map(
+      const byId = new Map<string, YouTubeVideoItem>(
         (videosData?.items ?? []).map(
-          (video: any) => [
+          (video: YouTubeVideoItem) => [
             video.id,
             video,
           ]
@@ -476,7 +501,7 @@ export async function GET(
           byId.get(id)
         )
         .filter(Boolean)
-        .map((video: any) => ({
+        .map((video: YouTubeVideoItem) => ({
           id: video.id,
 
           title:

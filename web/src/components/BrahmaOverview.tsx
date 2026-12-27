@@ -103,6 +103,8 @@ export default function BrahmaOverview({ onNavigate }: Props) {
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Snapshot "now" once per mount for media-expiry checks (render purity).
+  const [now] = useState(() => Date.now());
 
   function navigate(tab: WorkspaceTab) {
     onNavigate(tab);
@@ -146,6 +148,7 @@ export default function BrahmaOverview({ onNavigate }: Props) {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     void load();
   }, [load]);
 
@@ -190,7 +193,7 @@ export default function BrahmaOverview({ onNavigate }: Props) {
   const missingProviders = REQUIRED_PROVIDERS.filter((name) => !readyProviders.includes(name));
   const expiringMedia = projects.filter((project) => {
     if (!project.media_available || !project.media_expires_at) return false;
-    const remaining = new Date(project.media_expires_at).getTime() - Date.now();
+    const remaining = new Date(project.media_expires_at).getTime() - now;
     return remaining > 0 && remaining <= 12 * 60 * 60 * 1000;
   });
 

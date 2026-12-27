@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { YouTubeVideoItem } from "@/lib/youtube/api-types";
 import { createClient } from "@/lib/supabase/server";
 import {
   calculateTrendRanking,
@@ -154,10 +155,10 @@ async function fetchTrendingVideos(
 }
 
 function mapYouTubeVideos(
-  items: any[]
+  items: YouTubeVideoItem[]
 ): RawYouTubeVideo[] {
   return (items ?? []).map(
-    (video: any) => ({
+    (video: YouTubeVideoItem) => ({
       id: video.id,
       title:
         video.snippet?.title ??

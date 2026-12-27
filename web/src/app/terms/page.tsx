@@ -18,11 +18,11 @@ export default function TermsPage() {
       <p><strong>Last updated:</strong> October 29, 2026</p>
 
       <p style={paragraphStyle}>
-        These Terms of Service ("Terms") govern your access to and use of
+        These Terms of Service (&quot;Terms&quot;) govern your access to and use of
         Brahma, an AI-assisted creator workspace with video creation,
         project management, media, voice, and YouTube-related features.
-        "Brahma", "we", "us", and "our" refer to the operator of the service.
-        "You" refers to the person accessing or using it.
+        &quot;Brahma&quot;, &quot;we&quot;, &quot;us&quot;, and &quot;our&quot; refer to the operator of the service.
+        &quot;You&quot; refers to the person accessing or using it.
       </p>
       <p style={paragraphStyle}>
         By accessing or using Brahma, you agree to these Terms to the extent
@@ -82,7 +82,7 @@ export default function TermsPage() {
         <p>
           You must not bypass provider restrictions, misuse credentials,
           exceed permitted access, or use integrations in a way that violates
-          the provider's terms or applicable law.
+          the provider&apos;s terms or applicable law.
         </p>
       </section>
 
@@ -154,7 +154,7 @@ export default function TermsPage() {
         <p>
           Do not upload or use material that infringes copyright, trademarks,
           privacy, publicity, confidentiality, or other rights. Do not
-          submit another person's personal data, voice, likeness, or
+          submit another person&apos;s personal data, voice, likeness, or
           confidential information without the necessary authority.
         </p>
         <p>
@@ -190,7 +190,7 @@ export default function TermsPage() {
           </li>
           <li>
             Use the service in a way that violates Google, YouTube, or another
-            connected platform's applicable policies.
+            connected platform&apos;s applicable policies.
           </li>
         </ul>
         <p>
@@ -239,7 +239,7 @@ export default function TermsPage() {
       <section style={sectionStyle}>
         <h2>10. Intellectual Property and Service Feedback</h2>
         <p>
-          Brahma's software, interface, branding, and service materials may
+          Brahma&apos;s software, interface, branding, and service materials may
           be protected by intellectual property laws. Except for rights
           expressly granted to you or rights that cannot lawfully be
           restricted, these Terms do not grant you ownership of the service
@@ -275,7 +275,7 @@ export default function TermsPage() {
         <h2>12. Disclaimers</h2>
         <p>
           To the extent permitted by applicable law, Brahma is provided on
-          an "as is" and "as available" basis. We do not warrant that the
+          an &quot;as is&quot; and &quot;as available&quot; basis. We do not warrant that the
           service will satisfy every requirement, that generated content
           will be accurate or original, that media will remain available,
           or that every operation will succeed.

@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { listProjectMedia } from "@/lib/device-storage/media-store";
 import {
@@ -333,7 +333,6 @@ function appendYouTubeHashtags(
 
 export default function YouTubeAIStudioProjectPage() {
   const params = useParams<{ projectId: string }>();
-  const router = useRouter();
 
   useEffect(() => {
     window.sessionStorage.setItem(
@@ -726,6 +725,7 @@ export default function YouTubeAIStudioProjectPage() {
             .filter(Boolean)
         : [];
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     setPublishTitle(
       String(
         savedMetadata.title ?? ""
@@ -786,6 +786,7 @@ export default function YouTubeAIStudioProjectPage() {
       return;
     }
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     setVisualsResolveResult({
       jobId:
         videoRenderResult.jobId,
@@ -812,6 +813,7 @@ export default function YouTubeAIStudioProjectPage() {
       return;
     }
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
     setPublishTitle("");
     setPublishDescription("");
     setPublishTags("");
@@ -3095,15 +3097,21 @@ export default function YouTubeAIStudioProjectPage() {
     setPublishedVideoIdCopied,
   ] = useState(false);
 
+  const learningCheckProjectId =
+    project?.id;
+  const learningCheckPublishedVideoId =
+    videoRenderResult?.publishedVideoId ||
+    project?.published_video_id;
+
   useEffect(() => {
     const publishedVideoId =
-      videoRenderResult?.publishedVideoId ||
-      project?.published_video_id;
+      learningCheckPublishedVideoId;
 
     if (
-      !project?.id ||
+      !learningCheckProjectId ||
       !publishedVideoId
     ) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
       setLearningMemorySaved(false);
       return;
     }
@@ -3115,7 +3123,7 @@ export default function YouTubeAIStudioProjectPage() {
       try {
         const response = await fetch(
           `/api/youtube/ai-studio/learning-videos?projectId=${encodeURIComponent(
-            project!.id
+            learningCheckProjectId ?? ""
           )}`,
           {
             cache: "no-store",
@@ -3161,9 +3169,8 @@ export default function YouTubeAIStudioProjectPage() {
       controller.abort();
     };
   }, [
-    project?.id,
-    project?.source_type,
-    videoRenderResult?.publishedVideoId,
+    learningCheckProjectId,
+    learningCheckPublishedVideoId,
   ]);
 
   async function copyPublishedVideoId() {
@@ -3634,6 +3641,7 @@ export default function YouTubeAIStudioProjectPage() {
               "brahma-last-project-editor"
             );
 
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
             window.location.href =
               "/?platform=youtube&tab=ai-studio";
           }}
@@ -3895,6 +3903,7 @@ export default function YouTubeAIStudioProjectPage() {
                       type="button"
                       className="primaryButton"
                       onClick={() => {
+                        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
                         window.location.href =
                           "/?platform=youtube&tab=growth&view=learning#learning-memory";
                       }}
@@ -4143,6 +4152,7 @@ export default function YouTubeAIStudioProjectPage() {
           window.sessionStorage.removeItem(
             "brahma-last-project-editor"
           );
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
           window.location.href =
             "/?platform=youtube&tab=ai-studio";
         }}
@@ -7967,6 +7977,7 @@ export default function YouTubeAIStudioProjectPage() {
                 </p>
 
                 {thumbnailReady && (
+                  // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable
                   <img
                     key={thumbnailVersion}
                     src={`/api/youtube/ai-studio/thumbnail?jobId=${encodeURIComponent(
@@ -8766,6 +8777,7 @@ export default function YouTubeAIStudioProjectPage() {
                             type="button"
                             className="primaryButton"
                             onClick={() => {
+                              // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
                               window.location.href =
                                 "/?platform=youtube&tab=growth#learning-memory";
                             }}
