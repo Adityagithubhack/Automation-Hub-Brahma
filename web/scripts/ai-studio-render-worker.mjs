@@ -12,6 +12,12 @@ const bucket = process.env.BRAHMA_MEDIA_BUCKET?.trim() || "brahma-private-media"
 const ffmpeg = process.env.BRAHMA_FFMPEG_PATH?.trim() || "ffmpeg";
 const workerId = process.env.BRAHMA_RENDER_WORKER_ID?.trim() || `render-${os.hostname()}-${process.pid}`;
 const pollMs = Math.max(1000, Number(process.env.BRAHMA_RENDER_POLL_MS) || 5000);
+// One-shot mode for GitHub Actions cron: claim up to BRAHMA_WORKER_MAX_JOBS
+// jobs (default 1), render them, then exit. Exit 0 when the queue is empty.
+const oneShot = process.env.BRAHMA_WORKER_ONESHOT === "true" || process.argv.includes("--oneshot");
+const maxJobs = Math.max(1, Math.min(20, Number(process.env.BRAHMA_WORKER_MAX_JOBS) || 1));
+const edgeTts = process.env.BRAHMA_EDGE_TTS_PATH?.trim() || "";
+const ffprobe = process.env.BRAHMA_FFPROBE_PATH?.trim() || "ffprobe";
 const workspaceRoot = path.resolve(process.env.BRAHMA_RENDER_WORKSPACE || path.join(os.tmpdir(), "brahma-render-worker"));
 
 if (!supabaseUrl || !serviceKey) {
@@ -125,6 +131,31 @@ const heartbeatTimer = setInterval(() => {
 }, 45_000);
 heartbeatTimer.unref?.();
 
+function runCapture(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = ""; let stderr = "";
+    child.stdout.on("data", (c) => { stdout += c.toString(); });
+    child.stderr.on("data", (c) => { stderr = (stderr + c.toString()).slice(-4000); });
+    child.on("error", reject);
+    child.on("close", (code) => code === 0 ? resolve(stdout.trim()) : reject(new Error(`${command} exited ${code}: ${stderr}`)));
+  });
+}
+
+// Free voice fallback (worker only, never Vercel): if a scene's narration
+// audio is missing from storage but the manifest has narration text and
+// edge-tts is installed on this host, generate it here and fix durations.
+async function generateSceneAudioWithEdgeTts(scene, destination) {
+  const text = String(scene.narration || "").trim();
+  if (!edgeTts || !text) return false;
+  await mkdir(path.dirname(destination), { recursive: true });
+  const voice = process.env.BRAHMA_EDGE_TTS_VOICE?.trim() || "en-US-AriaNeural";
+  await runCapture(edgeTts, ["--voice", voice, "--text", text.slice(0, 5000), "--write-media", destination]);
+  const probed = Number(await runCapture(ffprobe, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", destination]));
+  if (Number.isFinite(probed) && probed > 0) scene.durationSeconds = probed;
+  return true;
+}
+
 async function processJob(job) {
   const userId = job.user_id;
   const mediaJobId = job.media_job_id;
@@ -163,7 +194,15 @@ async function processJob(job) {
     if (!/^scene-\d{3}\.mp3$/.test(scene.fileName) || !Number.isFinite(scene.durationSeconds) || scene.durationSeconds <= 0 || scene.durationSeconds > 1800) {
       throw new Error(`Scene ${scene.sceneNumber} has invalid audio metadata.`);
     }
-    await downloadObject(userId, mediaJobId, `audio/${scene.fileName}`, path.join(mediaRoot, "audio", scene.fileName));
+    const audioDestination = path.join(mediaRoot, "audio", scene.fileName);
+    try {
+      await downloadObject(userId, mediaJobId, `audio/${scene.fileName}`, audioDestination);
+    } catch (downloadError) {
+      const generated = await generateSceneAudioWithEdgeTts(scene, audioDestination).catch(() => false);
+      if (!generated) throw downloadError;
+      console.log(`Scene ${scene.sceneNumber} audio missing; generated free edge-tts narration in worker`);
+      manifest.totalDurationSeconds = manifest.scenes.reduce((sum, item) => sum + Number(item.durationSeconds || 0), 0);
+    }
     if (!scene.visualAsset?.relativePath || !scene.visualAsset.relativePath.startsWith("visuals/") || path.posix.basename(safeRelativePath(scene.visualAsset.relativePath)) !== scene.visualAsset.fileName) {
       throw new Error(`Scene ${scene.sceneNumber} has invalid visual metadata.`);
     }
@@ -253,55 +292,59 @@ async function processJob(job) {
   return result;
 }
 
+// Returns "empty" | "succeeded" | "failed". Throws only on queue claim errors.
+async function runOnce() {
+  const { data, error } = await supabase.rpc("claim_youtube_ai_render_job", { p_worker_id: workerId });
+  if (error) throw new Error(`Queue claim failed: ${error.message}`);
+  const job = Array.isArray(data) ? data[0] : data;
+  if (!job) return "empty";
+  console.log(`Claimed render job ${job.id}`);
+  activeJob = job;
+  activeProgress = 1;
+  activeStage = "starting worker";
+  activeAbortController = new AbortController();
+  activeLeaseError = null;
+  heartbeatInFlight = false;
+  try {
+    const result = await processJob(job);
+    assertLease();
+    const { data: completed, error: completionError } = await supabase.rpc(
+      "complete_youtube_ai_render_job",
+      { p_job_id: job.id, p_worker_id: workerId, p_result: result }
+    );
+    if (completionError || completed !== true) {
+      throw new Error(`Could not atomically complete render job: ${completionError?.message || "worker lease was lost"}`);
+    }
+    console.log(`Render job ${job.id} complete`);
+    return "succeeded";
+  } catch (error) {
+    const leaseWasLost = Boolean(activeLeaseError);
+    const message = error instanceof Error ? error.message : "Unknown render error";
+    console.error(`Render job ${job.id} failed:`, message);
+    if (!leaseWasLost) {
+      const retry = job.attempt_count < job.max_attempts;
+      await supabase.from("youtube_ai_render_jobs").update({
+        status: retry ? "queued" : "failed",
+        stage: retry ? "retry queued" : "failed",
+        error_message: message.slice(0, 2000),
+        finished_at: retry ? null : new Date().toISOString(),
+        worker_id: null, locked_at: null, heartbeat_at: null, updated_at: new Date().toISOString(),
+      }).eq("id", job.id).eq("worker_id", workerId).eq("status", "processing");
+    }
+    return "failed";
+  } finally {
+    activeJob = null;
+    activeAbortController = null;
+    activeLeaseError = null;
+  }
+}
+
 async function loop() {
   console.log(`Brahma AI Studio render worker ${workerId} polling every ${pollMs}ms`);
   while (true) {
     try {
-      const { data, error } = await supabase.rpc("claim_youtube_ai_render_job", { p_worker_id: workerId });
-      if (error) throw new Error(`Queue claim failed: ${error.message}`);
-      const job = Array.isArray(data) ? data[0] : data;
-      if (!job) {
-        await new Promise((resolve) => setTimeout(resolve, pollMs));
-        continue;
-      }
-      console.log(`Claimed render job ${job.id}`);
-      activeJob = job;
-      activeProgress = 1;
-      activeStage = "starting worker";
-      activeAbortController = new AbortController();
-      activeLeaseError = null;
-      heartbeatInFlight = false;
-      try {
-        const result = await processJob(job);
-        assertLease();
-        const { data: completed, error: completionError } = await supabase.rpc(
-          "complete_youtube_ai_render_job",
-          { p_job_id: job.id, p_worker_id: workerId, p_result: result }
-        );
-        if (completionError || completed !== true) {
-          throw new Error(`Could not atomically complete render job: ${completionError?.message || "worker lease was lost"}`);
-        }
-        activeJob = null;
-        activeAbortController = null;
-        activeLeaseError = null;
-        console.log(`Render job ${job.id} complete`);
-      } catch (error) {
-        const leaseWasLost = Boolean(activeLeaseError);
-        activeJob = null;
-        activeAbortController = null;
-        const message = error instanceof Error ? error.message : "Unknown render error";
-        console.error(`Render job ${job.id} failed:`, message);
-        const retry = job.attempt_count < job.max_attempts;
-        // A worker that no longer owns the lease must not change queue state.
-        if (leaseWasLost) continue;
-        await supabase.from("youtube_ai_render_jobs").update({
-          status: retry ? "queued" : "failed",
-          stage: retry ? "retry queued" : "failed",
-          error_message: message.slice(0, 2000),
-          finished_at: retry ? null : new Date().toISOString(),
-          worker_id: null, locked_at: null, heartbeat_at: null, updated_at: new Date().toISOString(),
-        }).eq("id", job.id).eq("worker_id", workerId).eq("status", "processing");
-      }
+      const outcome = await runOnce();
+      if (outcome === "empty") await new Promise((resolve) => setTimeout(resolve, pollMs));
     } catch (error) {
       console.error("Render worker polling error:", error);
       await new Promise((resolve) => setTimeout(resolve, pollMs));
@@ -310,4 +353,20 @@ async function loop() {
 }
 
 await mkdir(workspaceRoot, { recursive: true });
+if (oneShot) {
+  let processed = 0;
+  let failures = 0;
+  while (processed < maxJobs) {
+    let outcome;
+    try { outcome = await runOnce(); } catch (error) {
+      console.error("One-shot worker error:", error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+    if (outcome === "empty") break;
+    processed += 1;
+    if (outcome === "failed") failures += 1;
+  }
+  console.log(processed === 0 ? "No queued render jobs; exiting." : `One-shot worker processed ${processed} job(s), ${failures} failed.`);
+  process.exit(failures > 0 ? 1 : 0);
+}
 await loop();

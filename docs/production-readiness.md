@@ -45,12 +45,27 @@ Tracks Issue #30 and PRs #24/#31/#33/#34, integrated into `main`.
    atomic completion; devices + RLS hardening after review). Export the live
    schema as a baseline first — base tables are not in this repo. Confirm
    Auth rate limits/CAPTCHA and OTP expiry in the dashboard.
-2. **Render worker host:** deploy `web/Dockerfile.render-worker` (or Compose)
-   on a persistent Linux host with FFmpeg and server-only env
-   (`NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`), then set
-   `BRAHMA_RENDER_QUEUE_ENABLED=true` on Vercel. Until then renders run
-   synchronously and need FFmpeg on the deployment (Vercel has none), so
-   production rendering depends on this step or the desktop worker.
+2. **Render worker host (free, no card): GitHub Actions.** This repo is
+   public, so standard runners are free. `.github/workflows/brahma-render-worker.yml`
+   runs every 5 minutes (and on manual dispatch), installs FFmpeg + free
+   edge-tts, and runs the worker one-shot (`BRAHMA_WORKER_ONESHOT=true`,
+   up to 5 jobs per run, exits 0 when the queue is empty). Owner steps:
+   a. GitHub repo → Settings → Secrets and variables → Actions → add
+      `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`
+      (values from Supabase dashboard → project → Settings → API;
+      service-role key is secret, never commit or paste it in chat).
+   b. Vercel → automation-hub-brahma → Settings → Environment Variables →
+      set `BRAHMA_RENDER_QUEUE_ENABLED=true` (Production), then redeploy.
+   c. Enqueue a short test render; within ~5 minutes the Actions run should
+      claim it and the project status should reach succeeded with a playable
+      MP4. Note: scheduled runs can start a few minutes late, and GitHub
+      disables schedules after 60 days without repo activity.
+   Voice note: narration is normally generated in the Vercel voiceover
+   request (ElevenLabs/OpenAI) before queueing. The Actions worker also has
+   a free edge-tts fallback: if a scene's audio file is missing from storage
+   but narration text exists, the worker generates it free on the runner.
+   Alternatives if Actions limits bite: Docker worker on a persistent Linux
+   host (`web/Dockerfile.render-worker`) or the desktop worker.
 3. **AI providers:** connect ElevenLabs (voiceover + BGM) or OpenAI (speech)
    in AI Providers; without either, production voice/BGM returns a clear 503.
 4. **Verify end-to-end with real keys:** short render → queue progress → MP4

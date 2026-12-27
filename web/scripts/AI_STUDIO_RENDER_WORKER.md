@@ -80,3 +80,15 @@ docker compose -f docker-compose.render-worker.yml logs -f
 The Compose service uses `restart: unless-stopped` and a named workspace volume.
 Keep the host firewall restrictive; this worker does not need an inbound public
 port. Configure backups/monitoring and sufficient disk before production use.
+
+
+## GitHub Actions one-shot mode (free, no card)
+
+Set `BRAHMA_WORKER_ONESHOT=true` (or pass `--oneshot`): the worker claims up
+to `BRAHMA_WORKER_MAX_JOBS` jobs (default 1), renders them, and exits — 0 when
+the queue is empty, 1 if a job or the queue claim failed. Optional
+`BRAHMA_EDGE_TTS_PATH` enables the free edge-tts narration fallback for scenes
+whose audio is missing from storage. The repo workflow
+`.github/workflows/brahma-render-worker.yml` runs this every 5 minutes on a
+free public-repo runner; it needs Actions secrets `NEXT_PUBLIC_SUPABASE_URL`
+and `SUPABASE_SERVICE_ROLE_KEY`.
