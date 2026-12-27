@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import {
   getVideoJobDirectory,
 } from "@/lib/youtube/media-storage";
+import { dispatchRenderWorker } from "@/lib/render-worker-dispatch";
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -492,6 +493,8 @@ export async function POST(request: Request) {
         );
       }
 
+      await dispatchRenderWorker();
+
       const message =
         "Free voice is being generated in the background. This can take a few minutes — keep this page open, or come back and reload to check.";
 
@@ -653,10 +656,8 @@ export async function POST(request: Request) {
               await execFileAsync(edgeTtsPath, [
                 "--voice",
                 voice,
-                "--rate",
-                `${rate >= 0 ? "+" : ""}${rate}%`,
-                "--pitch",
-                `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+                `--rate=${rate >= 0 ? "+" : ""}${rate}%`,
+                `--pitch=${pitch >= 0 ? "+" : ""}${pitch}Hz`,
                 "--text",
                 narrationForAttempt,
                 "--write-media",
@@ -1064,7 +1065,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          "Voiceover abhi nahi ban paya. Thodi der baad phir try karo — agar baar-baar ho to AI Providers me voice setting check karo.",
+          "Voiceover could not be generated right now. Try again in a little while — if it keeps happening, check the voice setting in AI Providers.",
         code: "VOICEOVER_FAILED",
       },
       { status: 500 }

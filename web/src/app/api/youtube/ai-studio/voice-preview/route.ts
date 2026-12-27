@@ -169,10 +169,8 @@ export async function POST(request: Request) {
               await execFileAsync(resolveEdgeTtsPath(), [
                 "--voice",
                 body.voice,
-                "--rate",
-                `${rate >= 0 ? "+" : ""}${rate}%`,
-                "--pitch",
-                `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+                `--rate=${rate >= 0 ? "+" : ""}${rate}%`,
+                `--pitch=${pitch >= 0 ? "+" : ""}${pitch}Hz`,
                 "--text",
                 text,
                 "--write-media",

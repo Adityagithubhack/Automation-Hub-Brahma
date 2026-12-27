@@ -354,7 +354,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(
             {
               error:
-                "Stock visuals Pexels par pinned hain, lekin Pexels off / connected nahi hai. AI Providers me Pexels on karo ya routing badal do.",
+                "Stock visuals are pinned to Pexels, but Pexels is off or not connected. Turn on Pexels in AI Providers or change the routing.",
             },
             { status: 428 }
           );
@@ -383,7 +383,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             error:
-              "Stock visuals ke liye koi provider available nahi hai. AI Providers me Pexels ya Pixabay connect + on karo.",
+              "No provider is available for stock visuals. Connect and turn on Pexels or Pixabay in AI Providers.",
           },
           { status: 428 }
         );

@@ -81,7 +81,7 @@ export async function getRoutedProviderForTask(
   return routing[task] ?? null;
 }
 
-/** Hinglish safety message when disconnecting would strand a capability. */
+/** Safety message when disconnecting would strand a capability. */
 export async function disconnectSafetyError(
   userId: string,
   providerId: string

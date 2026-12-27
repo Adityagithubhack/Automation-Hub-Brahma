@@ -71,7 +71,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Task routing abhi setup pending hai (database migration apply nahi hui). Provider on/off switches kaam kar rahe hain; routing ke liye migration apply karni hogi.",
+            "Task routing setup is still pending (the database migration has not been applied). The provider on/off switches work; apply the migration to enable routing.",
           code: "routing_table_missing",
         },
         { status: 503 }
@@ -119,7 +119,7 @@ export async function PATCH(request: Request) {
   } catch (error) {
     console.error("Provider routing update failed:", error);
     return NextResponse.json(
-      { error: "Routing save nahi ho payi. Dobara try karo." },
+      { error: "Could not save routing. Please try again." },
       { status: 500 }
     );
   }

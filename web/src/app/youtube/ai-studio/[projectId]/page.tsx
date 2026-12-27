@@ -7573,9 +7573,9 @@ export default function YouTubeAIStudioProjectPage() {
                             alignSelf: "center",
                           }}
                         >
-                          AI music ke liye ElevenLabs (free)
-                          AI Providers me connect hona chahiye.
-                          Bina music ke bhi video banega.
+                          AI music requires ElevenLabs (free) connected
+                          in AI Providers. Videos can still be made
+                          without music.
                         </span>
 
                         {bgmResult && (
@@ -9106,8 +9106,8 @@ export default function YouTubeAIStudioProjectPage() {
               Source package (optional)
             </h3>
             <p style={{ fontSize: "13px", lineHeight: 1.6 }}>
-              Not required to make or publish your video — ye step
-              zaroori nahi hai. Only download this if you want a backup
+              Not required to make or publish your video. Only
+              download this if you want a backup
               ZIP of the project data, script, scene plan, settings and
               media that is still available.
             </p>

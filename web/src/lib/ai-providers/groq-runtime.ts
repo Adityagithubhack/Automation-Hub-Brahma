@@ -144,8 +144,8 @@ export async function getGroqRuntimeForUser(
       throw new GroqRuntimeError(
         "TEXT_PROVIDER_UNAVAILABLE",
         only
-          ? `${PROVIDER_NAMES[only] ?? only} se response nahi mila. Ye task usi provider par pinned hai — AI Providers me check karo ki wo connected + on hai, ya routing Auto kar do.`
-          : "Koi text provider available nahi hai. AI Providers me Groq ya koi dusra text provider (Gemini, OpenAI, etc.) connect + on karo.",
+          ? `No response from ${PROVIDER_NAMES[only] ?? only}. This task is pinned to that provider — in AI Providers, check that it is connected and on, or set routing to Auto.`
+          : "No text provider is available. Connect and turn on Groq or another text provider (Gemini, OpenAI, etc.) in AI Providers.",
         only ? 502 : 428
       );
     },
@@ -161,7 +161,7 @@ export async function getGroqRuntimeForUser(
     if (routedProvider === "groq") {
       throw new GroqRuntimeError(
         "GROQ_PINNED_BUT_OFF",
-        "Ye task Groq par pinned hai, lekin Groq off / connected nahi hai. AI Providers me Groq on karo ya routing badal do.",
+        "This task is pinned to Groq, but Groq is off or not connected. Turn on Groq in AI Providers or change the routing.",
         428
       );
     }

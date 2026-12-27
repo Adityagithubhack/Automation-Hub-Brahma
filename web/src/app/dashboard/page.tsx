@@ -3015,7 +3015,7 @@ export default function Home() {
   ) {
     if (!requiredProvidersConnected) {
       setProviderGateNotice(
-        "AI Providers me text (Groq ya alternative), thumbnail image (Pollinations ya alternative) aur stock footage (Pexels ya Pixabay) ke liye ek-ek provider connect + on karo — phir Trends, AI Studio aur Growth unlock honge."
+        "In AI Providers, connect and turn on one provider each for text (Groq or an alternative), thumbnail image (Pollinations or an alternative), and stock footage (Pexels or Pixabay) — then Trends, AI Studio, and Growth will unlock."
       );
       setActiveTab("providers");
       return;
@@ -3363,7 +3363,7 @@ export default function Home() {
     ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
       setProviderGateNotice(
-        "AI Providers me text (Groq ya alternative), thumbnail image (Pollinations ya alternative) aur stock footage (Pexels ya Pixabay) ke liye ek-ek provider connect + on karo — phir Trends, AI Studio aur Growth unlock honge."
+        "In AI Providers, connect and turn on one provider each for text (Groq or an alternative), thumbnail image (Pollinations or an alternative), and stock footage (Pexels or Pixabay) — then Trends, AI Studio, and Growth will unlock."
       );
       setActiveTab("providers");
     }
@@ -5887,7 +5887,7 @@ export default function Home() {
             className={`navItem ${activeTab === "overview" ? "active" : ""}`}
             onClick={() => setActiveTab("overview")}
           >
-            <span>⌂</span>
+            <span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg></span>
             Overview
           </button>
 
@@ -5895,7 +5895,7 @@ export default function Home() {
             className={`navItem ${activeTab === "providers" ? "active" : ""}`}
             onClick={() => setActiveTab("providers")}
           >
-            <span>◈</span>
+            <span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></span>
             AI Providers
           </button>
 
@@ -5916,7 +5916,7 @@ export default function Home() {
             aria-disabled={!requiredProvidersConnected}
             title={
               !requiredProvidersConnected
-                ? "AI Providers me text, image aur footage providers connect + on karo to unlock Trends"
+                ? "Connect and turn on text, image, and footage providers in AI Providers to unlock Trends"
                 : undefined
             }
           >
@@ -5928,9 +5928,9 @@ export default function Home() {
             className={`navItem ${activeTab === "ai-studio" ? "active" : ""}`}
             onClick={() => openRequiredProviderTab("ai-studio")}
             aria-disabled={!requiredProvidersConnected}
-            title={!requiredProvidersConnected ? "AI Providers me text, image aur footage providers connect + on karo to unlock AI Studio" : undefined}
+            title={!requiredProvidersConnected ? "Connect and turn on text, image, and footage providers in AI Providers to unlock AI Studio" : undefined}
           >
-            <span>✦</span>
+            <span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span>
             AI Studio
           </button>
 
@@ -5938,7 +5938,7 @@ export default function Home() {
             className={`navItem ${activeTab === "growth" ? "active" : ""}`}
             onClick={() => openRequiredProviderTab("growth")}
             aria-disabled={!requiredProvidersConnected}
-            title={!requiredProvidersConnected ? "AI Providers me text, image aur footage providers connect + on karo to unlock Growth" : undefined}
+            title={!requiredProvidersConnected ? "Connect and turn on text, image, and footage providers in AI Providers to unlock Growth" : undefined}
           >
             <span>↑</span>
             Growth
@@ -6067,11 +6067,11 @@ export default function Home() {
         </button>
       </header>
       <nav className="mobileTabBar" aria-label="Mobile navigation">
-        <button type="button" className={activeTab === "overview" ? "active" : ""} onClick={() => { setShowMobileMore(false); setActiveTab("overview"); }}><span>⌂</span>Home</button>
-        <button type="button" className={activeTab === "ai-studio" ? "active" : ""} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("ai-studio"); }}><span>✦</span>Studio</button>
-        <button type="button" className={activeTab === "videos" ? "active" : ""} onClick={() => { setShowMobileMore(false); setProviderGateNotice(""); setActiveTab("videos"); }}><span>▶</span>Videos</button>
-        <button type="button" className={activeTab === "providers" ? "active" : ""} onClick={() => { setShowMobileMore(false); setActiveTab("providers"); }}><span>◈</span>Providers</button>
-        <button type="button" className={showMobileMore ? "active" : ""} onClick={() => setShowMobileMore(!showMobileMore)}><span>≡</span>More</button>
+        <button type="button" className={activeTab === "overview" ? "active" : ""} onClick={() => { setShowMobileMore(false); setActiveTab("overview"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg></span>Home</button>
+        <button type="button" className={activeTab === "ai-studio" ? "active" : ""} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("ai-studio"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span>Studio</button>
+        <button type="button" className={activeTab === "videos" ? "active" : ""} onClick={() => { setShowMobileMore(false); setProviderGateNotice(""); setActiveTab("videos"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg></span>Videos</button>
+        <button type="button" className={activeTab === "providers" ? "active" : ""} onClick={() => { setShowMobileMore(false); setActiveTab("providers"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></span>Providers</button>
+        <button type="button" className={showMobileMore ? "active" : ""} onClick={() => setShowMobileMore(!showMobileMore)}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>More</button>
       </nav>
       {showMobileMore && (
         <div className="mobileMoreSheet" role="dialog" aria-label="More options">
@@ -6080,15 +6080,15 @@ export default function Home() {
               <strong>{profileName || "Your account"}</strong>
               <span>{profileUsername ? `@${profileUsername}` : "Brahma account"}</span>
             </div>
-            <button type="button" onClick={() => { setShowMobileMore(false); openRequiredProviderTab("trends"); }}>↗ Trends</button>
-            <button type="button" onClick={() => { setShowMobileMore(false); openRequiredProviderTab("growth"); }}>↑ Growth</button>
-            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("comments"); }}>▶ Video Explorer</button>
-            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("analytics"); }}>▥ Analytics</button>
-            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("provider-controls"); }}>≡ AI Controls</button>
-            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("settings"); }}>⚙ Settings</button>
-            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("help-support"); }}>? Help &amp; Support</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); openRequiredProviderTab("trends"); }}>Trends</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); openRequiredProviderTab("growth"); }}>Growth</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("comments"); }}>Video Explorer</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("analytics"); }}>Analytics</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("provider-controls"); }}>AI Controls</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("settings"); }}>Settings</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("help-support"); }}>Help &amp; Support</button>
             <YouTubeChannelMenu />
-            <button type="button" onClick={() => { setShowMobileMore(false); setShowLogoutConfirm(true); }}>↪ Log out</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setShowLogoutConfirm(true); }}>Log out</button>
             <button type="button" className="mobileMoreClose" onClick={() => setShowMobileMore(false)}>Close</button>
           </div>
         </div>

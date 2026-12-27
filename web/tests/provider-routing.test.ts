@@ -20,15 +20,15 @@ const mandatoryOnly = [state("groq"), state("pollinations"), state("pexels")];
 test("mandatory provider cannot turn off without alternative", () => {
   assert.match(
     validateProviderToggle(mandatoryOnly, "groq", false) ?? "",
-    /Groq abhi off nahi kar sakte/
+    /cannot turn off Groq yet/
   );
   assert.match(
     validateProviderToggle(mandatoryOnly, "pollinations", false) ?? "",
-    /Pollinations abhi off nahi kar sakte/
+    /cannot turn off Pollinations yet/
   );
   assert.match(
     validateProviderToggle(mandatoryOnly, "pexels", false) ?? "",
-    /Pexels abhi off nahi kar sakte/
+    /cannot turn off Pexels yet/
   );
 });
 
@@ -51,12 +51,12 @@ test("alternative that is off or disconnected does not count", () => {
   const altOff = [...mandatoryOnly, state("gemini", true, false)];
   assert.match(
     validateProviderToggle(altOff, "groq", false) ?? "",
-    /off nahi kar sakte/
+    /cannot turn off/
   );
   const altGone = [...mandatoryOnly, state("gemini", false, true)];
   assert.match(
     validateProviderToggle(altGone, "groq", false) ?? "",
-    /off nahi kar sakte/
+    /cannot turn off/
   );
 });
 
@@ -93,11 +93,11 @@ test("routing assignment validation", () => {
   assert.equal(validateRoutingAssignment(states, "script", null), null);
   assert.match(
     validateRoutingAssignment(states, "script", "pexels") ?? "",
-    /nahi kar sakta/
+    /cannot handle/
   );
   assert.match(
     validateRoutingAssignment(states, "voice", "openai") ?? "",
-    /pehle connect karo/
+    /Connect .* first/
   );
   assert.equal(
     validateRoutingAssignment(states, "voice", "elevenlabs"),
@@ -116,6 +116,6 @@ test("ElevenLabs required for music but not for unlock", () => {
   // Blocked while sole music provider and music pinned to it
   assert.match(
     validateProviderToggle(withEleven, "elevenlabs", false, { music: "elevenlabs" }) ?? "",
-    /Background music isi par pin hai/
+    /background music is pinned to it/
   );
 });

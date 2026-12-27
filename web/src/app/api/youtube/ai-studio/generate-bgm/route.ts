@@ -335,7 +335,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Background music ke liye ElevenLabs connected + on chahiye (cloud par yahi music provider hai). AI Providers me ElevenLabs connect/on karke retry karo, ya bina music continue karo.",
+            "Background music requires ElevenLabs connected and turned on (it is the only music provider in the cloud). Connect or turn on ElevenLabs in AI Providers and retry, or continue without music.",
           code: "CLOUD_MUSIC_PROVIDER_REQUIRED",
         },
         { status: 503 }

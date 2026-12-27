@@ -1057,7 +1057,7 @@ export async function POST(
     ) {
       throw new ThumbnailGenerationError(
         "POLLINATIONS_PINNED_BUT_OFF",
-        "Thumbnail Pollinations par pinned hai, lekin Pollinations off / connected nahi hai. AI Providers me Pollinations on karo ya routing badal do.",
+        "Thumbnail generation is pinned to Pollinations, but Pollinations is off or not connected. Turn on Pollinations in AI Providers or change the routing.",
         428
       );
     }
@@ -1207,8 +1207,8 @@ export async function POST(
       if (!usePollinations) {
         pollinationsError = new Error(
           routedImageProvider
-            ? "Thumbnail pinned provider se generate hoga."
-            : "Pollinations off hai — connected alternative image provider try kar rahe hain."
+            ? "The thumbnail will be generated with the pinned provider."
+            : "Pollinations is off — trying a connected alternative image provider."
         );
       }
     } catch (error) {
@@ -1357,9 +1357,9 @@ export async function POST(
           providerMessage ||
             (routedImageProvider &&
             routedImageProvider !== "pollinations"
-              ? "Pinned thumbnail provider se image nahi bani. AI Providers me check karo ki wo connected + on hai, ya routing Auto kar do."
+              ? "The pinned thumbnail provider could not generate an image. In AI Providers, check that it is connected and on, or set routing to Auto."
               : !pollinationsUsable && !routedImageProvider
-                ? "Thumbnail ke liye koi image provider available nahi hai. AI Providers me Pollinations, Stability ya Replicate connect + on karo."
+                ? "No image provider is available for thumbnails. Connect and turn on Pollinations, Stability, or Replicate in AI Providers."
                 : pollinationsError instanceof Error
                   ? pollinationsError.message
                   : "All connected image providers failed."),

@@ -121,7 +121,7 @@ export async function getPexelsRuntimeForUser(
   if (row.is_enabled === false) {
     throw new PexelsRuntimeError(
       "PEXELS_DISABLED",
-      "Pexels AI Providers me off hai.",
+      "Pexels is turned off in AI Providers.",
       428
     );
   }

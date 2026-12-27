@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getVideoJobDirectory } from "@/lib/youtube/media-storage";
 import { restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
+import { dispatchRenderWorker } from "@/lib/render-worker-dispatch";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -127,6 +128,7 @@ export async function POST(request: NextRequest) {
       throw new Error(queueError?.message ?? "Could not enqueue render.");
     }
 
+    await dispatchRenderWorker();
     return NextResponse.json(queued, { status: 202 });
   } catch (error) {
     console.error("AI Studio render enqueue error:", error);

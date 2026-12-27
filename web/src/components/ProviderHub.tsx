@@ -164,9 +164,9 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
         body: JSON.stringify({ provider: id, isEnabled: enable }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Provider switch update nahi hua.");
+      if (!response.ok) throw new Error(data.error || "Could not update the provider switch.");
       await load(); onChange();
-    } catch (error) { setError(error instanceof Error ? error.message : "Provider switch update nahi hua."); }
+    } catch (error) { setError(error instanceof Error ? error.message : "Could not update the provider switch."); }
     finally { setBusy(null); }
   }
 
@@ -180,10 +180,10 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
         body: JSON.stringify({ task, provider: provider || null }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Routing save nahi hui.");
+      if (!response.ok) throw new Error(data.error || "Could not save routing.");
       setRouting(data.routing ?? {});
       await load(); onChange();
-    } catch (error) { setError(error instanceof Error ? error.message : "Routing save nahi hui."); }
+    } catch (error) { setError(error instanceof Error ? error.message : "Could not save routing."); }
     finally { setRoutingBusy(null); }
   }
 
@@ -226,10 +226,10 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
           <strong>Unlock your Brahma workspace</strong>
 
           <p>
-            Har capability ke liye ek provider connect + on chahiye:
-            text (Groq ya koi alternative), thumbnail image
-            (Pollinations ya alternative), stock footage (Pexels ya
-            Pixabay). Tab Trends, AI Studio aur Growth unlock honge.
+            Connect and turn on one provider for each capability:
+            text (Groq or an alternative), thumbnail image
+            (Pollinations or an alternative), and stock footage (Pexels
+            or Pixabay). Then Trends, AI Studio, and Growth will unlock.
           </p>
         </div>
 
@@ -267,9 +267,9 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
     {!loading && !coverage.music && (
       <section className="phSetupNotice" aria-label="Music provider setup" role="status">
         <div className="phSetupCopy">
-          <span className="phSetupEyebrow">MUSIC KE LIYE REQUIRED</span>
-          <strong>Background music ke liye ElevenLabs connect karo (free hai)</strong>
-          <p>App unlock isse nahi rukega aur bina music ke video bhi banega. Sirf AI background music chahiye to ElevenLabs free connect karo, ya koi dusra music provider.</p>
+          <span className="phSetupEyebrow">REQUIRED FOR MUSIC</span>
+          <strong>Connect ElevenLabs for background music (free)</strong>
+          <p>This will not block unlocking the app, and videos can still be made without music. If you want AI background music, connect ElevenLabs for free, or use another music provider.</p>
         </div>
         <div className="phSetupActions">
           <button type="button" className="phSetupAction" onClick={() => { setFilter("All"); setSearch(""); setEditing("elevenlabs"); setKey(""); setRemove(null); }}>Add ElevenLabs key →</button>
@@ -278,19 +278,19 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
     )}
 
     <section className="phRouting" aria-label="Task routing">
-      <h3>Task routing — kaunsa provider kya karega</h3>
+      <h3>Task routing — which provider does what</h3>
       <p>
-        Har task ke liye ek provider pin kar sakte ho; pinned provider
-        hi wo kaam karega, dusre us task ke liye off rahenge. Auto par
-        Brahma connected + on providers me se khud choose karega
-        (off providers skip honge). Voice pinned provider off ho to
-        free voice chalegi.
+        You can pin one provider for each task; only the pinned
+        provider will do that task, and the others will stay off for
+        it. On Auto, Brahma will choose from your connected, turned-on
+        providers itself (off providers are skipped). If the pinned
+        voice provider is off, the free voice will be used.
       </p>
       {!routingAvailable && (
         <p className="phRoutingNotice" role="status">
-          Task routing abhi setup pending hai (database migration apply
-          nahi hui hai). Provider on/off switches neeche kaam kar rahe
-          hain; routing save karne ke liye migration apply karni hogi.
+          Task routing setup is still pending (the database migration
+          has not been applied). The provider on/off switches below
+          work; apply the migration to save routing.
         </p>
       )}
       <div className="phRoutingGrid">
@@ -306,13 +306,13 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
                 disabled={loading || routingBusy !== null || !routingAvailable}
                 onChange={event => void changeRouting(task.id, event.target.value)}
               >
-                <option value="">Auto (Brahma choose karega)</option>
+                <option value="">Auto (Brahma will choose)</option>
                 {options.map(option => {
                   const connection = connections.find(c => c.provider === option.id);
                   const connected = Boolean(connection?.connected);
                   return (
                     <option key={option.id} value={option.id} disabled={!connected}>
-                      {option.name}{connected ? "" : " — pehle connect karo"}
+                      {option.name}{connected ? "" : " — connect first"}
                     </option>
                   );
                 })}
@@ -329,7 +329,7 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
     {[true, false].map(required => {
       const rows = visible.filter(p => (p.required || Boolean((p as { requiredForMusic?: boolean }).requiredForMusic)) === required);
       if (!rows.length) return null;
-      return <section key={String(required)}><div className="phSectionHeading"><h3>{required ? "Core providers" : "Alternatives & extras"}</h3><span>{required ? "Unlock ke liye 3 core + music ke liye ElevenLabs (free) — alternative connected ho to off bhi kar sakte ho" : "Optional · Your own keys only"}</span></div>
+      return <section key={String(required)}><div className="phSectionHeading"><h3>{required ? "Core providers" : "Alternatives & extras"}</h3><span>{required ? "3 core providers to unlock + ElevenLabs (free) for music — you can turn one off if an alternative is connected" : "Optional · Your own keys only"}</span></div>
         <div className="phGrid">{rows.map(p => {
           const connection = connections.find(c => c.provider === p.id);
           const connected = connection?.connected;
@@ -349,12 +349,12 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
             )}
             {connected && (
               <div className="phSwitchRow">
-                <span>{connection?.isEnabled === false ? "Off hai — Brahma ise use nahi karega" : "On hai — Brahma ise use kar sakta hai"}</span>
+                <span>{connection?.isEnabled === false ? "Off — Brahma will not use this" : "On — Brahma can use this"}</span>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={connection?.isEnabled !== false}
-                  aria-label={`${p.name} ${connection?.isEnabled === false ? "on" : "off"} karo`}
+                  aria-label={`Turn ${connection?.isEnabled === false ? "on" : "off"} ${p.name}`}
                   className="phSwitch"
                   disabled={!!busy || loading}
                   onClick={() => void toggleProvider(p.id, connection?.isEnabled === false)}
@@ -362,11 +362,11 @@ export default function ProviderHub({ onChange, onControls }: { onChange: () => 
               </div>
             )}
             {editing === p.id ? <form className="phKeyForm" onSubmit={e => { e.preventDefault(); void mutate(p.id, "POST"); }}><label htmlFor={`key-${p.id}`}>{p.name} API key</label><input autoFocus id={`key-${p.id}`} type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} required disabled={!!busy} /><div className="phActions"><button className="phButton" disabled={!!busy || !key.trim()}>{busy ? "Verifying…" : "Save connection"}</button><button className="phButton phSecondary" type="button" disabled={!!busy} onClick={() => { setEditing(null); setKey(""); }}>Cancel</button></div></form> : <div className="phActions">{p.id === "pollinations" ? <a className="phButton" href="/api/connect/pollinations">{needsReconnect ? "Reconnect account" : connected ? "Change account" : "Connect account"}</a> : <button className="phButton" disabled={loading || !!busy} onClick={() => { setEditing(p.id); setKey(""); setRemove(null); }}>{needsReconnect ? "Reconnect key" : connected ? "Replace key" : "Connect"}</button>}{connected && <button className="phIconButton" disabled={!!busy} aria-label={`Disconnect ${p.name}`} onClick={() => setRemove(p.id)}>Disconnect</button>}{p.url && !connected && <a className="phLink" href={p.url} target="_blank" rel="noreferrer">Get API key ↗</a>}</div>}
-            {remove === p.id && <div className="phConfirm" role="alert"><p>Disconnect {p.name}? {p.required ? "Agar is capability ka koi dusra connected provider nahi hai to disconnect block ho jayega." : "It will no longer be used for generation."}</p><button disabled={!!busy} className="phButton phDanger" onClick={() => void mutate(p.id, "DELETE")}>{busy ? "Disconnecting…" : "Disconnect"}</button><button disabled={!!busy} className="phIconButton" onClick={() => setRemove(null)}>Cancel</button></div>}
+            {remove === p.id && <div className="phConfirm" role="alert"><p>Disconnect {p.name}? {p.required ? "If no other connected provider covers this capability, disconnecting will be blocked." : "It will no longer be used for generation."}</p><button disabled={!!busy} className="phButton phDanger" onClick={() => void mutate(p.id, "DELETE")}>{busy ? "Disconnecting…" : "Disconnect"}</button><button disabled={!!busy} className="phIconButton" onClick={() => setRemove(null)}>Cancel</button></div>}
           </article>;
         })}</div></section>;
     })}
-    <p className="phFootnote">Core provider off karne se pehle us capability ka alternative connect + on hona chahiye ({REQUIRED_CAPABILITIES.map(capability => CAPABILITY_LABELS[capability]).join(", ")}). Provider billing and plan restrictions still apply.</p>
+    <p className="phFootnote">Before turning off a core provider, an alternative for that capability must be connected and turned on ({REQUIRED_CAPABILITIES.map(capability => CAPABILITY_LABELS[capability]).join(", ")}). Provider billing and plan restrictions still apply.</p>
   </section>;
 }
 

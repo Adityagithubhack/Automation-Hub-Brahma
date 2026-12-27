@@ -264,8 +264,8 @@ async function processVoiceoverJob(job) {
       try {
         await runCapture(edgeTts, [
           "--voice", voice,
-          "--rate", `${rate >= 0 ? "+" : ""}${rate}%`,
-          "--pitch", `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+          `--rate=${rate >= 0 ? "+" : ""}${rate}%`,
+          `--pitch=${pitch >= 0 ? "+" : ""}${pitch}Hz`,
           "--text", attempt <= 2 ? normalized : simplified || normalized,
           "--write-media", destination,
         ], 180_000);

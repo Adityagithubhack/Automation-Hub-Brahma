@@ -83,14 +83,14 @@ export const ROUTING_TASKS: Array<{
   capability: ProviderCapability;
   hint: string;
 }> = [
-  { id: "script", label: "Script & strategy", capability: "text", hint: "Video script aur concept strategy" },
-  { id: "scene-plan", label: "Scene plan", capability: "text", hint: "Scenes aur visual search queries" },
+  { id: "script", label: "Script & strategy", capability: "text", hint: "Video script and concept strategy" },
+  { id: "scene-plan", label: "Scene plan", capability: "text", hint: "Scenes and visual search queries" },
   { id: "metadata", label: "Title & metadata", capability: "text", hint: "Title, description, tags" },
   { id: "insights", label: "Video insights", capability: "text", hint: "Analytics insights" },
   { id: "thumbnail", label: "Thumbnail image", capability: "image", hint: "Thumbnail generation" },
   { id: "visuals", label: "Stock visuals", capability: "footage", hint: "Scene stock video footage" },
-  { id: "voice", label: "Voiceover", capability: "voice", hint: "Paid voice; off ho to free voice chalegi" },
-  { id: "music", label: "Background music", capability: "music", hint: "ElevenLabs (free) zaroori hai; bina music video bhi banega" },
+  { id: "voice", label: "Voiceover", capability: "voice", hint: "Paid voice; if off, the free voice will be used" },
+  { id: "music", label: "Background music", capability: "music", hint: "ElevenLabs (free) is required; videos can still be made without music" },
 ];
 
 /** Runtime feature strings -> routing task. */
@@ -204,7 +204,7 @@ function alternativesFor(
 }
 
 /**
- * Validate switching a provider on/off. Returns a Hinglish-friendly
+ * Validate switching a provider on/off. Returns a user-friendly
  * error message, or null when the change is safe.
  */
 export function validateProviderToggle(
@@ -227,7 +227,7 @@ export function validateProviderToggle(
     routing.music === providerId &&
     alternativesFor(states, providerId, "music").length === 0
   ) {
-    return `${provider.name} abhi off nahi kar sakte — Background music isi par pin hai aur koi dusra music provider connected nahi hai. Pehle music routing Auto karo ya dusra music provider connect karo. Bina music ke video phir bhi banega.`;
+    return `You cannot turn off ${provider.name} yet — background music is pinned to it and no other music provider is connected. First set music routing to Auto or connect another music provider. Videos can still be made without music.`;
   }
 
   for (const capability of provider.capabilities) {
@@ -242,7 +242,7 @@ export function validateProviderToggle(
         .filter((item) => item.id !== providerId)
         .map((item) => item.name)
         .join(", ");
-      return `${provider.name} abhi off nahi kar sakte — ${CAPABILITY_LABELS[capability]} ke liye koi dusra connected provider nahi hai. Pehle ${options} me se koi ek connect + on karo, phir ${provider.name} off kar sakte ho.`;
+      return `You cannot turn off ${provider.name} yet — no other connected provider covers ${CAPABILITY_LABELS[capability]}. First connect and turn on one of ${options}, then you can turn off ${provider.name}.`;
     }
   }
   return null;
@@ -258,7 +258,7 @@ export function validateProviderDisconnect(
   const provider = PROVIDER_CATALOG.find(
     (item) => item.id === providerId
   );
-  return `${provider?.name ?? providerId} disconnect nahi kar sakte abhi. ${error}`;
+  return `You cannot disconnect ${provider?.name ?? providerId} yet. ${error}`;
 }
 
 /**
@@ -280,7 +280,7 @@ export function validateRoutingAssignment(
       REQUIRED_CAPABILITIES.includes(definition.capability) &&
       !capabilityCoverage(states)[definition.capability]
     ) {
-      return `Auto par wapas nahi ja sakte — ${CAPABILITY_LABELS[definition.capability]} ke liye pehle koi provider connect + on karo.`;
+      return `You cannot go back to Auto yet — first connect and turn on a provider for ${CAPABILITY_LABELS[definition.capability]}.`;
     }
     return null;
   }
@@ -291,11 +291,11 @@ export function validateRoutingAssignment(
   );
   if (!definition || !provider) return "Unknown task or provider.";
   if (!provider.capabilities.includes(definition.capability)) {
-    return `${provider.name} ${definition.label} ka kaam nahi kar sakta.`;
+    return `${provider.name} cannot handle ${definition.label}.`;
   }
   const state = states.find((item) => item.provider === providerId);
   if (!state?.connected) {
-    return `${provider.name} pehle connect karo, phir ${definition.label} ke liye select kar sakte ho.`;
+    return `Connect ${provider.name} first, then you can select it for ${definition.label}.`;
   }
   return null;
 }
