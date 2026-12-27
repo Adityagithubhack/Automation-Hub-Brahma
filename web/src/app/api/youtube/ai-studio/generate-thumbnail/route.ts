@@ -24,6 +24,10 @@ import {
 import {
   getVideoJobDirectory,
 } from "@/lib/youtube/media-storage";
+import {
+  persistMediaJobFile,
+  restoreMediaJobFile,
+} from "@/lib/youtube/media-object-storage";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -907,11 +911,32 @@ export async function POST(
         )
       ) as JobManifest;
     } catch {
-      throw new ThumbnailGenerationError(
-        "VIDEO_JOB_NOT_FOUND",
-        "Video job was not found.",
-        404
-      );
+      /*
+       * On Vercel the job directory is per-request scratch space;
+       * the durable manifest lives in private media storage
+       * (persisted by the render worker). Restore it before
+       * declaring the job missing, like publish/thumbnail do.
+       */
+      try {
+        await restoreMediaJobFile(
+          user.id,
+          jobId,
+          "manifest.json",
+          manifestPath
+        );
+        manifest = JSON.parse(
+          await readFile(
+            manifestPath,
+            "utf8"
+          )
+        ) as JobManifest;
+      } catch {
+        throw new ThumbnailGenerationError(
+          "VIDEO_JOB_NOT_FOUND",
+          "Video job was not found. Render the final video first, then generate the thumbnail.",
+          404
+        );
+      }
     }
 
     if (
@@ -1443,6 +1468,24 @@ export async function POST(
         2
       ),
       "utf8"
+    );
+
+    /*
+     * Persist thumbnail + manifest to durable storage so the
+     * thumbnail preview and publish routes can restore them on
+     * a fresh serverless instance.
+     */
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      thumbnail.relativePath,
+      outputBuffer
+    );
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath)
     );
 
     const existingRenderResult =
