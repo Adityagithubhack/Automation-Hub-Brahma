@@ -16,6 +16,11 @@ import {
   searchPixabayVideoForUser,
 } from "@/lib/ai-providers/pixabay-runtime";
 import {
+  MAX_VISUAL_BYTES,
+  rankVisualFiles,
+  visualTooLargeMessage,
+} from "@/lib/youtube/visual-selection";
+import {
   getProviderStates,
   getRoutedProviderForTask,
 } from "@/lib/ai-providers/routing-server";
@@ -81,26 +86,12 @@ type PexelsVideo = {
   video_files: PexelsVideoFile[];
 };
 
-function chooseVideoFile(video: PexelsVideo) {
-  const candidates = video.video_files
-    .filter(
-      (file) =>
-        file.file_type === "video/mp4" &&
-        file.width &&
-        file.height &&
-        file.width >= file.height
+function chooseVideoFiles(video: PexelsVideo) {
+  return rankVisualFiles(
+    video.video_files.filter(
+      (file) => file.file_type === "video/mp4"
     )
-    .sort((a, b) => {
-      const aWidth = a.width ?? 0;
-      const bWidth = b.width ?? 0;
-
-      const aDistance = Math.abs(aWidth - 1920);
-      const bDistance = Math.abs(bWidth - 1920);
-
-      return aDistance - bDistance;
-    });
-
-  return candidates[0] ?? null;
+  );
 }
 
 function sleep(
@@ -250,15 +241,16 @@ async function searchPexelsVideo(
           continue;
         }
 
-        const file =
-          chooseVideoFile(video);
+        const files =
+          chooseVideoFiles(video);
 
-        if (file) {
+        if (files.length) {
           return {
             provider:
               "pexels" as const,
             video,
-            file,
+            file: files[0],
+            fallbackFiles: files.slice(1),
             source,
           };
         }
@@ -620,19 +612,51 @@ export async function POST(request: NextRequest) {
           video.id
         );
 
-        const downloadResponse = await fetch(file.link, {
-          cache: "no-store",
-        });
-
-        if (!downloadResponse.ok) {
+        const candidateFiles = [
+          file,
+          ...("fallbackFiles" in result
+            ? result.fallbackFiles ?? []
+            : []),
+        ];
+        let bytes: Buffer | null = null;
+        let chosenFile = file;
+        let largestSeen = 0;
+        for (const candidate of candidateFiles) {
+          const downloadResponse = await fetch(candidate.link, {
+            cache: "no-store",
+          });
+          if (!downloadResponse.ok) {
+            throw new Error(
+              `Visual download failed with HTTP ${downloadResponse.status}.`
+            );
+          }
+          const declared = Number(
+            downloadResponse.headers.get("content-length") ?? 0
+          );
+          if (declared > MAX_VISUAL_BYTES) {
+            largestSeen = Math.max(largestSeen, declared);
+            await downloadResponse.body?.cancel().catch(() => {});
+            continue;
+          }
+          const downloaded = Buffer.from(
+            await downloadResponse.arrayBuffer()
+          );
+          if (downloaded.byteLength > MAX_VISUAL_BYTES) {
+            largestSeen = Math.max(
+              largestSeen,
+              downloaded.byteLength
+            );
+            continue;
+          }
+          bytes = downloaded;
+          chosenFile = candidate;
+          break;
+        }
+        if (!bytes) {
           throw new Error(
-            `Visual download failed with HTTP ${downloadResponse.status}.`
+            visualTooLargeMessage(largestSeen)
           );
         }
-
-        const bytes = Buffer.from(
-          await downloadResponse.arrayBuffer()
-        );
 
         const visualFileName = `scene-${String(
           scene.sceneNumber
@@ -666,12 +690,18 @@ export async function POST(request: NextRequest) {
           sourceUrl: video.url,
           creatorName: video.user.name,
           creatorUrl: video.user.url,
-          width: file.width ?? video.width,
-          height: file.height ?? video.height,
+          width: chosenFile.width ?? video.width,
+          height: chosenFile.height ?? video.height,
           durationSeconds: video.duration,
           resolvedQuery: query,
         };
 
+        await persistMediaJobFile(
+          user.id,
+          jobId,
+          scene.visualAsset.relativePath,
+          bytes,
+        );
         resolvedCount += 1;
       } catch (error) {
         if (
@@ -727,15 +757,6 @@ export async function POST(request: NextRequest) {
       "utf8"
     );
 
-    for (const scene of updatedManifest.scenes) {
-      if (!scene.visualAsset?.relativePath) continue;
-      await persistMediaJobFile(
-        user.id,
-        jobId,
-        scene.visualAsset.relativePath,
-        await readFile(path.join(visualsDirectory, scene.visualAsset.fileName)),
-      );
-    }
     await persistMediaJobFile(
       user.id,
       jobId,

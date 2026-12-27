@@ -99,7 +99,9 @@ export async function uploadMediaObject(
     });
 
   if (error) {
-    throw new Error(`Media upload failed: ${error.message}`);
+    throw new Error(
+      `Media upload failed (${(body.byteLength / (1024 * 1024)).toFixed(1)} MB file): ${error.message}`
+    );
   }
 
   return { key: data.path, bucket };

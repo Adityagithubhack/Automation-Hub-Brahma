@@ -2,6 +2,10 @@ import {
   decryptProviderSecret,
 } from "@/lib/ai-providers/credentials";
 import { createClient } from "@/lib/supabase/server";
+import {
+  MAX_VISUAL_BYTES,
+  rankVisualFiles,
+} from "@/lib/youtube/visual-selection";
 
 type PixabayCredential = {
   encrypted_secret: string;
@@ -245,8 +249,21 @@ export async function searchPixabayVideoForUser(
         )
     );
 
+    const ranked = rankVisualFiles(
+      candidates
+        .filter(
+          (file) =>
+            !file.size ||
+            file.size <= MAX_VISUAL_BYTES
+        )
+        .map((file) => ({
+          ...file,
+          width: file.width ?? null,
+          height: file.height ?? null,
+        }))
+    );
     const selected =
-      candidates[0];
+      ranked[0];
 
     if (
       !selected?.url ||
@@ -294,7 +311,7 @@ export async function searchPixabayVideoForUser(
       source:
         "personal" as const,
       video: {
-        id: hit.id,
+        id: hit.id as number,
         width:
           selected.width ?? 0,
         height:
@@ -313,7 +330,7 @@ export async function searchPixabayVideoForUser(
         video_files: [],
       },
       file: {
-        id: hit.id,
+        id: hit.id as number,
         quality: "hd",
         file_type:
           "video/mp4",
@@ -324,6 +341,14 @@ export async function searchPixabayVideoForUser(
         link:
           selected.url,
       },
+      fallbackFiles: ranked.slice(1).map((file) => ({
+        id: hit.id as number,
+        quality: "hd",
+        file_type: "video/mp4",
+        width: file.width ?? null,
+        height: file.height ?? null,
+        link: file.url as string,
+      })),
     };
   }
 
