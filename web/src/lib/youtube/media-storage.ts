@@ -1,22 +1,25 @@
+import os from "node:os";
 import path from "node:path";
 
-export const BRAHMA_VIDEO_JOBS_ROOT =
-  process.env.BRAHMA_VIDEO_JOBS_ROOT?.trim()
-    ? path.resolve(
-        process.env.BRAHMA_VIDEO_JOBS_ROOT.trim()
-      )
-    : path.resolve(
-        process.cwd(),
-        "..",
-        ".brahma",
-        "video-jobs"
-      );
+/**
+ * Temp media job directory. On Vercel the deployment filesystem
+ * (/var/task) is read-only; only /tmp is writable. Durable files live
+ * in Supabase Storage — this root is per-request scratch space only.
+ */
+export function resolveVideoJobsRoot(
+  env: Partial<NodeJS.ProcessEnv> = process.env,
+  cwd: string = process.cwd()
+): string {
+  const override = env.BRAHMA_VIDEO_JOBS_ROOT?.trim();
+  if (override) return path.resolve(override);
+  if (env.VERCEL || cwd.startsWith("/var/task")) {
+    return path.join(os.tmpdir(), "brahma", "video-jobs");
+  }
+  return path.resolve(cwd, "..", ".brahma", "video-jobs");
+}
 
-export function getVideoJobDirectory(
-  jobId: string
-) {
-  return path.join(
-    BRAHMA_VIDEO_JOBS_ROOT,
-    jobId
-  );
+export const BRAHMA_VIDEO_JOBS_ROOT = resolveVideoJobsRoot();
+
+export function getVideoJobDirectory(jobId: string) {
+  return path.join(BRAHMA_VIDEO_JOBS_ROOT, jobId);
 }

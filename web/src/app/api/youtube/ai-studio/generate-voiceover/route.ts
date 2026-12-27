@@ -1059,14 +1059,13 @@ export async function POST(request: Request) {
       });
     }
 
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Unknown voiceover worker error.";
-
+    // Never show raw technical errors (paths, ENOENT) to the user;
+    // full detail stays in server logs above.
     return NextResponse.json(
       {
-        error: `Voiceover worker failed: ${message}`,
+        error:
+          "Voiceover abhi nahi ban paya. Thodi der baad phir try karo — agar baar-baar ho to AI Providers me voice setting check karo.",
+        code: "VOICEOVER_FAILED",
       },
       { status: 500 }
     );
