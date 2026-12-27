@@ -28,7 +28,7 @@ The heavy work — voiceover generation and final video rendering with FFmpeg �
 ## Preview
 
 <p align="center">
-  <img src="assets/brahma-dashboard.png" alt="Brahma dashboard — overview, trends, AI Studio and channel analytics" width="100%" />
+  <img src="assets/preview.jpg" alt="Brahma dashboard — overview, trends, AI Studio and channel analytics" width="100%" />
 </p>
 
 <!-- Add screenshots: dashboard, AI Studio, Video Explorer, Trends -->
