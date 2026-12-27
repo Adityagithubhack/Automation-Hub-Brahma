@@ -1,0 +1,61 @@
+name: Brahma render worker (free)
+
+# Free render host: this repo is public, so standard GitHub-hosted runners
+# are free. Every 5 minutes one run claims queued AI Studio render jobs from
+# Supabase, renders with FFmpeg, uploads the MP4 back to private storage.
+# Secrets required (Settings > Secrets and variables > Actions):
+#   NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+# Never commit secret values to this file.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: brahma-render-worker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install FFmpeg and free edge-tts voice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pipx install edge-tts || pip install --user edge-tts
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ffmpeg -version | head -1
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci --ignore-scripts=false
+
+      - name: Render queued jobs (one-shot)
+        working-directory: web
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BRAHMA_WORKER_ONESHOT: "true"
+          BRAHMA_WORKER_MAX_JOBS: "5"
+          BRAHMA_RENDER_WORKER_ID: github-actions-${{ github.run_id }}
+          BRAHMA_EDGE_TTS_PATH: edge-tts
+        run: |
+          if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::error::Missing Actions secrets NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY. Add them in repo Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          node scripts/ai-studio-render-worker.mjs --oneshot
