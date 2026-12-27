@@ -1344,6 +1344,7 @@ export default function Home() {
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [showAccountMenu, setShowAccountMenu] = useState(false);
+  const [showMobileMore, setShowMobileMore] = useState(false);
 
   const [profileName, setProfileName] = useState("");
   const [profileUsername, setProfileUsername] = useState("");
@@ -6054,6 +6055,44 @@ export default function Home() {
         </div>
 
       </aside>
+
+
+      {/* Mobile app chrome: compact top bar + bottom tabs (CSS shows <=820px) */}
+      <header className="mobileTopBar">
+        <BrahmaMark />
+        <strong>BRAHMA</strong>
+        <button type="button" className="mobileAvatar" aria-label="Account menu"
+          onClick={() => setShowMobileMore(true)}>
+          {profileName.charAt(0).toUpperCase() || "•"}
+        </button>
+      </header>
+      <nav className="mobileTabBar" aria-label="Mobile navigation">
+        <button type="button" className={activeTab === "overview" ? "active" : ""} onClick={() => { setShowMobileMore(false); setActiveTab("overview"); }}><span>⌂</span>Home</button>
+        <button type="button" className={activeTab === "ai-studio" ? "active" : ""} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("ai-studio"); }}><span>✦</span>Studio</button>
+        <button type="button" className={activeTab === "videos" ? "active" : ""} onClick={() => { setShowMobileMore(false); setProviderGateNotice(""); setActiveTab("videos"); }}><span>▶</span>Videos</button>
+        <button type="button" className={activeTab === "providers" ? "active" : ""} onClick={() => { setShowMobileMore(false); setActiveTab("providers"); }}><span>◈</span>Providers</button>
+        <button type="button" className={showMobileMore ? "active" : ""} onClick={() => setShowMobileMore(!showMobileMore)}><span>≡</span>More</button>
+      </nav>
+      {showMobileMore && (
+        <div className="mobileMoreSheet" role="dialog" aria-label="More options">
+          <div className="mobileMoreCard">
+            <div className="mobileMoreProfile">
+              <strong>{profileName || "Your account"}</strong>
+              <span>{profileUsername ? `@${profileUsername}` : "Brahma account"}</span>
+            </div>
+            <button type="button" onClick={() => { setShowMobileMore(false); openRequiredProviderTab("trends"); }}>↗ Trends</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); openRequiredProviderTab("growth"); }}>↑ Growth</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("comments"); }}>▶ Video Explorer</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("analytics"); }}>▥ Analytics</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("provider-controls"); }}>≡ AI Controls</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("settings"); }}>⚙ Settings</button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("help-support"); }}>? Help &amp; Support</button>
+            <YouTubeChannelMenu />
+            <button type="button" onClick={() => { setShowMobileMore(false); setShowLogoutConfirm(true); }}>↪ Log out</button>
+            <button type="button" className="mobileMoreClose" onClick={() => setShowMobileMore(false)}>Close</button>
+          </div>
+        </div>
+      )}
 
       <main className="mainContent">
         <header
