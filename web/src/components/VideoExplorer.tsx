@@ -4115,6 +4115,7 @@ export default function VideoExplorer() {
           </button>
 
           <div
+            className="mobileStackGrid"
             style={{
               display: "grid",
               gridTemplateColumns:

@@ -175,12 +175,13 @@ export default function ProviderControls() {
                 }
                 style={{
                   border: 0,
-                  padding: "7px 8px",
+                  padding: "10px 12px",
+                  minHeight: "40px",
                   borderRadius: "8px",
                   cursor: busy
                     ? "wait"
                     : "pointer",
-                  fontSize: "11px",
+                  fontSize: "12px",
                   fontWeight: 800,
                   color:
                     usageRange === range.id

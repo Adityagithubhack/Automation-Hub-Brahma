@@ -4613,7 +4613,7 @@ export default function YouTubeAIStudioProjectPage() {
               style={{
                 display: "grid",
                 gridTemplateColumns:
-                  "repeat(auto-fit, minmax(112px, 1fr))",
+                  "repeat(auto-fit, minmax(96px, 1fr))",
                 gap: "10px",
                 marginTop: "16px",
               }}
@@ -5070,51 +5070,6 @@ export default function YouTubeAIStudioProjectPage() {
                   )}
               </div>
             </div>
-          </div>
-
-          <div
-            className="commentBox"
-            style={{ marginTop: "18px" }}
-          >
-            <span className="cardEyebrow">PROJECT EXPORT</span>
-            <h3 style={{ marginTop: "10px" }}>Source package</h3>
-            <p>
-              Download project data, script, scene plan, settings, device media,
-              and server assets that are still available.
-            </p>
-            <button
-              type="button"
-              className="primaryButton"
-              onClick={downloadSourcePackage}
-              disabled={sourcePackageLoading}
-              style={{ marginTop: "10px" }}
-            >
-              {sourcePackageLoading
-                ? "Preparing source package..."
-                : "Download Source Package (.zip)"}
-            </button>
-            {sourcePackageUrl && (
-              <p style={{ marginTop: "10px" }}>
-                <a
-                  href={sourcePackageUrl}
-                  download={sourcePackageFileName}
-                  className="primaryButton"
-                  style={{ display: "inline-block", textDecoration: "none" }}
-                >
-                  Tap to Download ZIP
-                </a>
-              </p>
-            )}
-            {sourcePackageError && (
-              <p role="alert" style={{ color: "#dc2626", marginTop: "10px" }}>
-                {sourcePackageError}
-              </p>
-            )}
-            {sourcePackageNotice && (
-              <p role="status" style={{ marginTop: "10px" }}>
-                {sourcePackageNotice}
-              </p>
-            )}
           </div>
 
           {project.source_type !== "manual" && (
@@ -9127,6 +9082,57 @@ export default function YouTubeAIStudioProjectPage() {
             </>
           )}
 
+
+          <div
+            className="commentBox"
+            style={{ marginTop: "28px", opacity: 0.88 }}
+          >
+            <span className="cardEyebrow">
+              OPTIONAL BACKUP — NOT REQUIRED
+            </span>
+            <h3 style={{ marginTop: "8px", fontSize: "16px" }}>
+              Source package (optional)
+            </h3>
+            <p style={{ fontSize: "13px", lineHeight: 1.6 }}>
+              Not required to make or publish your video — ye step
+              zaroori nahi hai. Only download this if you want a backup
+              ZIP of the project data, script, scene plan, settings and
+              media that is still available.
+            </p>
+            <button
+              type="button"
+              className="secondaryButton"
+              onClick={downloadSourcePackage}
+              disabled={sourcePackageLoading}
+              style={{ marginTop: "8px" }}
+            >
+              {sourcePackageLoading
+                ? "Preparing backup ZIP..."
+                : "Download backup ZIP (optional)"}
+            </button>
+            {sourcePackageUrl && (
+              <p style={{ marginTop: "10px" }}>
+                <a
+                  href={sourcePackageUrl}
+                  download={sourcePackageFileName}
+                  className="secondaryButton"
+                  style={{ display: "inline-block", textDecoration: "none" }}
+                >
+                  Tap to Download ZIP
+                </a>
+              </p>
+            )}
+            {sourcePackageError && (
+              <p role="alert" style={{ color: "#dc2626", marginTop: "10px" }}>
+                {sourcePackageError}
+              </p>
+            )}
+            {sourcePackageNotice && (
+              <p role="status" style={{ marginTop: "10px" }}>
+                {sourcePackageNotice}
+              </p>
+            )}
+          </div>
 
         </section>
       )}

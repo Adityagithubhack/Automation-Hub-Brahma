@@ -6419,6 +6419,7 @@ export default function Home() {
                 {growthView === "overview" && (
                   <>
                     <div
+                      className="mobileStackGrid"
                       style={{
                         display: "grid",
                         gridTemplateColumns:
@@ -7299,6 +7300,7 @@ export default function Home() {
                       </summary>
 
                       <div
+                        className="mobileStackGrid"
                         style={{
                           display: "grid",
                           gridTemplateColumns:
@@ -8038,6 +8040,7 @@ export default function Home() {
                                 {growthMemoryEditingId ===
                                   video.id && (
                                   <div
+                                    className="mobileStackGrid"
                                     style={{
                                       display: "grid",
                                       gridTemplateColumns:
@@ -9123,6 +9126,7 @@ export default function Home() {
                     </div>
 
                     <div
+                      className="mobileStackGrid"
                       style={{
                         display: "grid",
                         gridTemplateColumns: "220px 1fr",
@@ -10472,6 +10476,7 @@ export default function Home() {
                 </div>
 
                 <div
+                  className="mobileStatsGrid"
                   style={{
                     display: "grid",
                     gridTemplateColumns:
@@ -10547,6 +10552,7 @@ export default function Home() {
                   </div>
 
                   <div
+                    className="videoFilterGrid"
                     style={{
                       display: "grid",
                       gridTemplateColumns:
@@ -10784,6 +10790,7 @@ export default function Home() {
                             </button>
 
                             <a
+                              className="tapLink"
                               href={`https://www.youtube.com/watch?v=${encodeURIComponent(
                                 video.id
                               )}`}

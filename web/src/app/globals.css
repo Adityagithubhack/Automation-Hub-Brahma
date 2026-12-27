@@ -6360,3 +6360,175 @@ canvas {
 .authSwitch {
   align-items: center;
 }
+
+/* =========================
+   MOBILE ROOT-CAUSE FIXES
+   The desktop sidebar became a sticky mobile header (brand + two
+   nav rows + account card) that permanently covered ~40% of a
+   phone viewport, and the authoritative hero block above overrode
+   the earlier mobile hero sizing. On phones the header is compact
+   and scrolls away, heroes shrink, and tap targets meet 44px.
+========================= */
+@media (max-width: 800px) {
+  .sidebar {
+    position: relative;
+    padding:
+      max(10px, env(safe-area-inset-top))
+      12px
+      10px;
+  }
+
+  .sidebarBrand {
+    padding: 2px 4px 8px;
+  }
+
+  .sidebarSection {
+    margin-bottom: 6px;
+    -webkit-overflow-scrolling: touch;
+    scroll-padding-inline: 12px;
+  }
+
+  .navItem {
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .accountSwitcher {
+    margin-top: 4px;
+  }
+
+  .accountSwitcherTrigger {
+    min-height: 48px;
+    padding: 6px 10px;
+  }
+
+  .mainContent {
+    padding:
+      16px
+      12px
+      calc(44px + env(safe-area-inset-bottom));
+  }
+
+  .brahmaPageHero.brahmaPageHero {
+    min-height: 0;
+    margin-bottom: 16px;
+    padding: 20px 18px;
+    border-radius: 18px;
+  }
+
+  .brahmaPageHero.brahmaPageHero h1,
+  .brahmaPageHero.brahmaPageHero h2 {
+    font-size: 24px !important;
+    line-height: 1.2 !important;
+  }
+
+  .brahmaPageHero.brahmaPageHero p {
+    font-size: 13.5px !important;
+    line-height: 1.55 !important;
+  }
+
+  /* Stats stay scannable side-by-side instead of tall full-width cards. */
+  .statsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .statCard {
+    min-height: 0;
+    padding: 12px 14px;
+  }
+
+  /* 44px tap targets + no iOS focus zoom (inputs need >=16px text). */
+  .primaryButton,
+  .secondaryButton,
+  .dangerButton {
+    min-height: 44px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  select {
+    min-height: 44px;
+  }
+
+  input[type="range"] {
+    min-height: 36px;
+    accent-color: #4f46e5;
+  }
+
+  img,
+  video {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .pcCardBottom button {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  .navItem {
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+
+  .brahmaPageHero.brahmaPageHero h1,
+  .brahmaPageHero.brahmaPageHero h2 {
+    font-size: 22px !important;
+  }
+}
+
+@media (max-width: 800px) {
+  /* Video Explorer filters: the desktop 4-column inline grid has a
+     ~670px minimum and was clipped on phones. Stack search full
+     width, filters two-up. */
+  .videoFilterGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .videoFilterGrid > input {
+    grid-column: span 2;
+  }
+
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+    min-height: 44px;
+  }
+
+  input[type="range"] {
+    min-height: 40px;
+  }
+
+  .tapLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 4px;
+  }
+}
+
+@media (max-width: 800px) {
+  /* Desktop inline grids with fixed minimums wider than a phone. */
+  .mobileStackGrid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .videoFilterColumns {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    overflow-x: visible !important;
+  }
+}
+
+@media (max-width: 800px) {
+  .mobileStatsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+}

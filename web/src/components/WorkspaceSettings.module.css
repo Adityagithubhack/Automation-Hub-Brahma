@@ -114,21 +114,22 @@
 
 .toggle {
   position: relative;
-  width: 46px;
-  height: 27px;
+  width: 52px;
+  height: 44px;
   flex: 0 0 auto;
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: #cbd5e1;
+  background: linear-gradient(#cbd5e1, #cbd5e1) center / 46px 27px no-repeat;
   transition: background 160ms ease;
 }
 
 .toggle::after {
   content: "";
   position: absolute;
-  top: 4px;
-  left: 4px;
+  top: 50%;
+  left: 7px;
+  transform: translateY(-50%);
   width: 19px;
   height: 19px;
   border-radius: 50%;
@@ -138,11 +139,11 @@
 }
 
 .toggleOn {
-  background: #4f46e5;
+  background: linear-gradient(#4f46e5, #4f46e5) center / 46px 27px no-repeat;
 }
 
 .toggleOn::after {
-  transform: translateX(19px);
+  transform: translate(19px, -50%);
 }
 
 .locked {
@@ -369,6 +370,10 @@
   font-size: 13px;
   font-weight: 700;
   text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 4px;
 }
 
 .legalLinks a:hover {
