@@ -11,6 +11,10 @@ import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { listProjectMedia } from "@/lib/device-storage/media-store";
 import {
+  friendlyVoiceError,
+  parseVoiceJsonResponse,
+} from "@/lib/voice-response";
+import {
   buildProjectSourceZip,
   MAX_SOURCE_ASSET_BYTES,
   MAX_SOURCE_TOTAL_BYTES,
@@ -990,9 +994,7 @@ export default function YouTubeAIStudioProjectPage() {
               .catch((error) => {
                 setVoiceoverStatus("");
                 setVoiceoverError(
-                  error instanceof Error
-                    ? error.message
-                    : "Free voiceover generation failed."
+                  friendlyVoiceError(error)
                 );
               })
               .finally(() => {
@@ -1677,10 +1679,10 @@ export default function YouTubeAIStudioProjectPage() {
       );
 
       if (!response.ok) {
-        const data = await response.json();
+        const data = await parseVoiceJsonResponse(response);
 
         throw new Error(
-          (data?.error || "Voice preview failed.") +
+          ((data?.error as string) || "Voice preview failed.") +
             " Preview needs a connected voice provider, but the free voice will still be generated in the voiceover step below."
         );
       }
@@ -1695,11 +1697,7 @@ export default function YouTubeAIStudioProjectPage() {
 
       await audio.play();
     } catch (error) {
-      setVoicePreviewError(
-        error instanceof Error
-          ? error.message
-          : "Voice preview failed."
-      );
+      setVoicePreviewError(friendlyVoiceError(error));
     } finally {
       setVoicePreviewLoading(false);
     }
@@ -1727,7 +1725,16 @@ export default function YouTubeAIStudioProjectPage() {
         `/api/youtube/ai-studio/render-jobs?id=${encodeURIComponent(queueId)}`,
         { cache: "no-store" }
       );
-      const job = await response.json();
+      const job = (await parseVoiceJsonResponse(
+        response
+      )) as {
+        status?: string;
+        result?: VoiceoverResult;
+        error?: string;
+        error_message?: string;
+        progress?: number;
+        stage?: string;
+      };
 
       if (!response.ok) {
         throw new Error(
@@ -1742,14 +1749,15 @@ export default function YouTubeAIStudioProjectPage() {
             "Free voice finished without a voiceover result. Please generate again."
           );
         }
-        setVoiceoverResult(job.result);
+        const finishedResult = job.result;
+        setVoiceoverResult(finishedResult);
         setVoiceRegenerationJobId(null);
         setVoiceoverStatus("");
         setProject((current) =>
           current
             ? {
                 ...current,
-                voiceover_result: job.result,
+                voiceover_result: finishedResult,
               }
             : current
         );
@@ -1825,32 +1833,71 @@ export default function YouTubeAIStudioProjectPage() {
       setVideoRenderResult(null);
       setVideoRenderError("");
 
-      const response = await fetch(
-        "/api/youtube/ai-studio/generate-voiceover",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            projectId: project.id,
-            targetVideoMinutes,
-            scenes: scenePlan.scenes.map((scene) => ({
-              sceneNumber: scene.sceneNumber,
-              narration: scene.narration,
-              visualQuery: scene.visualQuery,
-              visualPrompt: scene.visualPrompt,
-              caption: scene.caption,
-              transition: scene.transition,
-            })),
-            voice: voiceName,
-            rate: voiceRate,
-            pitch: voicePitch,
-          }),
-        }
-      );
+      /*
+       * One retry on a non-JSON / 5xx response: during a deploy or
+       * a transient function crash Vercel can answer HTML, which
+       * Safari surfaces as the cryptic pattern error. A second
+       * attempt a couple of seconds later normally lands on the
+       * healthy deployment. JSON errors are never retried.
+       */
+      type VoiceoverResponse = VoiceoverResult & {
+        error?: string;
+        queued?: boolean;
+        queueId?: string;
+        message?: string;
+        [key: string]: unknown;
+      };
+      let response: Response | null = null;
+      let data: VoiceoverResponse | null = null;
+      let lastParseError: unknown = null;
 
-      const data = await response.json();
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        response = await fetch(
+          "/api/youtube/ai-studio/generate-voiceover",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              projectId: project.id,
+              targetVideoMinutes,
+              scenes: scenePlan.scenes.map((scene) => ({
+                sceneNumber: scene.sceneNumber,
+                narration: scene.narration,
+                visualQuery: scene.visualQuery,
+                visualPrompt: scene.visualPrompt,
+                caption: scene.caption,
+                transition: scene.transition,
+              })),
+              voice: voiceName,
+              rate: voiceRate,
+              pitch: voicePitch,
+            }),
+          }
+        );
+
+        try {
+          data = (await parseVoiceJsonResponse(
+            response
+          )) as VoiceoverResponse;
+          break;
+        } catch (parseError) {
+          lastParseError = parseError;
+          if (attempt === 2 || response.status < 500) {
+            throw parseError;
+          }
+          await new Promise<void>((resolve) =>
+            window.setTimeout(resolve, 2500)
+          );
+        }
+      }
+
+      if (!response || !data) {
+        throw lastParseError instanceof Error
+          ? lastParseError
+          : new Error("Voiceover generation failed.");
+      }
 
       if (!response.ok) {
         throw new Error(
@@ -1885,11 +1932,7 @@ export default function YouTubeAIStudioProjectPage() {
       setVoiceRegenerationJobId(null);
     } catch (error) {
       setVoiceoverStatus("");
-      setVoiceoverError(
-        error instanceof Error
-          ? error.message
-          : "Voiceover generation failed."
-      );
+      setVoiceoverError(friendlyVoiceError(error));
     } finally {
       setVoiceoverGenerating(false);
     }
