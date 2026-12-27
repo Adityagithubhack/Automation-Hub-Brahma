@@ -6031,3 +6031,332 @@ textarea:focus {
   }
 }
 
+
+/* =========================================================
+   MOBILE RESPONSIVENESS PASS
+   Kept at the end of the cascade. Fixes the phone login
+   layout going sideways (fixed-width captcha + sub-16px
+   inputs triggering iOS focus zoom) and stacks the major
+   dashboard / AI Studio surfaces without changing the
+   desktop design or workflow.
+========================================================= */
+
+html,
+body {
+  /* clip (not hidden) so the sticky mobile sidebar keeps working */
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+img,
+video,
+iframe,
+canvas {
+  max-width: 100%;
+}
+
+/* Auth screens (login / forgot-password / onboarding / update-password) */
+.loginPage {
+  min-height: 100dvh;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+.loginCard {
+  min-width: 0;
+}
+
+.loginCaptcha {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.loginCaptcha > div {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.loginCaptcha iframe {
+  max-width: 100%;
+}
+
+.socialButton {
+  min-width: 0;
+  flex-wrap: wrap;
+  text-align: center;
+}
+
+.authSwitch {
+  flex-wrap: wrap;
+  text-align: center;
+}
+
+@media (max-width: 800px) {
+  /* Account menu opens upward on desktop (sidebar bottom); on mobile the
+     sidebar is a sticky top bar, so upward would push it off-screen. */
+  .accountMenu {
+    top: calc(100% + 10px);
+    bottom: auto;
+    max-height: 70dvh;
+    overflow-y: auto;
+  }
+
+  .navItem,
+  .accountSwitcherTrigger {
+    min-height: 44px;
+  }
+
+  .platformHero {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .trendScopePanel,
+  .trendRegionPicker,
+  .trendScopeButtons {
+    flex-wrap: wrap;
+  }
+
+  .trendRegionPicker select {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .trendScopeSummary {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Inputs below 16px make iOS Safari auto-zoom on focus, which shifts
+     the whole layout sideways. 16px on touch widths prevents that. */
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .loginForm input,
+  .socialButton,
+  .primaryLoginButton {
+    min-height: 48px;
+  }
+
+  .forgotButton,
+  .authSwitch button {
+    min-height: 44px;
+    padding: 10px 6px;
+  }
+
+  .primaryButton,
+  .secondaryButton,
+  .dangerButton,
+  .textButton {
+    min-height: 44px;
+  }
+
+  .logoutButton,
+  .channelDisconnectIcon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .comingSoon {
+    margin: 40px auto;
+    padding: 28px 20px;
+  }
+
+  .logoutOverlay {
+    padding: 14px;
+  }
+
+  .logoutModal {
+    padding: 22px 18px;
+  }
+
+  .providerCard .primaryButton,
+  .providerCard .secondaryButton {
+    white-space: normal;
+  }
+
+  .videoFilterColumns {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .videoFilterGroup {
+    min-width: 0;
+  }
+
+  .sectionHeading,
+  .topbar {
+    flex-wrap: wrap;
+  }
+
+  .brahmaPageHero h1,
+  .brahmaPageHero h2,
+  .pageIntro h1,
+  .pageIntro h2 {
+    overflow-wrap: anywhere;
+  }
+
+  /* AI Studio project page (inline maxWidth/padding on <main>) */
+  .aiStudioPage {
+    padding: 20px 14px 44px !important;
+  }
+
+  .aiStudioPage h1 {
+    font-size: clamp(24px, 7vw, 32px);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+}
+
+@media (max-width: 640px) {
+  /* Saved/history library cards: thumbnail + text + actions must stack */
+  .libraryItemHistory,
+  .libraryItemOpenHistory {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+
+  .libraryThumbHistory {
+    flex: none !important;
+    width: 100% !important;
+  }
+
+  .libraryActionsHistory {
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    border-left: 0 !important;
+    border-top: 1px solid rgba(148, 163, 184, 0.14);
+  }
+
+  /* Inline-style grids in dashboard / AI Studio / Video Explorer whose
+     fixed minimums are wider than a phone. Attribute selectors target
+     the exact serialized inline values; stacking keeps every control
+     reachable with no horizontal scroll. */
+  :is(.mainContent, .aiStudioPage) [style*="minmax(360px"],
+  :is(.mainContent, .aiStudioPage) [style*="minmax(280px"],
+  :is(.mainContent, .aiStudioPage) [style*="minmax(260px"],
+  :is(.mainContent, .aiStudioPage) [style*="minmax(250px"],
+  :is(.mainContent, .aiStudioPage) [style*="minmax(240px"],
+  :is(.mainContent, .aiStudioPage) [style*="minmax(230px"],
+  :is(.mainContent, .aiStudioPage) [style*="minmax(220px"],
+  :is(.mainContent, .aiStudioPage) [style*="minmax(190px"],
+  :is(.mainContent, .aiStudioPage) [style*="minmax(180px, 260px)"],
+  :is(.mainContent, .aiStudioPage) [style*="grid-template-columns: 220px 1fr"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  :is(.mainContent, .aiStudioPage) [style*="repeat(5,"],
+  :is(.mainContent, .aiStudioPage) [style*="repeat(4,"],
+  :is(.mainContent, .aiStudioPage) [style*="repeat(3, minmax(0, 1fr))"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  :is(.mainContent, .aiStudioPage) select {
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+
+  :is(.mainContent, .aiStudioPage) [style*="flex: 0 0 300px"] {
+    flex-basis: min(300px, calc(100vw - 56px)) !important;
+    min-width: 0 !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .loginPage {
+    padding: 14px 10px;
+  }
+
+  .loginCard {
+    padding: 26px 18px;
+  }
+
+  .loginBrand {
+    margin-bottom: 24px;
+  }
+
+  .mainContent {
+    padding: 18px 12px 42px;
+  }
+
+  .sidebar {
+    padding: 12px 10px;
+  }
+
+  .reviewActions,
+  .draftActions,
+  .postActions {
+    flex-wrap: wrap;
+  }
+
+  .draftActions button,
+  .draftActions a {
+    min-height: 44px;
+  }
+
+  .settingItem {
+    flex-wrap: wrap;
+  }
+
+  .trendMetrics,
+  .trendIntelligenceGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .analyticsTabs {
+    width: 100%;
+  }
+
+  .analyticsTab,
+  .analyticsPeriodButton {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 380px) {
+  /* Very narrow phones: reclaim card padding so the captcha and form
+     keep a usable width instead of overflowing the card. */
+  .loginPage {
+    padding: 10px 8px;
+  }
+
+  .loginCard {
+    padding: 22px 14px;
+    border-radius: 18px;
+  }
+
+  .loginHeader h1 {
+    font-size: 25px;
+  }
+
+  .socialButton {
+    gap: 7px;
+    padding-inline: 10px;
+  }
+
+  .mainContent {
+    padding-inline: 10px;
+  }
+
+  .brahmaPageHero.brahmaPageHero {
+    padding: 20px 16px;
+  }
+}
+
+/* overflow-x:hidden on the shell defeats the sticky mobile sidebar;
+   clip prevents sideways scroll without creating a scroll container. */
+.appShell {
+  overflow-x: clip;
+}
+
+.authSwitch {
+  align-items: center;
+}

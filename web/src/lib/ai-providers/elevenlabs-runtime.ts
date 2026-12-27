@@ -94,9 +94,9 @@ export async function getOptionalElevenLabsRuntimeForUser(
       ElevenLabsCredentialRow | null;
 
   /*
-   * ElevenLabs is optional.
-   * Missing connection means Brahma
-   * should continue with Edge TTS.
+   * ElevenLabs is optional. A missing connection means Brahma
+   * falls back to the next provider (OpenAI TTS, or local
+   * edge-tts when explicitly enabled on a developer machine).
    */
   if (
     !row ||

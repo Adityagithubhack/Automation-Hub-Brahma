@@ -8,6 +8,23 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+import {
+  getOptionalElevenLabsRuntimeForUser,
+} from "@/lib/ai-providers/elevenlabs-runtime";
+import {
+  getOptionalOpenAiTtsRuntimeForUser,
+} from "@/lib/ai-providers/openai-tts-runtime";
+import {
+  AudioProviderUnavailableError,
+  audioErrorBody,
+  isLocalEdgeTtsEnabled,
+  resolveEdgeTtsPath,
+  ttsProviderOrder,
+  ttsUnavailableError,
+} from "@/lib/audio/runtime";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const execFileAsync = promisify(execFile);
 
@@ -76,83 +93,155 @@ export async function POST(request: Request) {
       body.text?.trim().slice(0, 300) ||
       "Welcome to Brahma. Your automated video production voice is ready.";
 
-    const home = process.env.HOME;
+    /*
+     * Hosted providers are the production path (Vercel has no
+     * Python/edge-tts). Local edge-tts only joins when explicitly
+     * enabled on a developer machine, where it previews the exact
+     * Edge voice; hosted providers preview their mapped voice.
+     */
+    const [elevenLabs, openAiTts] = await Promise.all([
+      getOptionalElevenLabsRuntimeForUser(user.id).catch(
+        (error) => {
+          console.warn(
+            "ElevenLabs connection unavailable:",
+            error
+          );
+          return null;
+        }
+      ),
+      getOptionalOpenAiTtsRuntimeForUser(user.id).catch(
+        (error) => {
+          console.warn(
+            "OpenAI TTS connection unavailable:",
+            error
+          );
+          return null;
+        }
+      ),
+    ]);
 
-    if (!home) {
+    const providerOrder = ttsProviderOrder({
+      hasElevenLabs: Boolean(elevenLabs),
+      hasOpenAi: Boolean(openAiTts),
+      localEdgeTtsEnabled: isLocalEdgeTtsEnabled(),
+    });
+
+    if (providerOrder.length === 0) {
+      const unavailable = ttsUnavailableError();
       return NextResponse.json(
-        { error: "Local worker HOME directory is unavailable." },
-        { status: 500 }
+        audioErrorBody(unavailable),
+        { status: unavailable.status }
       );
     }
 
-    const edgeTtsPath =
-      process.env.BRAHMA_EDGE_TTS_PATH ||
-      path.join(process.cwd(), ".venv", "bin", "edge-tts");
-
-    outputPath = path.join(
-      os.tmpdir(),
-      `brahma-voice-${randomUUID()}.mp3`
-    );
-
-    const maxEdgeTtsAttempts = 3;
     let lastError: unknown = null;
 
-    for (let attempt = 1; attempt <= maxEdgeTtsAttempts; attempt++) {
+    for (const provider of providerOrder) {
       try {
-        await execFileAsync(edgeTtsPath, [
-          "--voice",
-          body.voice,
-          "--rate",
-          `${rate >= 0 ? "+" : ""}${rate}%`,
-          "--pitch",
-          `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
-          "--text",
-          text,
-          "--write-media",
-          outputPath,
-        ]);
+        let audio: Buffer;
 
-        lastError = null;
-        break;
-      } catch (error) {
-        lastError = error;
-        const message =
-          error instanceof Error ? error.message : String(error);
+        if (provider === "edge-tts") {
+          outputPath = path.join(
+            os.tmpdir(),
+            `brahma-voice-${randomUUID()}.mp3`
+          );
 
-        const isNoAudioReceived =
-          message.includes("NoAudioReceived") ||
-          message.includes("No audio was received");
+          const maxAttempts = 3;
 
-        if (!isNoAudioReceived || attempt === maxEdgeTtsAttempts) {
-          throw error;
+          for (
+            let attempt = 1;
+            attempt <= maxAttempts;
+            attempt++
+          ) {
+            try {
+              await execFileAsync(resolveEdgeTtsPath(), [
+                "--voice",
+                body.voice,
+                "--rate",
+                `${rate >= 0 ? "+" : ""}${rate}%`,
+                "--pitch",
+                `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+                "--text",
+                text,
+                "--write-media",
+                outputPath,
+              ]);
+              break;
+            } catch (error) {
+              const message =
+                error instanceof Error
+                  ? error.message
+                  : String(error);
+              const isNoAudioReceived =
+                message.includes("NoAudioReceived") ||
+                message.includes("No audio was received");
+
+              if (
+                !isNoAudioReceived ||
+                attempt === maxAttempts
+              ) {
+                throw error;
+              }
+
+              await unlink(outputPath).catch(() => {});
+              await new Promise((resolve) =>
+                setTimeout(resolve, 600)
+              );
+            }
+          }
+
+          audio = await readFile(outputPath);
+        } else if (provider === "elevenlabs") {
+          audio = (
+            await elevenLabs!.generateSpeech(text, body.voice)
+          ).audioBuffer;
+        } else {
+          audio = (
+            await openAiTts!.generateSpeech(text, body.voice, {
+              rate,
+            })
+          ).audioBuffer;
         }
 
-        await unlink(outputPath).catch(() => {});
-        await new Promise((resolve) => setTimeout(resolve, 600));
+        return new Response(new Uint8Array(audio), {
+          status: 200,
+          headers: {
+            "Content-Type": "audio/mpeg",
+            "Cache-Control": "no-store",
+            "X-Brahma-Voice-Provider": provider,
+          },
+        });
+      } catch (error) {
+        lastError = error;
+        console.warn(
+          `Voice preview via ${provider} failed; trying next provider:`,
+          error instanceof Error ? error.message : error
+        );
       }
     }
 
-    if (lastError) {
-      throw lastError;
-    }
+    console.error("Voice preview error:", lastError);
 
-    const audio = await readFile(outputPath);
+    const failed = new AudioProviderUnavailableError(
+      "TTS_GENERATION_FAILED",
+      "Voice preview failed with every available provider. Check the connected ElevenLabs/OpenAI account in AI Providers, then retry.",
+      { status: 502 }
+    );
 
-    return new Response(audio, {
-      status: 200,
-      headers: {
-        "Content-Type": "audio/mpeg",
-        "Cache-Control": "no-store",
-      },
+    return NextResponse.json(audioErrorBody(failed), {
+      status: failed.status,
     });
   } catch (error) {
     console.error("Voice preview error:", error);
 
+    if (error instanceof AudioProviderUnavailableError) {
+      return NextResponse.json(audioErrorBody(error), {
+        status: error.status,
+      });
+    }
+
     return NextResponse.json(
-      {
-        error:
-          "Voice preview failed. Make sure edge-tts is installed on the local worker.",
-      },
+      { error: "Voice preview failed." },
       { status: 500 }
     );
   } finally {

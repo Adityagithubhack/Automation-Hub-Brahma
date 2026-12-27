@@ -47,12 +47,21 @@ export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
   // Password recovery must return JSON to logged-out users, not redirect to /login.
+  // The learning cron has no user session either: it authenticates itself
+  // with CRON_SECRET inside the route, so it must reach the route.
   if (
     pathname === "/api/auth/forgot-password" ||
-    pathname === "/api/auth/verify-recovery-otp"
+    pathname === "/api/auth/verify-recovery-otp" ||
+    pathname === "/api/youtube/ai-studio/learning-cron"
   ) {
     return response;
   }
+
+  const isApiPath = pathname.startsWith("/api/");
+  // OAuth connect/callback endpoints are browser navigations, so the page
+  // redirects below are the right UX there; every other API route must
+  // answer JSON, never an HTML redirect a fetch() caller cannot parse.
+  const isApiNavigation = pathname.startsWith("/api/connect/");
 
   const isLoginPage = pathname === "/login";
   const isOnboardingPage = pathname === "/onboarding";
@@ -67,6 +76,12 @@ export async function updateSession(request: NextRequest) {
 
   // User is not logged in
   if (!user) {
+    if (isApiPath && !isApiNavigation && !isPublicAuthPath) {
+      return NextResponse.json(
+        { error: "Authentication required.", code: "UNAUTHENTICATED" },
+        { status: 401 }
+      );
+    }
     if (!isLoginPage && !isPublicAuthPath) {
       return NextResponse.redirect(new URL("/login", request.url));
     }
@@ -122,6 +137,15 @@ export async function updateSession(request: NextRequest) {
     !isOnboardingPage &&
     !isPasswordRecoveryPage
   ) {
+    if (isApiPath && !isApiNavigation) {
+      return NextResponse.json(
+        {
+          error: "Complete onboarding to use this feature.",
+          code: "ONBOARDING_REQUIRED",
+        },
+        { status: 403 }
+      );
+    }
     return NextResponse.redirect(new URL("/onboarding", request.url));
   }
 

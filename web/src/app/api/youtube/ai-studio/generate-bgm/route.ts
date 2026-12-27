@@ -15,9 +15,18 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getOptionalElevenLabsRuntimeForUser,
 } from "@/lib/ai-providers/elevenlabs-runtime";
+import {
+  AudioProviderUnavailableError,
+  audioErrorBody,
+  isLocalStableAudioEnabled,
+  isMissingBinaryError,
+  musicUnavailableError,
+  resolveFfmpegPath,
+} from "@/lib/audio/runtime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -76,9 +85,13 @@ export async function POST(request: Request) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as JobManifest;
+    let manifest: JobManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    } catch {
+      await restoreMediaJobFile(user.id, body.jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    }
 
     if (
       manifest.jobId !== body.jobId ||
@@ -140,10 +153,8 @@ export async function POST(request: Request) {
       recursive: true,
     });
 
-    const bgmPath = path.join(
-      bgmDirectory,
-      "background.wav"
-    );
+    let bgmFileName = "background.wav";
+    let bgmPath = path.join(bgmDirectory, bgmFileName);
 
     const topicParts = [
       project.source_video_title,
@@ -231,23 +242,20 @@ export async function POST(request: Request) {
     const negativePrompt =
       "vocals, singing, speech, dialogue, aggressive drums, harsh sounds, abrupt ending, silence";
 
-    const sa3Directory = path.join(
-      process.cwd(),
-      "tools",
-      "stable-audio-3",
-      "optimized",
-      "mlx"
-    );
+    /*
+     * Hosted ElevenLabs Music is the production path. The bundled
+     * Stable Audio 3 build is MLX (Apple Silicon macOS only) and
+     * does not exist on Vercel, so it runs only when explicitly
+     * enabled on a developer machine; otherwise the caller gets a
+     * structured unavailable error instead of a spawn failure.
+     */
+    const localStableAudioEnabled =
+      isLocalStableAudioEnabled();
 
-    const sa3Path = path.join(
-      sa3Directory,
-      "sa3"
-    );
-
-    let bgmProvider =
-      "stable-audio-3-mlx";
+    let bgmProvider = "stable-audio-3-mlx";
     let bgmModel = "sm-music";
     let generatedWithElevenLabs = false;
+    let elevenLabsFailure: string | null = null;
 
     try {
       const elevenLabs =
@@ -273,12 +281,8 @@ export async function POST(request: Request) {
         );
 
         try {
-          const ffmpegPath =
-            process.env.BRAHMA_FFMPEG_PATH?.trim() ||
-            "ffmpeg";
-
           await execFileAsync(
-            ffmpegPath,
+            resolveFfmpegPath(),
             [
               "-y",
               "-i",
@@ -297,51 +301,103 @@ export async function POST(request: Request) {
                 10 * 1024 * 1024,
             }
           );
+        } catch (error) {
+          if (!isMissingBinaryError(error)) {
+            throw error;
+          }
 
-          bgmProvider =
-            music.provider;
-          bgmModel = music.model;
-          generatedWithElevenLabs =
-            true;
+          // No ffmpeg on this host (e.g. Vercel): keep the hosted
+          // MP3 as-is. The manifest records the real file name and
+          // the renderer resolves it from there.
+          bgmFileName = "background.mp3";
+          bgmPath = path.join(bgmDirectory, bgmFileName);
+          await writeFile(bgmPath, music.audioBuffer);
         } finally {
           await unlink(
             sourceMp3Path
           ).catch(() => undefined);
         }
+
+        bgmProvider = music.provider;
+        bgmModel = music.model;
+        generatedWithElevenLabs = true;
       }
     } catch (error) {
+      elevenLabsFailure =
+        error instanceof Error ? error.message : String(error);
       console.warn(
-        "ElevenLabs music unavailable; using local Stable Audio fallback:",
+        "ElevenLabs music unavailable:",
         error
       );
     }
 
-    if (!generatedWithElevenLabs) {
-      await execFileAsync(
-        sa3Path,
-        [
-          "--prompt",
-          prompt,
-          "--negative-prompt",
-          negativePrompt,
-          "--cfg",
-          "3.0",
-          "--dit",
-          "sm-music",
-          "--decoder",
-          "same-s",
-          "--seconds",
-          "30",
-          "--out",
-          bgmPath,
-        ],
+    if (!generatedWithElevenLabs && process.platform !== "darwin") {
+      return NextResponse.json(
         {
-          cwd: sa3Directory,
-          timeout: 240_000,
-          maxBuffer:
-            10 * 1024 * 1024,
-        }
+          error:
+            "Background music generation requires a connected ElevenLabs music provider on cloud deployments. The bundled Stable Audio fallback is Apple Silicon/macOS-only; connect ElevenLabs and retry.",
+          code: "CLOUD_MUSIC_PROVIDER_REQUIRED",
+        },
+        { status: 503 }
       );
+    }
+
+    if (!generatedWithElevenLabs) {
+      if (!localStableAudioEnabled) {
+        throw musicUnavailableError(
+          elevenLabsFailure ??
+            "no ElevenLabs connection is available for this account."
+        );
+      }
+
+      const sa3Directory = path.join(
+        process.cwd(),
+        "tools",
+        "stable-audio-3",
+        "optimized",
+        "mlx"
+      );
+
+      const sa3Path = path.join(
+        sa3Directory,
+        "sa3"
+      );
+
+      try {
+        await execFileAsync(
+          sa3Path,
+          [
+            "--prompt",
+            prompt,
+            "--negative-prompt",
+            negativePrompt,
+            "--cfg",
+            "3.0",
+            "--dit",
+            "sm-music",
+            "--decoder",
+            "same-s",
+            "--seconds",
+            "30",
+            "--out",
+            bgmPath,
+          ],
+          {
+            cwd: sa3Directory,
+            timeout: 240_000,
+            maxBuffer:
+              10 * 1024 * 1024,
+          }
+        );
+      } catch (error) {
+        throw musicUnavailableError(
+          isMissingBinaryError(error)
+            ? "the local Stable Audio (MLX) tool was not found on this machine."
+            : error instanceof Error
+              ? error.message
+              : "local Stable Audio generation failed."
+        );
+      }
     }
 
     const updatedManifest = {
@@ -351,12 +407,12 @@ export async function POST(request: Request) {
         enabled: true,
         provider: bgmProvider,
         model: bgmModel,
-        fileName: "background.wav",
-        relativePath: "bgm/background.wav",
+        fileName: bgmFileName,
+        relativePath: `bgm/${bgmFileName}`,
         durationSeconds: 30,
         prompt,
         negativePrompt,
-        cfg: 3,
+        cfg: generatedWithElevenLabs ? undefined : 3,
         generatedAt: new Date().toISOString(),
         generationId:
           regenerationId,
@@ -372,6 +428,19 @@ export async function POST(request: Request) {
       manifestPath,
       JSON.stringify(updatedManifest, null, 2),
       "utf8"
+    );
+
+    await persistMediaJobFile(
+      user.id,
+      body.jobId,
+      "bgm/background.wav",
+      await readFile(bgmPath),
+    );
+    await persistMediaJobFile(
+      user.id,
+      body.jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     const bgmResult = {
@@ -418,6 +487,12 @@ export async function POST(request: Request) {
       "Brahma BGM generation error:",
       error
     );
+
+    if (error instanceof AudioProviderUnavailableError) {
+      return NextResponse.json(audioErrorBody(error), {
+        status: error.status,
+      });
+    }
 
     const message =
       error instanceof Error

@@ -5,6 +5,12 @@ import { useRouter } from "next/navigation";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import BrahmaMark from "@/components/BrahmaMark";
 
+function maskTypedEmail(identifier: string) {
+  const [local, domain] = identifier.split("@");
+  if (!local || !domain) return "your registered email";
+  return `${local.slice(0, 1)}${"*".repeat(Math.min(6, Math.max(3, local.length - 1)))}@${domain}`;
+}
+
 export default function ForgotPasswordPage() {
   const router = useRouter();
   const [identifier, setIdentifier] = useState("");
@@ -37,8 +43,12 @@ export default function ForgotPasswordPage() {
         });
         const responseText = await response.text();
         let data: { error?: string } = {};
-        try { data = JSON.parse(responseText); }
-        catch { throw new Error("The verification API returned a webpage instead of JSON. Restart the dev server and try again."); }
+        try {
+          data = JSON.parse(responseText);
+        } catch {
+          // Non-JSON (e.g. an HTML redirect/error page): never surface it raw.
+          throw new Error("Unable to verify the code right now. Please try again.");
+        }
         if (!response.ok) throw new Error(data?.error ?? "That code could not be verified.");
         router.push("/account/update-password");
       } catch (err) {
@@ -61,17 +71,19 @@ export default function ForgotPasswordPage() {
         body: JSON.stringify({ identifier: cleanIdentifier, captchaToken }),
       });
       const responseText = await response.text();
-      let data: { error?: string; message?: string; maskedEmail?: string } = {};
-      try { data = JSON.parse(responseText); }
-      catch { throw new Error("The recovery API returned a webpage instead of JSON. Pull latest main and restart the dev server."); }
-      if (!response.ok) throw new Error(data?.error ?? "Unable to send the code. Please try again.");
-      if (!data?.maskedEmail) {
-        setMessage("If an account matches those details, a verification code will be sent to its registered email.");
-        return;
+      let data: { error?: string; message?: string } = {};
+      try {
+        data = JSON.parse(responseText);
+      } catch {
+        throw new Error("Unable to send the code right now. Please try again.");
       }
-      setMaskedEmail(data.maskedEmail);
+      if (!response.ok) throw new Error(data?.error ?? "Unable to send the code. Please try again.");
+      // Always advance to the verify step, whether or not an account matched,
+      // so the response cannot be used to enumerate accounts. Only mask an
+      // email the user typed themselves; never display a server-resolved one.
+      setMaskedEmail(maskTypedEmail(cleanIdentifier));
       setStep("verify");
-      setMessage("");
+      setMessage("If an account matches those details, a verification code will be sent to its registered email.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to send the code. Please try again.");
     } finally {
@@ -105,7 +117,7 @@ export default function ForgotPasswordPage() {
             <button
               type="button"
               onClick={() => { setStep("request"); setOtp(""); setError(""); setMessage(""); }}
-              style={{ width: "fit-content", alignSelf: "flex-start", padding: "9px 13px", border: "1px solid #d8deea", borderRadius: "10px", background: "#f8faff", color: "#3157c8", fontSize: "14px", fontWeight: 600, lineHeight: 1.4, cursor: "pointer" }}
+              style={{ width: "fit-content", alignSelf: "flex-start", padding: "9px 13px", border: "1px solid #d8deea", borderRadius: "10px", background: "#f8faff", color: "#3157c8", fontSize: "14px", fontWeight: 600, lineHeight: 1.4, cursor: "pointer", transition: "background 150ms ease" }}
             >
               ← Change email or username
             </button>

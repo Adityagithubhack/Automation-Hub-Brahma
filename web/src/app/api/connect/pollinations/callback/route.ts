@@ -102,10 +102,21 @@ export async function GET(request: Request) {
     )
     ?.slice(`${OAUTH_COOKIE}=`.length);
 
-  const [expectedState, codeVerifier] =
+  const [boundUserAndState, codeVerifier] =
     cookieValue?.split(".") ?? [];
+  const separator =
+    boundUserAndState?.lastIndexOf(":") ?? -1;
+  const boundUserId =
+    separator > 0
+      ? boundUserAndState.slice(0, separator)
+      : "";
+  const expectedState =
+    separator > 0
+      ? boundUserAndState.slice(separator + 1)
+      : "";
 
   if (
+    !boundUserId ||
     !expectedState ||
     !codeVerifier ||
     returnedState !== expectedState
@@ -128,7 +139,7 @@ export async function GET(request: Request) {
       error: authError,
     } = await supabase.auth.getUser();
 
-    if (authError || !user) {
+    if (authError || !user || user.id !== boundUserId) {
       return redirectToApp(
         appUrl,
         "pollinations_error",
@@ -163,8 +174,8 @@ export async function GET(request: Request) {
       !tokenData.access_token
     ) {
       console.error(
-        "Pollinations token exchange failed:",
-        tokenData
+        "Pollinations token exchange failed with status",
+        tokenResponse.status
       );
 
       return redirectToApp(

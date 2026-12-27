@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import {
   mkdir,
+  readFile,
   unlink,
   writeFile,
 } from "node:fs/promises";
@@ -15,6 +16,12 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { exceedsDeclaredUploadLimit } from "@/lib/upload-limits";
+import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
+import {
+  resolveFfmpegPath,
+  resolveFfprobePath,
+} from "@/lib/audio/runtime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -98,6 +105,13 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Unauthorized" },
         { status: 401 }
+      );
+    }
+
+    if (exceedsDeclaredUploadLimit(request, MAX_AUDIO_BYTES)) {
+      return NextResponse.json(
+        { error: "Uploaded file is too large." },
+        { status: 413 }
       );
     }
 
@@ -274,8 +288,8 @@ export async function POST(request: Request) {
       Buffer.from(await audioRaw.arrayBuffer())
     );
 
-    const ffmpegPath = "/opt/homebrew/bin/ffmpeg";
-    const ffprobePath = "/opt/homebrew/bin/ffprobe";
+    const ffmpegPath = resolveFfmpegPath();
+    const ffprobePath = resolveFfprobePath();
 
     const normalizedPath = path.join(
       jobDirectory,
@@ -498,6 +512,21 @@ export async function POST(request: Request) {
       path.join(jobDirectory, "manifest.json"),
       JSON.stringify(manifest, null, 2),
       "utf8"
+    );
+
+    for (const scene of generatedScenes) {
+      await persistMediaJobFile(
+        user.id,
+        jobId,
+        `audio/${scene.fileName}`,
+        await readFile(path.join(jobDirectory, "audio", scene.fileName)),
+      );
+    }
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(path.join(jobDirectory, "manifest.json")),
     );
 
     const voiceoverResult = {

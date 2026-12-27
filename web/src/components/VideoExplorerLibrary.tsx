@@ -685,6 +685,11 @@ export default function VideoExplorerLibrary({
                   "-" +
                   item.id
                 }
+                className={
+                  view === "history"
+                    ? "libraryItemHistory"
+                    : undefined
+                }
                 style={{
                   display:
                     view === "history"
@@ -708,6 +713,11 @@ export default function VideoExplorerLibrary({
               >
                 <button
                   type="button"
+                  className={
+                    view === "history"
+                      ? "libraryItemOpenHistory"
+                      : undefined
+                  }
                   onClick={() =>
                     onOpen(item)
                   }
@@ -737,6 +747,11 @@ export default function VideoExplorerLibrary({
                   }}
                 >
                   <div
+                    className={
+                      view === "history"
+                        ? "libraryThumbHistory"
+                        : undefined
+                    }
                     style={{
                       position:
                         "relative",
@@ -1083,6 +1098,11 @@ export default function VideoExplorerLibrary({
                   )}
 
                 <div
+                  className={
+                    view === "history"
+                      ? "libraryActionsHistory"
+                      : undefined
+                  }
                   style={{
                     display: "flex",
                     flexDirection:

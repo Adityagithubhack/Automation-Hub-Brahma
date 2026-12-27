@@ -10,6 +10,10 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
+import {
+  resolveFfmpegPath,
+} from "@/lib/audio/runtime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -263,9 +267,15 @@ export async function POST(request: NextRequest) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as VoiceManifest;
+    let manifest: VoiceManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    } catch {
+      // Serverless instances do not share local disks; restore the manifest
+      // from the authenticated user's private object namespace.
+      await restoreMediaJobFile(user.id, jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -295,6 +305,64 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Restore source assets from durable storage when this request lands
+    // on a different serverless instance than the generation requests.
+    for (const scene of manifest.scenes) {
+      // Manifest data is persisted outside this request and must not be allowed
+      // to escape the isolated job directory when restored to local disk.
+      if (
+        typeof scene.fileName !== "string" ||
+        !/^scene-\d{3}\.mp3$/.test(scene.fileName)
+      ) {
+        throw new Error("Invalid audio filename in media manifest.");
+      }
+
+      const audioRelativePath = `audio/${scene.fileName}`;
+      try {
+        await readFile(path.join(jobDirectory, audioRelativePath));
+      } catch {
+        await restoreMediaJobFile(user.id, jobId, audioRelativePath, path.join(jobDirectory, audioRelativePath));
+      }
+
+      const visualRelativePath = scene.visualAsset?.relativePath;
+      if (visualRelativePath) {
+        // Only restore a visual declared in the manifest, after rejecting
+        // traversal, absolute paths, and alternate-platform separators.
+        const visualSegments = visualRelativePath.split("/");
+        if (
+          !visualRelativePath.startsWith("visuals/") ||
+          visualRelativePath.includes("\\") ||
+          path.isAbsolute(visualRelativePath) ||
+          visualSegments.some(
+            (segment) =>
+              !segment ||
+              segment === "." ||
+              segment === ".." ||
+              segment.trim() !== segment
+          )
+        ) {
+          throw new Error("Invalid visual asset path in media manifest.");
+        }
+        const visualPath = path.join(jobDirectory, visualRelativePath);
+        try {
+          await readFile(visualPath);
+        } catch {
+          await restoreMediaJobFile(user.id, jobId, visualRelativePath, visualPath);
+        }
+      }
+    }
+
+    if (manifest.bgm?.enabled && manifest.bgm.relativePath) {
+      if (manifest.bgm.relativePath !== "bgm/background.wav") {
+        throw new Error("Invalid background music path in media manifest.");
+      }
+      try {
+        await readFile(path.join(jobDirectory, "bgm", "background.wav"));
+      } catch {
+        await restoreMediaJobFile(user.id, jobId, manifest.bgm.relativePath, path.join(jobDirectory, "bgm", "background.wav"));
+      }
+    }
+
     if (!manifest.scenes.length) {
       return NextResponse.json(
         { error: "Voiceover job contains no scenes." },
@@ -302,7 +370,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ffmpegPath = "/opt/homebrew/bin/ffmpeg";
+    const ffmpegPath = resolveFfmpegPath();
 
     const renderDirectory = path.join(
       jobDirectory,
@@ -346,15 +414,44 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const visualFileName = `scene-${String(
-        scene.sceneNumber
-      ).padStart(3, "0")}.mp4`;
+      const visualRelativePath = scene.visualAsset.relativePath;
+      const visualSegments =
+        typeof visualRelativePath === "string"
+          ? visualRelativePath.split("/")
+          : [];
+
+      if (
+        !visualRelativePath.startsWith("visuals/") ||
+        visualRelativePath.includes("\\") ||
+        path.isAbsolute(visualRelativePath) ||
+        visualSegments.some(
+          (segment) =>
+            !segment ||
+            segment === "." ||
+            segment === ".." ||
+            segment.trim() !== segment
+        ) ||
+        path.posix.basename(visualRelativePath) !== scene.visualAsset.fileName
+      ) {
+        throw new Error(
+          `Scene ${scene.sceneNumber} has an invalid visual asset path.`
+        );
+      }
 
       const visualPath = path.join(
         jobDirectory,
-        "visuals",
-        visualFileName
+        ...visualSegments
       );
+
+      if (
+        !Number.isFinite(scene.durationSeconds) ||
+        scene.durationSeconds <= 0 ||
+        scene.durationSeconds > 1800
+      ) {
+        throw new Error(
+          `Scene ${scene.sceneNumber} has an invalid duration.`
+        );
+      }
 
       const sceneDuration = Math.max(
         0.1,
@@ -390,8 +487,12 @@ export async function POST(request: NextRequest) {
         visualPath,
         "-i",
         audioPath,
+        "-loop",
+        "1",
+        "-i",
+        captionPath,
         "-filter_complex",
-        `[0:v]scale=2048:1152:force_original_aspect_ratio=increase,crop=2048:1152,zoompan=z='min(zoom+0.00035,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30,setsar=1,fade=t=in:st=0:d=0.20,fade=t=out:st=${Math.max(0, sceneDuration - 0.20).toFixed(3)}:d=0.20[v];[1:a]volume=1.0000[voice]`,
+        `[0:v]scale=2048:1152:force_original_aspect_ratio=increase,crop=2048:1152,zoompan=z='min(zoom+0.00035,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30,setsar=1,fade=t=in:st=0:d=0.20,fade=t=out:st=${Math.max(0, sceneDuration - 0.20).toFixed(3)}:d=0.20[base];[base][2:v]overlay=(W-w)/2:H-h-90[v];[1:a]volume=1.0000[voice]`,
         "-map",
         "[v]",
         "-map",
@@ -461,16 +562,28 @@ export async function POST(request: NextRequest) {
       concatenatedVideoPath,
     ]);
 
+    // The live voice-preview endpoint reads this intermediate artifact
+    // independently of the final render request, so it must survive instances.
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "render/concatenated-video.mp4",
+      await readFile(concatenatedVideoPath),
+    );
+
     const bgmRelativePath =
       manifest.bgm?.enabled
         ? manifest.bgm.relativePath
         : null;
 
     if (bgmRelativePath) {
+      // Hosted music may be stored as MP3 when ffmpeg was not
+      // available at generation time; trust the manifest name
+      // (basename only, so it cannot escape the job directory).
       const bgmPath = path.join(
         jobDirectory,
         "bgm",
-        "background.wav"
+        path.basename(bgmRelativePath)
       );
 
       const totalDuration =
@@ -569,6 +682,21 @@ export async function POST(request: NextRequest) {
       manifestPath,
       JSON.stringify(updatedManifest, null, 2),
       "utf8"
+    );
+
+    // Store the completed MP4 and manifest so publishing can run on a
+    // different instance. Storage quota and serverless body limits still apply.
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      finalFileName,
+      await readFile(finalOutputPath),
+    );
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     const renderResult = {

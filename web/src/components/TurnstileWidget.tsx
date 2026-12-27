@@ -11,6 +11,7 @@ type TurnstileApi = {
       "expired-callback"?: () => void;
       "error-callback"?: () => void;
       theme?: "auto" | "light" | "dark";
+      size?: "normal" | "compact" | "flexible";
     }
   ) => string;
   remove: (widgetId: string) => void;
@@ -50,6 +51,9 @@ export default function TurnstileWidget({ onToken }: Props) {
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
         theme: "auto",
+        // "flexible" stretches to the card width instead of the fixed
+        // 300px "normal" widget, which overflowed narrow phone cards.
+        size: "flexible",
         callback: (token) => onToken(token),
         "expired-callback": () => onToken(""),
         "error-callback": () => onToken(""),

@@ -17,6 +17,11 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { exceedsDeclaredUploadLimit } from "@/lib/upload-limits";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
+import {
+  resolveFfmpegPath,
+} from "@/lib/audio/runtime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -143,6 +148,13 @@ export async function POST(request: Request) {
       );
     }
 
+    if (exceedsDeclaredUploadLimit(request, MAX_FILE_BYTES)) {
+      return NextResponse.json(
+        { error: "Uploaded file is too large." },
+        { status: 413 }
+      );
+    }
+
     const formData = await request.formData();
 
     const jobIdRaw = formData.get("jobId");
@@ -219,9 +231,13 @@ export async function POST(request: Request) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as JobManifest;
+    let manifest: JobManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    } catch {
+      await restoreMediaJobFile(user.id, jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -302,6 +318,23 @@ export async function POST(request: Request) {
       canonicalFileName
     );
 
+    if (
+      scene.visualAsset &&
+      typeof scene.visualAsset.relativePath === "string" &&
+      scene.visualAsset.relativePath.startsWith("visuals/")
+    ) {
+      try {
+        await readFile(outputPath);
+      } catch {
+        await restoreMediaJobFile(
+          user.id,
+          jobId,
+          scene.visualAsset.relativePath,
+          outputPath,
+        );
+      }
+    }
+
     // Preserve the original Brahma/Pexels visual once.
     // Replace Again must never overwrite this backup.
     const currentProvider =
@@ -346,8 +379,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const ffmpegPath =
-      "/opt/homebrew/bin/ffmpeg";
+    const ffmpegPath = resolveFfmpegPath();
 
     try {
       if (isImage) {
@@ -444,6 +476,27 @@ export async function POST(request: Request) {
       jobDirectory,
       manifest
     );
+
+    // Persist the overridden visual and manifest together so later serverless
+    // requests can restore the exact scene asset and render invalidation state.
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      path.posix.join("visuals", canonicalFileName),
+      await readFile(outputPath),
+    );
+    if (scene.originalVisualBackupRelativePath) {
+      try {
+        await persistMediaJobFile(
+          user.id,
+          jobId,
+          scene.originalVisualBackupRelativePath,
+          await readFile(path.join(jobDirectory, scene.originalVisualBackupRelativePath)),
+        );
+      } catch (backupPersistError) {
+        console.warn("Could not persist original visual backup:", backupPersistError);
+      }
+    }
 
     const updatedManifest = {
       ...manifest,
@@ -578,9 +631,22 @@ export async function DELETE(request: Request) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as JobManifest;
+    let manifest: JobManifest;
+    try {
+      manifest = JSON.parse(
+        await readFile(manifestPath, "utf8")
+      ) as JobManifest;
+    } catch {
+      await restoreMediaJobFile(
+        user.id,
+        jobId,
+        "manifest.json",
+        manifestPath,
+      );
+      manifest = JSON.parse(
+        await readFile(manifestPath, "utf8")
+      ) as JobManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||

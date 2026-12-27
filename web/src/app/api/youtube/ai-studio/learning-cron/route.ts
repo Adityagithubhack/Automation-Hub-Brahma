@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -467,15 +469,26 @@ export async function GET(request: Request) {
     const expectedSecret =
       process.env.CRON_SECRET;
 
+    // Fail closed without revealing server configuration to callers.
     if (!expectedSecret) {
-      throw new Error(
-        "CRON_SECRET is not configured."
+      console.error(
+        "Learning cron rejected: CRON_SECRET is not configured."
+      );
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
       );
     }
 
-    if (
-      authHeader !== `Bearer ${expectedSecret}`
-    ) {
+    const presented = Buffer.from(authHeader ?? "");
+    const expected = Buffer.from(
+      `Bearer ${expectedSecret}`
+    );
+    const authorized =
+      presented.length === expected.length &&
+      timingSafeEqual(presented, expected);
+
+    if (!authorized) {
       return NextResponse.json(
         { error: "Unauthorized" },
         { status: 401 }
@@ -769,10 +782,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Learning cron failed.",
+        // Internal error detail stays in server logs, not the response.
+        error: "Learning cron failed.",
       },
       { status: 500 }
     );

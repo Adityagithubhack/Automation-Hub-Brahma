@@ -15,9 +15,26 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getOptionalElevenLabsRuntimeForUser,
 } from "@/lib/ai-providers/elevenlabs-runtime";
+import {
+  getOptionalOpenAiTtsRuntimeForUser,
+} from "@/lib/ai-providers/openai-tts-runtime";
+import {
+  AudioProviderUnavailableError,
+  audioErrorBody,
+  audioToolUnavailableError,
+  estimateAudioDurationSeconds,
+  isLocalEdgeTtsEnabled,
+  isMissingBinaryError,
+  resolveEdgeTtsPath,
+  resolveFfprobePath,
+  ttsProviderOrder,
+  ttsUnavailableError,
+  type TtsProviderId,
+} from "@/lib/audio/runtime";
 
 const execFileAsync = promisify(execFile);
 
@@ -97,23 +114,42 @@ async function getAudioDuration(
   ffprobePath: string,
   filePath: string
 ) {
-  const { stdout } = await execFileAsync(ffprobePath, [
-    "-v",
-    "error",
-    "-show_entries",
-    "format=duration",
-    "-of",
-    "default=noprint_wrappers=1:nokey=1",
-    filePath,
-  ]);
+  try {
+    const { stdout } = await execFileAsync(ffprobePath, [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=duration",
+      "-of",
+      "default=noprint_wrappers=1:nokey=1",
+      filePath,
+    ]);
 
-  const duration = Number.parseFloat(stdout.trim());
+    const duration = Number.parseFloat(stdout.trim());
 
-  if (!Number.isFinite(duration)) {
-    throw new Error(`Could not determine duration for ${filePath}`);
+    if (Number.isFinite(duration)) {
+      return Number(duration.toFixed(3));
+    }
+  } catch (error) {
+    // ffprobe does not exist on Vercel; fall through to measuring
+    // the MP3/WAV frames in-process instead of failing the job.
+    if (!isMissingBinaryError(error)) {
+      console.warn(
+        "ffprobe duration probe failed; estimating from audio frames:",
+        error instanceof Error ? error.message : error
+      );
+    }
   }
 
-  return Number(duration.toFixed(3));
+  const estimated = estimateAudioDurationSeconds(
+    await readFile(filePath)
+  );
+
+  if (estimated === null) {
+    throw audioToolUnavailableError("ffprobe");
+  }
+
+  return estimated;
 }
 
 export async function POST(request: Request) {
@@ -231,41 +267,60 @@ export async function POST(request: Request) {
         );
     } catch (error) {
       console.warn(
-        "ElevenLabs connection unavailable; using Edge TTS:",
+        "ElevenLabs connection unavailable:",
         error
       );
     }
 
+    let openAiTts:
+      Awaited<
+        ReturnType<
+          typeof getOptionalOpenAiTtsRuntimeForUser
+        >
+      > = null;
+
+    try {
+      openAiTts =
+        await getOptionalOpenAiTtsRuntimeForUser(
+          user.id
+        );
+    } catch (error) {
+      console.warn(
+        "OpenAI TTS connection unavailable:",
+        error
+      );
+    }
+
+    let edgeTtsAvailable = true;
     let elevenLabsAvailable =
       Boolean(elevenLabs);
+    let openAiAvailable =
+      Boolean(openAiTts);
+
+    /*
+     * Hosted providers are the production path. edge-tts is a
+     * Python CLI that does not exist on Vercel, so it only joins
+     * the order when explicitly enabled on a developer machine.
+     */
+    const providerOrder = ttsProviderOrder({
+      hasElevenLabs: elevenLabsAvailable,
+      hasOpenAi: openAiAvailable,
+      localEdgeTtsEnabled: isLocalEdgeTtsEnabled(),
+    });
+
+    if (providerOrder.length === 0) {
+      const unavailable = ttsUnavailableError();
+      return NextResponse.json(
+        audioErrorBody(unavailable),
+        { status: unavailable.status }
+      );
+    }
 
     const usedVoiceProviders =
       new Set<string>();
 
-    const edgeTtsPath =
-      process.env
-        .BRAHMA_EDGE_TTS_PATH
-        ?.trim() ||
-      (
-        process.env.HOME
-          ? path.join(
-              process.env.HOME,
-              ".local",
-              "bin",
-              "edge-tts"
-            )
-          : "edge-tts"
-      );
-
-    const ffprobePath =
-      process.env
-        .BRAHMA_FFPROBE_PATH
-        ?.trim() ||
-      (
-        process.platform === "darwin"
-          ? "/opt/homebrew/bin/ffprobe"
-          : "ffprobe"
-      );
+    const edgeTtsPath = resolveEdgeTtsPath();
+    const ffprobePath = resolveFfprobePath();
 
     const requestedExistingJobId =
       body.existingJobId?.trim() ?? "";
@@ -352,9 +407,7 @@ export async function POST(request: Request) {
       visualPrompt: string;
       caption: string;
       transition: string;
-      voiceProvider:
-        | "elevenlabs"
-        | "edge-tts";
+      voiceProvider: TtsProviderId;
       providerVoiceName: string;
       providerVoiceId:
         string | null;
@@ -376,10 +429,8 @@ export async function POST(request: Request) {
       let lastTtsError:
         unknown = null;
 
-      let voiceProvider:
-        | "elevenlabs"
-        | "edge-tts" =
-        "edge-tts";
+      let voiceProvider: TtsProviderId =
+        providerOrder[0];
 
       let providerVoiceName =
         voice;
@@ -397,159 +448,143 @@ export async function POST(request: Request) {
         simplifyTtsText(scene.narration);
 
 
-      const maxEdgeTtsAttempts = 6;
+      /*
+       * Try providers in order until one succeeds. A hosted
+       * provider that fails (quota, invalid key, outage) is
+       * dropped for the rest of the job so later scenes go
+       * straight to the next provider.
+       */
+      for (const provider of providerOrder) {
+        if (ttsSucceeded) {
+          break;
+        }
 
-      const edgeRetryDelaysMs = [
-        5000,
-        10000,
-        20000,
-        40000,
-        60000,
-      ];
+        if (provider === "edge-tts" && edgeTtsAvailable) {
+          // Only reachable when local edge-tts was explicitly
+          // enabled (never on Vercel). With a hosted fallback
+          // waiting, do not burn minutes retrying first.
+          const hasHostedFallback =
+            elevenLabsAvailable || openAiAvailable;
+          const maxEdgeTtsAttempts = hasHostedFallback ? 2 : 6;
+          const edgeRetryDelaysMs = [
+            5000,
+            10000,
+            20000,
+            40000,
+            60000,
+          ];
 
-      for (
-        let attempt = 1;
-        attempt <= maxEdgeTtsAttempts &&
-        !ttsSucceeded;
-        attempt++
-      ) {
+          for (
+            let attempt = 1;
+            attempt <= maxEdgeTtsAttempts && !ttsSucceeded;
+            attempt++
+          ) {
+            try {
+              const narrationForAttempt =
+                attempt <= 2
+                  ? normalizedNarration
+                  : simplifiedNarration ||
+                    normalizedNarration;
+
+              await execFileAsync(edgeTtsPath, [
+                "--voice",
+                voice,
+                "--rate",
+                `${rate >= 0 ? "+" : ""}${rate}%`,
+                "--pitch",
+                `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+                "--text",
+                narrationForAttempt,
+                "--write-media",
+                outputPath,
+              ]);
+
+              ttsSucceeded = true;
+              voiceProvider = "edge-tts";
+              providerVoiceName = voice;
+              providerVoiceId = null;
+              providerModel = "edge-tts";
+            } catch (error) {
+              lastTtsError = error;
+
+              if (isMissingBinaryError(error)) {
+                // Binary not installed: do not retry it per scene.
+                edgeTtsAvailable = false;
+                break;
+              }
+
+              console.warn(
+                `Edge TTS failed for scene ${scene.sceneNumber} (attempt ${attempt}/${maxEdgeTtsAttempts}).`,
+                error instanceof Error
+                  ? error.message
+                  : error
+              );
+
+              if (attempt < maxEdgeTtsAttempts) {
+                const waitMs =
+                  edgeRetryDelaysMs[
+                    Math.min(
+                      attempt - 1,
+                      edgeRetryDelaysMs.length - 1
+                    )
+                  ];
+
+                await new Promise<void>((resolve) =>
+                  setTimeout(resolve, waitMs)
+                );
+              }
+            }
+          }
+
+          continue;
+        }
+
+        const hosted =
+          provider === "elevenlabs"
+            ? elevenLabsAvailable
+              ? elevenLabs
+              : null
+            : openAiAvailable
+              ? openAiTts
+              : null;
+
+        if (!hosted) {
+          continue;
+        }
+
         try {
-          const narrationForAttempt =
-            attempt <= 2
-              ? normalizedNarration
-              : simplifiedNarration ||
-                normalizedNarration;
+          const result =
+            provider === "elevenlabs"
+              ? await elevenLabs!.generateSpeech(
+                  normalizedNarration,
+                  voice
+                )
+              : await openAiTts!.generateSpeech(
+                  normalizedNarration,
+                  voice,
+                  { rate }
+                );
 
-          await execFileAsync(edgeTtsPath, [
-            "--voice",
-            voice,
-            "--rate",
-            `${rate >= 0 ? "+" : ""}${rate}%`,
-            "--pitch",
-            `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
-            "--text",
-            narrationForAttempt,
-            "--write-media",
-            outputPath,
-          ]);
+          await writeFile(outputPath, result.audioBuffer);
 
           ttsSucceeded = true;
-          voiceProvider =
-            "edge-tts";
-          providerVoiceName =
-            voice;
-          providerVoiceId =
-            null;
-          providerModel =
-            "edge-tts";
-          break;
+          voiceProvider = provider;
+          providerVoiceName = result.voiceName;
+          providerVoiceId = result.voiceId;
+          providerModel = result.model;
         } catch (error) {
           lastTtsError = error;
 
-          console.warn(
-            `Edge TTS failed for scene ${scene.sceneNumber} (attempt ${attempt}/${maxEdgeTtsAttempts}).`,
-            error instanceof Error
-              ? error.message
-              : error
-          );
-
-          if (
-            attempt <
-            maxEdgeTtsAttempts
-          ) {
-            const waitMs =
-              edgeRetryDelaysMs[
-                Math.min(
-                  attempt - 1,
-                  edgeRetryDelaysMs.length - 1
-                )
-              ];
-
-            console.warn(
-              `Cooling down before retrying scene ${scene.sceneNumber} in ${Math.ceil(
-                waitMs / 1000
-              )}s...`
-            );
-
-            await new Promise<void>(
-              (resolve) =>
-                setTimeout(
-                  resolve,
-                  waitMs
-                )
-            );
+          if (provider === "elevenlabs") {
+            elevenLabsAvailable = false;
+          } else {
+            openAiAvailable = false;
           }
-        }
-      }
-
-      if (
-        !ttsSucceeded &&
-        elevenLabs &&
-        elevenLabsAvailable
-      ) {
-        try {
-          const elevenResult =
-            await elevenLabs.generateSpeech(
-              normalizedNarration,
-              voice
-            );
-
-          await writeFile(
-            outputPath,
-            elevenResult.audioBuffer
-          );
-
-          ttsSucceeded = true;
-          voiceProvider = "elevenlabs";
-          providerVoiceName = elevenResult.voiceName;
-          providerVoiceId = elevenResult.voiceId;
-          providerModel = elevenResult.model;
-
-          console.info(
-            `Edge TTS retries exhausted for scene ${scene.sceneNumber}; ElevenLabs fallback succeeded.`
-          );
-        } catch (error) {
-          elevenLabsAvailable = false;
 
           console.warn(
-            `ElevenLabs fallback failed for scene ${scene.sceneNumber};`,
+            `${provider} TTS failed for scene ${scene.sceneNumber}; trying next provider:`,
             error instanceof Error ? error.message : error
           );
-
-          // Last-resort Edge TTS attempt after ElevenLabs fails,
-          // including HTTP 402 billing/credit errors.
-          try {
-            await execFileAsync(edgeTtsPath, [
-              "--voice",
-              voice,
-              "--rate",
-              `${rate >= 0 ? "+" : ""}${rate}%`,
-              "--pitch",
-              `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
-              "--text",
-              simplifiedNarration || normalizedNarration,
-              "--write-media",
-              outputPath,
-            ]);
-
-            ttsSucceeded = true;
-            voiceProvider = "edge-tts";
-            providerVoiceName = voice;
-            providerVoiceId = null;
-            providerModel = "edge-tts";
-
-            console.info(
-              `Last-resort Edge TTS succeeded for scene ${scene.sceneNumber}.`
-            );
-          } catch (edgeFallbackError) {
-            lastTtsError = edgeFallbackError;
-            console.warn(
-              `Last-resort Edge TTS failed for scene ${scene.sceneNumber}:`,
-              edgeFallbackError instanceof Error
-                ? edgeFallbackError.message
-                : edgeFallbackError
-            );
-          }
         }
       }
 
@@ -560,25 +595,28 @@ export async function POST(request: Request) {
             : "";
 
         console.error(
-          `Edge TTS exhausted all retries for scene ${scene.sceneNumber}:`,
+          `All TTS providers failed for scene ${scene.sceneNumber}:`,
           lastTtsError
         );
 
         if (
-          providerMessage.includes(
-            "NoAudioReceived"
-          ) ||
-          providerMessage.includes(
-            "No audio was received"
-          )
+          providerMessage.includes("NoAudioReceived") ||
+          providerMessage.includes("No audio was received")
         ) {
-          throw new Error(
-            `Voice provider temporarily returned no audio for scene ${scene.sceneNumber} after ${maxEdgeTtsAttempts} attempts. Please wait briefly and retry the voiceover job.`
+          throw new AudioProviderUnavailableError(
+            "TTS_NO_AUDIO",
+            `Voice provider temporarily returned no audio for scene ${scene.sceneNumber}. Please wait briefly and retry the voiceover job.`,
+            { status: 502 }
           );
         }
 
-        throw new Error(
-          `Voice generation failed for scene ${scene.sceneNumber} after ${maxEdgeTtsAttempts} attempts.`
+        throw new AudioProviderUnavailableError(
+          "TTS_GENERATION_FAILED",
+          `Voice generation failed for scene ${scene.sceneNumber} with every available provider (${providerOrder.join(", ")}).`,
+          {
+            status: 502,
+            hint: "Check the connected ElevenLabs/OpenAI account credits and key status in AI Providers, then retry.",
+          }
         );
       }
 
@@ -610,7 +648,7 @@ export async function POST(request: Request) {
       });
 
       /*
-       * Edge TTS is a shared online service.
+       * Local edge-tts talks to a shared online service.
        * A short gap prevents long jobs from
        * overwhelming it with consecutive calls.
        */
@@ -772,6 +810,23 @@ export async function POST(request: Request) {
       "utf8"
     );
 
+    // Persist manifest + narration so later serverless requests
+    // do not depend on this instance's local disk.
+    for (const scene of generatedScenes) {
+      await persistMediaJobFile(
+        user.id,
+        jobId,
+        `audio/${scene.fileName}`,
+        await readFile(path.join(audioDirectory, scene.fileName)),
+      );
+    }
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(path.join(jobDirectory, "manifest.json")),
+    );
+
     const voiceoverResult = {
       jobId,
       status: "voiceover-ready",
@@ -833,6 +888,12 @@ export async function POST(request: Request) {
       "Generate voiceover error:",
       error
     );
+
+    if (error instanceof AudioProviderUnavailableError) {
+      return NextResponse.json(audioErrorBody(error), {
+        status: error.status,
+      });
+    }
 
     const message =
       error instanceof Error

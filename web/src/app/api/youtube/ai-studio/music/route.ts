@@ -15,6 +15,17 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { exceedsDeclaredUploadLimit } from "@/lib/upload-limits";
+import { persistMediaJobFile, removeMediaObjects, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
+import {
+  AudioProviderUnavailableError,
+  audioErrorBody,
+  audioToolUnavailableError,
+  estimateAudioDurationSeconds,
+  isMissingBinaryError,
+  resolveFfmpegPath,
+  resolveFfprobePath,
+} from "@/lib/audio/runtime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -77,6 +88,13 @@ export async function POST(request: Request) {
     if (
       contentType.includes("multipart/form-data")
     ) {
+    if (exceedsDeclaredUploadLimit(request, MAX_AUDIO_BYTES)) {
+      return NextResponse.json(
+        { error: "Uploaded file is too large." },
+        { status: 413 }
+      );
+    }
+
       const formData = await request.formData();
 
       const rawJobId = formData.get("jobId");
@@ -133,9 +151,22 @@ export async function POST(request: Request) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as JobManifest;
+    let manifest: JobManifest;
+    try {
+      manifest = JSON.parse(
+        await readFile(manifestPath, "utf8")
+      ) as JobManifest;
+    } catch {
+      await restoreMediaJobFile(
+        user.id,
+        jobId,
+        "manifest.json",
+        manifestPath,
+      );
+      manifest = JSON.parse(
+        await readFile(manifestPath, "utf8")
+      ) as JobManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -178,11 +209,15 @@ export async function POST(request: Request) {
     );
 
     if (mode === "none") {
-      try {
-        await unlink(bgmPath);
-      } catch {
-        // No existing music file is fine.
+      for (const name of ["background.wav", "background.mp3"]) {
+        try {
+          await unlink(path.join(bgmDirectory, name));
+        } catch {
+          // No existing music file is fine.
+        }
       }
+
+      await removeMediaObjects(user.id, jobId, ["bgm/background.wav"]);
 
       const updatedManifest = {
         ...manifest,
@@ -202,6 +237,13 @@ export async function POST(request: Request) {
         manifestPath,
         JSON.stringify(updatedManifest, null, 2),
         "utf8"
+      );
+
+      await persistMediaJobFile(
+        user.id,
+        jobId,
+        "manifest.json",
+        await readFile(manifestPath),
       );
 
       const bgmResult = {
@@ -298,8 +340,12 @@ export async function POST(request: Request) {
 
     await writeFile(inputPath, bytes);
 
-    const ffmpegPath = "/opt/homebrew/bin/ffmpeg";
-    const ffprobePath = "/opt/homebrew/bin/ffprobe";
+    const ffmpegPath = resolveFfmpegPath();
+    const ffprobePath = resolveFfprobePath();
+
+    let bgmFileName = "background.wav";
+    let storedBgmPath = bgmPath;
+    let durationSeconds = 0;
 
     try {
       await execFileAsync(
@@ -322,6 +368,33 @@ export async function POST(request: Request) {
           maxBuffer: 10 * 1024 * 1024,
         }
       );
+    } catch (error) {
+      if (!isMissingBinaryError(error)) {
+        throw error;
+      }
+
+      /*
+       * No ffmpeg on this host (e.g. Vercel). MP3/WAV uploads can
+       * be stored as-is — the manifest records the real file name
+       * for the renderer — but other formats cannot be converted
+       * here, so say so instead of failing with a spawn error.
+       */
+      const directExtension =
+        safeExtension === ".mp3"
+          ? ".mp3"
+          : safeExtension === ".wav"
+            ? ".wav"
+            : null;
+
+      if (!directExtension) {
+        throw audioToolUnavailableError("ffmpeg");
+      }
+
+      bgmFileName = `background${directExtension}`;
+      storedBgmPath = path.join(bgmDirectory, bgmFileName);
+      await writeFile(storedBgmPath, bytes);
+      durationSeconds =
+        estimateAudioDurationSeconds(bytes) ?? 0;
     } finally {
       try {
         await unlink(inputPath);
@@ -330,35 +403,41 @@ export async function POST(request: Request) {
       }
     }
 
-    let durationSeconds = 0;
+    if (durationSeconds === 0) {
+      try {
+        const { stdout } = await execFileAsync(
+          ffprobePath,
+          [
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            storedBgmPath,
+          ],
+          {
+            timeout: 30_000,
+          }
+        );
 
-    try {
-      const { stdout } = await execFileAsync(
-        ffprobePath,
-        [
-          "-v",
-          "error",
-          "-show_entries",
-          "format=duration",
-          "-of",
-          "default=noprint_wrappers=1:nokey=1",
-          bgmPath,
-        ],
-        {
-          timeout: 30_000,
+        const parsed = Number(
+          String(stdout).trim()
+        );
+
+        if (Number.isFinite(parsed)) {
+          durationSeconds =
+            Math.round(parsed * 10) / 10;
         }
-      );
-
-      const parsed = Number(
-        String(stdout).trim()
-      );
-
-      if (Number.isFinite(parsed)) {
-        durationSeconds =
-          Math.round(parsed * 10) / 10;
+      } catch {
+        // ffprobe missing or probe failed: measure in-process.
+        const stored = await readFile(storedBgmPath).catch(
+          () => null
+        );
+        durationSeconds = stored
+          ? (estimateAudioDurationSeconds(stored) ?? 0)
+          : 0;
       }
-    } catch {
-      durationSeconds = 0;
     }
 
     const updatedManifest = {
@@ -367,8 +446,8 @@ export async function POST(request: Request) {
         enabled: true,
         provider: "creator-upload",
         model: "creator-audio",
-        fileName: "background.wav",
-        relativePath: "bgm/background.wav",
+        fileName: bgmFileName,
+        relativePath: `bgm/${bgmFileName}`,
         durationSeconds,
         prompt: "",
         originalFileName:
@@ -381,6 +460,19 @@ export async function POST(request: Request) {
       manifestPath,
       JSON.stringify(updatedManifest, null, 2),
       "utf8"
+    );
+
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "bgm/background.wav",
+      await readFile(bgmPath),
+    );
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     const bgmResult = {
@@ -428,6 +520,12 @@ export async function POST(request: Request) {
       "Brahma custom music error:",
       error
     );
+
+    if (error instanceof AudioProviderUnavailableError) {
+      return NextResponse.json(audioErrorBody(error), {
+        status: error.status,
+      });
+    }
 
     return NextResponse.json(
       {

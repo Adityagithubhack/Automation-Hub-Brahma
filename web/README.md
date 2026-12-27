@@ -32,8 +32,18 @@ Required to run the app:
 
 Optional: `GROQ_API_KEY`, `PEXELS_API_KEY` (server fallbacks),
 `POLLINATIONS_APP_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `CRON_SECRET`,
-and media-tooling paths (`BRAHMA_FFMPEG_PATH`, `BRAHMA_EDGE_TTS_PATH`,
-`BRAHMA_VIDEO_JOBS_ROOT`).
+`OPENAI_TTS_MODEL`, and media-tooling settings (`FFMPEG_PATH`,
+`FFPROBE_PATH`, `BRAHMA_VIDEO_JOBS_ROOT`).
+
+Voiceover, voice preview and AI background music run on hosted provider
+APIs in production (each user's connected ElevenLabs, then OpenAI for
+speech) and need no local binaries. The old local fallbacks — the
+Python `edge-tts` CLI and the Apple Silicon MLX Stable Audio build —
+only run on a developer machine when explicitly enabled with
+`BRAHMA_ENABLE_LOCAL_EDGE_TTS=1` / `BRAHMA_ENABLE_LOCAL_STABLE_AUDIO=1`;
+they are never used on Vercel, where a missing provider returns a
+structured `TTS_PROVIDER_UNAVAILABLE` / `MUSIC_PROVIDER_UNAVAILABLE`
+error instead.
 
 Without Supabase env vars the app still builds and public pages render, but
 sign-in and data features need real values.

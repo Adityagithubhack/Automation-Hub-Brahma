@@ -7,6 +7,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { persistMediaJobFile, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getPexelsRuntimeForUser,
   PexelsRuntimeError,
@@ -352,9 +353,13 @@ export async function POST(request: NextRequest) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as VoiceManifest;
+    let manifest: VoiceManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    } catch {
+      await restoreMediaJobFile(user.id, jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -455,12 +460,39 @@ export async function POST(request: NextRequest) {
         scene.visualAsset &&
         !regenerateAll
       ) {
+        const relativePath = scene.visualAsset.relativePath;
+        const fileName = scene.visualAsset.fileName;
+        if (
+          typeof relativePath !== "string" ||
+          !relativePath.startsWith("visuals/") ||
+          relativePath.includes("\\") ||
+          relativePath.split("/").some(
+            (segment) =>
+              !segment ||
+              segment === "." ||
+              segment === ".." ||
+              segment.trim() !== segment
+          ) ||
+          typeof fileName !== "string" ||
+          path.posix.basename(relativePath) !== fileName
+        ) {
+          throw new Error("Invalid existing visual path in media manifest.");
+        }
+
+        const visualPath = path.join(jobDirectory, relativePath);
+        try {
+          await readFile(visualPath);
+        } catch {
+          await restoreMediaJobFile(
+            user.id,
+            jobId,
+            relativePath,
+            visualPath,
+          );
+        }
+
         resolvedCount += 1;
-
-        credentialSources.add(
-          scene.visualAsset.provider
-        );
-
+        credentialSources.add(scene.visualAsset.provider);
         continue;
       }
 
@@ -630,6 +662,22 @@ export async function POST(request: NextRequest) {
       manifestPath,
       JSON.stringify(updatedManifest, null, 2),
       "utf8"
+    );
+
+    for (const scene of updatedManifest.scenes) {
+      if (!scene.visualAsset?.relativePath) continue;
+      await persistMediaJobFile(
+        user.id,
+        jobId,
+        scene.visualAsset.relativePath,
+        await readFile(path.join(visualsDirectory, scene.visualAsset.fileName)),
+      );
+    }
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     if (regenerateAll) {

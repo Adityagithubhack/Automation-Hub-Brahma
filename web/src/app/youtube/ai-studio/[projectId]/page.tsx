@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useMemo,
   useEffect,
   useRef,
@@ -331,6 +332,10 @@ function appendYouTubeHashtags(
     : suffix.slice(0, 5000);
 }
 
+function renderResumeStorageKey(projectId: string) {
+  return `brahma-ai-studio-render:${projectId}`;
+}
+
 export default function YouTubeAIStudioProjectPage() {
   const params = useParams<{ projectId: string }>();
 
@@ -347,6 +352,7 @@ export default function YouTubeAIStudioProjectPage() {
   const [sourcePackageNotice, setSourcePackageNotice] = useState("");
   const [sourcePackageUrl, setSourcePackageUrl] = useState("");
   const sourcePackageUrlRef = useRef("");
+  const [sourcePackageFileName, setSourcePackageFileName] = useState("");
 
   useEffect(() => {
     return () => {
@@ -355,7 +361,7 @@ export default function YouTubeAIStudioProjectPage() {
       }
     };
   }, []);
-  const [sourcePackageFileName, setSourcePackageFileName] = useState("");
+
   const [mediaClockNow, setMediaClockNow] =
     useState(() => Date.now());
   const [loading, setLoading] = useState(true);
@@ -656,7 +662,11 @@ export default function YouTubeAIStudioProjectPage() {
 
   const [videoRendering, setVideoRendering] =
     useState(false);
-
+  const [videoRenderProgress, setVideoRenderProgress] =
+    useState(0);
+  const [videoRenderStage, setVideoRenderStage] =
+    useState("queued");
+  const activeRenderResumeKeyRef = useRef<string | null>(null);
 
   const [videoRenderError, setVideoRenderError] =
     useState("");
@@ -3518,6 +3528,98 @@ export default function YouTubeAIStudioProjectPage() {
     }
   }
 
+  const processRenderRequest = useCallback(async (
+    renderPayload: {
+      projectId: string;
+      jobId: string;
+      forceRerender: boolean;
+      renderRequestId: string;
+      voiceVolumePercent: number;
+      musicVolumePercent: number;
+    },
+    storageKey: string
+  ) => {
+    const response = await fetch("/api/youtube/ai-studio/render-jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(renderPayload),
+    });
+    const queued = await response.json();
+    if (!response.ok && queued?.code === "render_queue_disabled") {
+      // No durable worker on this deployment yet: render synchronously in
+      // this request instead of leaving the job queued forever.
+      setVideoRenderStage("rendering");
+      const directResponse = await fetch(
+        "/api/youtube/ai-studio/render-video",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(renderPayload),
+        }
+      );
+      const direct = await directResponse.json();
+      if (!directResponse.ok) {
+        throw new Error(direct?.error || "Video rendering failed.");
+      }
+      setVideoRenderProgress(100);
+      setVideoRenderStage("succeeded");
+      setVideoRenderResult(direct);
+      setProject((current) =>
+        current ? { ...current, render_result: direct } : current
+      );
+      window.localStorage.removeItem(storageKey);
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(queued?.error || "Could not queue video rendering.");
+    }
+    if (!queued?.id) {
+      throw new Error("The render queue returned an invalid job.");
+    }
+
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify({ ...renderPayload, queueId: queued.id })
+    );
+
+    while (true) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 2000));
+      const statusResponse = await fetch(
+        `/api/youtube/ai-studio/render-jobs?id=${encodeURIComponent(queued.id)}`,
+        { cache: "no-store" }
+      );
+      const status = await statusResponse.json();
+      if (!statusResponse.ok) {
+        throw new Error(status?.error || "Could not read render job status.");
+      }
+      setVideoRenderProgress(
+        typeof status.progress === "number"
+          ? Math.max(0, Math.min(100, status.progress))
+          : 0
+      );
+      setVideoRenderStage(
+        typeof status.stage === "string" && status.stage.trim()
+          ? status.stage
+          : status.status
+      );
+      if (status.status === "succeeded") {
+        if (!status.result) {
+          throw new Error("Render worker completed without a video result.");
+        }
+        setVideoRenderResult(status.result);
+        setProject((current) =>
+          current ? { ...current, render_result: status.result } : current
+        );
+        window.localStorage.removeItem(storageKey);
+        break;
+      }
+      if (status.status === "failed" || status.status === "cancelled") {
+        window.localStorage.removeItem(storageKey);
+        throw new Error(status.error_message || "Video rendering failed.");
+      }
+    }
+  }, []);
+
   async function renderVideo() {
     if (
       !project ||
@@ -3530,66 +3632,102 @@ export default function YouTubeAIStudioProjectPage() {
       return;
     }
 
+    const storageKey = renderResumeStorageKey(project.id);
+    if (window.localStorage.getItem(storageKey)) {
+      setVideoRenderError(
+        "A render is already queued or processing. Reload the page to resume tracking."
+      );
+      return;
+    }
+
+    const renderPayload = {
+      projectId: project.id,
+      jobId: voiceoverResult.jobId,
+      forceRerender: Boolean(videoRenderResult),
+      renderRequestId: crypto.randomUUID(),
+      voiceVolumePercent: voiceMixPercent,
+      musicVolumePercent:
+        bgmResult?.bgm.enabled === false ? 0 : musicMixPercent,
+    };
+
     try {
       setVideoRendering(true);
+      setVideoRenderProgress(0);
+      setVideoRenderStage("queued");
       setVideoRenderError("");
       setVideoRenderResult(null);
-
-      const response = await fetch(
-        "/api/youtube/ai-studio/render-video",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            jobId:
-              voiceoverResult.jobId,
-            forceRerender:
-              Boolean(
-                videoRenderResult
-              ),
-            renderRequestId:
-              crypto.randomUUID(),
-            voiceVolumePercent:
-              voiceMixPercent,
-            musicVolumePercent:
-              bgmResult?.bgm.enabled ===
-              false
-                ? 0
-                : musicMixPercent,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error || "Video rendering failed."
-        );
-      }
-
-      setVideoRenderResult(data);
-
-      setProject((current) =>
-        current
-          ? {
-              ...current,
-              render_result: data,
-            }
-          : current
-      );
+      window.localStorage.setItem(storageKey, JSON.stringify(renderPayload));
+      activeRenderResumeKeyRef.current = storageKey;
+      await processRenderRequest(renderPayload, storageKey);
     } catch (error) {
       setVideoRenderError(
-        error instanceof Error
-          ? error.message
-          : "Video rendering failed."
+        error instanceof Error ? error.message : "Video rendering failed."
       );
     } finally {
+      activeRenderResumeKeyRef.current = null;
       setVideoRendering(false);
     }
   }
+
+  useEffect(() => {
+    if (!project?.id) return;
+
+    const storageKey = renderResumeStorageKey(project.id);
+    if (activeRenderResumeKeyRef.current === storageKey) return;
+
+    const savedRequest = window.localStorage.getItem(storageKey);
+    if (!savedRequest) return;
+
+    let renderPayload: {
+      projectId: string;
+      jobId: string;
+      forceRerender: boolean;
+      renderRequestId: string;
+      voiceVolumePercent: number;
+      musicVolumePercent: number;
+    };
+    try {
+      renderPayload = JSON.parse(savedRequest);
+    } catch {
+      window.localStorage.removeItem(storageKey);
+      const timer = window.setTimeout(() => {
+        setVideoRenderError("Saved render recovery data was invalid and has been cleared.");
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (
+      renderPayload.projectId !== project.id ||
+      !renderPayload.jobId ||
+      !renderPayload.renderRequestId
+    ) {
+      window.localStorage.removeItem(storageKey);
+      const timer = window.setTimeout(() => {
+        setVideoRenderError("Saved render recovery data did not match this project.");
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+
+    const timer = window.setTimeout(() => {
+      if (activeRenderResumeKeyRef.current === storageKey) return;
+      activeRenderResumeKeyRef.current = storageKey;
+      setVideoRendering(true);
+      setVideoRenderError("");
+      setVideoRenderStage("resuming render status");
+      void processRenderRequest(renderPayload, storageKey)
+        .catch((error) => {
+          setVideoRenderError(
+            error instanceof Error ? error.message : "Could not resume video rendering."
+          );
+        })
+        .finally(() => {
+          activeRenderResumeKeyRef.current = null;
+          setVideoRendering(false);
+        });
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [project?.id, processRenderRequest]);
 
   const savedVoiceMixPercent =
     videoRenderResult?.audioMix
@@ -3627,6 +3765,7 @@ export default function YouTubeAIStudioProjectPage() {
 
     return (
       <main
+        className="aiStudioPage"
         style={{
           maxWidth: "980px",
           margin: "0 auto",
@@ -4139,6 +4278,7 @@ export default function YouTubeAIStudioProjectPage() {
 
   return (
     <main
+      className="aiStudioPage"
       style={{
         maxWidth: "1200px",
         margin: "0 auto",
@@ -7469,6 +7609,54 @@ export default function YouTubeAIStudioProjectPage() {
                     </button>
                   </div>
                 )}
+
+              {videoRendering && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  style={{
+                    marginTop: "14px",
+                    padding: "14px 16px",
+                    border: "1px solid rgba(59,130,246,0.24)",
+                    borderRadius: "12px",
+                    background: "rgba(59,130,246,0.06)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      marginBottom: "8px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    <strong>{videoRenderStage}</strong>
+                    <strong>{videoRenderProgress}%</strong>
+                  </div>
+                  <div
+                    style={{
+                      height: "7px",
+                      overflow: "hidden",
+                      borderRadius: "999px",
+                      background: "rgba(127,127,127,0.2)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${videoRenderProgress}%`,
+                        height: "100%",
+                        borderRadius: "999px",
+                        background: "#3b82f6",
+                        transition: "width 300ms ease",
+                      }}
+                    />
+                  </div>
+                  <p style={{ margin: "8px 0 0", fontSize: "12px", opacity: 0.7 }}>
+                    You can keep this page open while Brahma renders your video.
+                  </p>
+                </div>
+              )}
 
               {videoRenderError && (
                 <div

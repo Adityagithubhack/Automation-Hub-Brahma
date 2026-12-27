@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
+import { createClient } from "@/lib/supabase/server";
+
 export const runtime = "nodejs";
 
 const OAUTH_COOKIE = "brahma_pollinations_oauth";
@@ -15,6 +17,20 @@ function toBase64Url(value: Buffer) {
 }
 
 export async function GET() {
+  // Defense in depth: middleware already requires a session, but the route
+  // must not mint OAuth state for a signed-out caller, and the state is
+  // bound to this user so the callback cannot be completed by another.
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401 }
+    );
+  }
+
   const clientId = process.env.POLLINATIONS_APP_KEY;
   const appUrl = process.env.APP_URL;
 
@@ -72,7 +88,7 @@ export async function GET() {
 
   response.cookies.set(
     OAUTH_COOKIE,
-    `${state}.${codeVerifier}`,
+    `${user.id}:${state}.${codeVerifier}`,
     {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",

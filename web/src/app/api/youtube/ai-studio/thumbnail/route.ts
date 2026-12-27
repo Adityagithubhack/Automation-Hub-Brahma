@@ -11,6 +11,8 @@ import { NextResponse } from "next/server";
 import sharp from "sharp";
 
 import { createClient } from "@/lib/supabase/server";
+import { exceedsDeclaredUploadLimit } from "@/lib/upload-limits";
+import { persistMediaJobFile, removeMediaObjects, restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 import {
   getVideoJobDirectory,
 } from "@/lib/youtube/media-storage";
@@ -63,12 +65,13 @@ async function loadOwnedJob(
       "manifest.json"
     );
 
-  const manifest = JSON.parse(
-    await readFile(
-      manifestPath,
-      "utf8"
-    )
-  ) as JobManifest;
+  let manifest: JobManifest;
+  try {
+    manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+  } catch {
+    await restoreMediaJobFile(userId, jobId, "manifest.json", manifestPath);
+    manifest = JSON.parse(await readFile(manifestPath, "utf8")) as JobManifest;
+  }
 
   if (
     manifest.jobId !== jobId ||
@@ -140,6 +143,13 @@ export async function POST(
             "Authentication required.",
         },
         { status: 401 }
+      );
+    }
+
+    if (exceedsDeclaredUploadLimit(request, MAX_UPLOAD_BYTES)) {
+      return NextResponse.json(
+        { error: "Uploaded file is too large." },
+        { status: 413 }
       );
     }
 
@@ -396,6 +406,19 @@ export async function POST(
       "utf8"
     );
 
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "thumbnail/thumbnail.jpg",
+      outputBuffer,
+    );
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
+    );
+
     const existingRenderResult =
       project.render_result &&
       typeof project.render_result === "object"
@@ -572,6 +595,17 @@ export async function GET(
         "thumbnail.jpg"
       );
 
+    try {
+      await stat(thumbnailPath);
+    } catch {
+      await restoreMediaJobFile(
+        user.id,
+        jobId,
+        "thumbnail/thumbnail.jpg",
+        thumbnailPath,
+      );
+    }
+
     if (url.searchParams.get("metadata") === "1") {
       await stat(thumbnailPath);
       return NextResponse.json({ available: true, thumbnail: manifest.thumbnail }, {
@@ -695,10 +729,8 @@ export async function DELETE(
       // already missing is fine
     }
 
-    const {
-      thumbnail: _thumbnail,
-      ...restManifest
-    } = manifest;
+    const restManifest = { ...manifest };
+    delete restManifest.thumbnail;
 
     await writeFile(
       manifestPath,
@@ -708,6 +740,14 @@ export async function DELETE(
         2
       ),
       "utf8"
+    );
+
+    await removeMediaObjects(user.id, jobId, ["thumbnail/thumbnail.jpg"]);
+    await persistMediaJobFile(
+      user.id,
+      jobId,
+      "manifest.json",
+      await readFile(manifestPath),
     );
 
     const renderResult =

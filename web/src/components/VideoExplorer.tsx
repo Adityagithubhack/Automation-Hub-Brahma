@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 
+import { planLibraryItemOpen } from "@/lib/video-explorer-open";
 import VideoExplorerHome from "./VideoExplorerHome";
 import VideoExplorerLibrary from "./VideoExplorerLibrary";
 
@@ -1962,7 +1963,8 @@ export default function VideoExplorer() {
 
   async function openPlaylist(
     playlistId: string,
-    manageLoading = true
+    manageLoading = true,
+    optimisticPlaylist?: ExplorerPlaylist
   ) {
     try {
       if (manageLoading) {
@@ -1988,11 +1990,16 @@ export default function VideoExplorer() {
             : [],
       });
 
-      window.scrollTo({
-        top: 0,
-        behavior: "smooth",
-      });
+      if (!optimisticPlaylist) {
+        window.scrollTo({
+          top: 0,
+          behavior: "smooth",
+        });
+      }
     } catch (playlistError) {
+      // With an optimistic (saved) playlist already on screen, a failed
+      // refresh must not bounce the user back to the explorer home:
+      // keep the playlist page and surface the error on it.
       setError(
         playlistError instanceof Error
           ? playlistError.message
@@ -2786,11 +2793,51 @@ export default function VideoExplorer() {
           setLibraryView(view);
         }}
         onOpen={(item) => {
-          setLibraryView("home");
+          const plan =
+            planLibraryItemOpen(
+              item,
+              playlistPage
+            );
 
-          window.setTimeout(() => {
-            openResult(item);
-          }, 0);
+          setLibraryView(
+            plan.libraryView
+          );
+
+          if (
+            plan.shouldFetchPlaylist &&
+            item.type === "playlist"
+          ) {
+            // Open the saved playlist immediately (optimistic page),
+            // then refresh its videos. Switching to "home" first and
+            // waiting on the fetch rendered the home feed instead.
+            setSelectedVideo(null);
+            setChannelPage(null);
+            setPlaylistPage(
+              plan.playlistPage as PlaylistPage
+            );
+
+            window.requestAnimationFrame(
+              () => {
+                document
+                  .getElementById(
+                    "brahma-playlist-page"
+                  )
+                  ?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start",
+                  });
+              }
+            );
+
+            void openPlaylist(
+              item.id,
+              true,
+              item
+            );
+            return;
+          }
+
+          openResult(item);
         }}
         onRemove={(
           item,
@@ -4048,8 +4095,10 @@ export default function VideoExplorer() {
 
       {playlistPage && (
         <section
+          id="brahma-playlist-page"
           style={{
             marginTop: "24px",
+            scrollMarginTop: "16px",
           }}
         >
           <button
@@ -4129,6 +4178,20 @@ export default function VideoExplorer() {
                 }{" "}
                 available videos
               </p>
+
+              {loading &&
+                playlistPage.videos
+                  .length === 0 && (
+                  <p
+                    style={{
+                      color:
+                        "rgba(255,255,255,0.72)",
+                    }}
+                  >
+                    Loading playlist
+                    videos…
+                  </p>
+                )}
             </div>
           </div>
         </section>

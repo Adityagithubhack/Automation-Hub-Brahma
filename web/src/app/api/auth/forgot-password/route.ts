@@ -4,13 +4,6 @@ import { createClient } from "@/lib/supabase/server";
 
 const GENERIC_MESSAGE = "If an account matches those details, a verification code will be sent to its registered email.";
 
-function maskEmail(email: string) {
-  const [local, domain] = email.split("@");
-  if (!domain) return "your registered email";
-  const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 1);
-  return `${visible}${"*".repeat(Math.min(6, Math.max(3, local.length - 1)))}@${domain}`;
-}
-
 async function resolveEmail(identifier: string): Promise<string | null> {
   if (identifier.includes("@")) return identifier;
   if (!/^[a-z0-9_]{3,30}$/i.test(identifier)) return null;
@@ -41,7 +34,9 @@ export async function POST(request: Request) {
       console.error("Brahma recovery OTP request failed:", error.message);
       return NextResponse.json({ message: GENERIC_MESSAGE });
     }
-    return NextResponse.json({ message: GENERIC_MESSAGE, maskedEmail: maskEmail(email) });
+    // Never return the resolved/masked email: that would confirm the
+    // account exists and leak part of its address for a username lookup.
+    return NextResponse.json({ message: GENERIC_MESSAGE });
   } catch (error) {
     console.error("Brahma forgot-password request failed:", error);
     return NextResponse.json({ error: "Unable to send the verification code right now." }, { status: 500 });

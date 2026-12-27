@@ -7,6 +7,7 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
+import { restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
 
 export const runtime = "nodejs";
 
@@ -73,9 +74,13 @@ export async function GET(request: NextRequest) {
       "manifest.json"
     );
 
-    const manifest = JSON.parse(
-      await readFile(manifestPath, "utf8")
-    ) as VoiceManifest;
+    let manifest: VoiceManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    } catch {
+      await restoreMediaJobFile(user.id, jobId, "manifest.json", manifestPath);
+      manifest = JSON.parse(await readFile(manifestPath, "utf8")) as VoiceManifest;
+    }
 
     if (
       manifest.jobId !== jobId ||
@@ -137,6 +142,14 @@ export async function GET(request: NextRequest) {
     }
 
     let mediaPath: string;
+    const contentType =
+      requestedStem === "music" ? "audio/wav" : "video/mp4";
+    const downloadName =
+      requestedStem === "voice"
+        ? "brahma-live-voice-preview.mp4"
+        : requestedStem === "music"
+          ? "brahma-live-music-preview.wav"
+          : "final-video.mp4";
 
     if (requestedStem === "voice") {
       mediaPath = path.join(
@@ -190,6 +203,25 @@ export async function GET(request: NextRequest) {
 
     }
 
+    try {
+      await stat(/* turbopackIgnore: true */ mediaPath);
+    } catch {
+      if (requestedStem === "voice") {
+        await restoreMediaJobFile(
+          user.id,
+          jobId,
+          "render/concatenated-video.mp4",
+          mediaPath,
+        );
+      } else if (requestedStem === "music" && manifest.bgm?.relativePath === "bgm/background.wav") {
+        await restoreMediaJobFile(user.id, jobId, manifest.bgm.relativePath, mediaPath);
+      } else if (requestedStem !== "music" && manifest.render?.fileName === "final-video.mp4") {
+        await restoreMediaJobFile(user.id, jobId, "final-video.mp4", mediaPath);
+      } else {
+        throw new Error("Requested preview media is not available in durable storage.");
+      }
+    }
+
     const fileStats =
       await stat(/* turbopackIgnore: true */ mediaPath);
 
@@ -199,10 +231,10 @@ export async function GET(request: NextRequest) {
     const range = request.headers.get("range");
 
     const commonHeaders = {
-      "Content-Type": "video/mp4",
+      "Content-Type": contentType,
       "Accept-Ranges": "bytes",
       "Content-Disposition":
-        'inline; filename="final-video.mp4"',
+        "inline; filename=" + downloadName,
       "Cache-Control": "private, no-store",
     };
 

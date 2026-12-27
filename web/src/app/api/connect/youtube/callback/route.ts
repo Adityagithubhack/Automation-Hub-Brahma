@@ -74,7 +74,7 @@ export async function GET(request: Request) {
     const tokenData = await tokenResponse.json();
 
     if (!tokenResponse.ok || !tokenData.access_token) {
-      console.error("YouTube token exchange failed:", tokenData);
+      console.error("YouTube token exchange failed with status", tokenResponse.status);
 
       return NextResponse.redirect(
         `${origin}/?youtube_error=token_exchange_failed`
@@ -93,7 +93,7 @@ export async function GET(request: Request) {
     const channelData = await channelResponse.json();
 
     if (!channelResponse.ok) {
-      console.error("YouTube channel fetch failed:", channelData);
+      console.error("YouTube channel fetch failed with status", channelResponse.status);
 
       return NextResponse.redirect(
         `${origin}/?youtube_error=channel_fetch_failed`

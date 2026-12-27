@@ -10,7 +10,8 @@
     "cleanup:media": "node --env-file=.env.local scripts/cleanup-video-jobs.mjs",
     "cleanup:media:delete": "node --env-file=.env.local scripts/cleanup-video-jobs.mjs --delete",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"tests/*.test.ts\" && node scripts/test-cleanup-video-jobs.mjs"
+    "test": "node --test \"tests/*.test.ts\" && node scripts/test-cleanup-video-jobs.mjs",
+    "worker:render": "node scripts/ai-studio-render-worker.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
