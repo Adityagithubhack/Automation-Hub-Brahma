@@ -414,7 +414,12 @@ export async function POST(request: Request) {
       requestedExistingJobId ||
       randomUUID();
 
-    if (providerOrder.length === 0) {
+    /*
+     * Free voice queue: used when no paid provider is connected AND
+     * as the fallback when every connected paid provider fails, so a
+     * broken/empty paid account can never block voice entirely.
+     */
+    const queueFreeVoiceover = async () => {
       /*
        * No paid provider connected. When the durable queue is on,
        * hand the job to the free GitHub Actions worker, which runs
@@ -493,16 +498,21 @@ export async function POST(request: Request) {
         );
       }
 
-      await dispatchRenderWorker();
+      const wake = await dispatchRenderWorker();
+      if (!wake.ok) {
+        console.error("Free voiceover queued but worker wake failed:", wake.error);
+      }
 
-      const message =
-        "Free voice is being generated in the background. This can take a few minutes — keep this page open, or come back and reload to check.";
+      const message = wake.ok
+        ? "Free voice is being generated in the background. This can take a few minutes — keep this page open, or come back and reload to check."
+        : "Free voice is queued, but waking the background worker failed. It will retry automatically while this page checks the status; keep this page open.";
 
       const voiceoverResult = {
         jobId,
         status: "voiceover-queued",
         queued: true,
         queueId: queued.id,
+        workerWake: wake.ok ? "dispatched" : "failed",
         message,
         voice: manifest.voice,
         totalDurationSeconds: manifest.totalDurationSeconds,
@@ -548,6 +558,10 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json(voiceoverResult, { status: 202 });
+    };
+
+    if (providerOrder.length === 0) {
+      return queueFreeVoiceover();
     }
 
     const usedVoiceProviders =
@@ -773,6 +787,13 @@ export async function POST(request: Request) {
             `Voice provider temporarily returned no audio for scene ${scene.sceneNumber}. Please wait briefly and retry the voiceover job.`,
             { status: 502 }
           );
+        }
+
+        if (process.env.BRAHMA_RENDER_QUEUE_ENABLED === "true") {
+          console.warn(
+            "All paid TTS providers failed; falling back to the free voice queue."
+          );
+          return queueFreeVoiceover();
         }
 
         throw new AudioProviderUnavailableError(

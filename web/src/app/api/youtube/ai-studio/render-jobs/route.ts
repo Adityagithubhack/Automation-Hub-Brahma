@@ -6,7 +6,10 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getVideoJobDirectory } from "@/lib/youtube/media-storage";
 import { restoreMediaJobFile } from "@/lib/youtube/media-object-storage";
-import { dispatchRenderWorker } from "@/lib/render-worker-dispatch";
+import {
+  dispatchRenderWorker,
+  shouldRedispatchQueuedJob,
+} from "@/lib/render-worker-dispatch";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -128,8 +131,11 @@ export async function POST(request: NextRequest) {
       throw new Error(queueError?.message ?? "Could not enqueue render.");
     }
 
-    await dispatchRenderWorker();
-    return NextResponse.json(queued, { status: 202 });
+    const wake = await dispatchRenderWorker();
+    return NextResponse.json(
+      { ...queued, workerWake: wake.ok ? "dispatched" : "failed" },
+      { status: 202 }
+    );
   } catch (error) {
     console.error("AI Studio render enqueue error:", error);
     return NextResponse.json({
@@ -160,6 +166,19 @@ export async function GET(request: NextRequest) {
 
     if (error || !job) {
       return NextResponse.json({ error: "Render job not found." }, { status: 404 });
+    }
+    // Self-heal: if the original wake-up dispatch failed, a job can
+    // sit queued forever (the 5-minute schedule is unreliable).
+    // Status polls re-wake the worker in throttled windows.
+    if (
+      job.status === "queued" &&
+      shouldRedispatchQueuedJob(job.created_at)
+    ) {
+      const wake = await dispatchRenderWorker();
+      return NextResponse.json({
+        ...job,
+        workerWake: wake.ok ? "redispatched" : "failed",
+      });
     }
     return NextResponse.json(job);
   } catch (error) {
