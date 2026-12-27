@@ -87,6 +87,10 @@ type VoiceoverResult = {
     durationSeconds: number;
   }[];
   requiresRegeneration?: boolean;
+  // Free voiceover queued on the background worker (no paid provider).
+  queued?: boolean;
+  queueId?: string;
+  message?: string;
 };
 
 type VisualsResolveResult = {
@@ -614,8 +618,12 @@ export default function YouTubeAIStudioProjectPage() {
     useState(false);
   const [voiceoverError, setVoiceoverError] =
     useState("");
+  const [voiceoverStatus, setVoiceoverStatus] =
+    useState("");
   const [voiceoverResult, setVoiceoverResult] =
     useState<VoiceoverResult | null>(null);
+  const resumedVoiceoverQueueRef =
+    useRef<string | null>(null);
 
   const [
     voiceRegenerationJobId,
@@ -959,6 +967,39 @@ export default function YouTubeAIStudioProjectPage() {
           loadedProject.voiceover_result;
 
         if (
+          loadedVoiceover?.status ===
+            "voiceover-queued" &&
+          loadedVoiceover.queueId
+        ) {
+          // Free voice still generating on the background worker:
+          // resume tracking instead of treating estimates as ready.
+          setVoiceRegenerationJobId(null);
+          setVoiceoverResult(null);
+          if (
+            resumedVoiceoverQueueRef.current !==
+            loadedVoiceover.queueId
+          ) {
+            resumedVoiceoverQueueRef.current =
+              loadedVoiceover.queueId;
+            setVoiceoverGenerating(true);
+            setVoiceoverError("");
+            void pollQueuedVoiceover(
+              loadedVoiceover.queueId,
+              loadedVoiceover.message
+            )
+              .catch((error) => {
+                setVoiceoverStatus("");
+                setVoiceoverError(
+                  error instanceof Error
+                    ? error.message
+                    : "Free voiceover generation failed."
+                );
+              })
+              .finally(() => {
+                setVoiceoverGenerating(false);
+              });
+          }
+        } else if (
           loadedVoiceover
             ?.requiresRegeneration === true &&
           loadedVoiceover.jobId
@@ -1639,7 +1680,8 @@ export default function YouTubeAIStudioProjectPage() {
         const data = await response.json();
 
         throw new Error(
-          data?.error || "Voice preview failed."
+          (data?.error || "Voice preview failed.") +
+            " Preview needs a connected voice provider, but the free voice will still be generated in the voiceover step below."
         );
       }
 
@@ -1663,6 +1705,91 @@ export default function YouTubeAIStudioProjectPage() {
     }
   }
 
+  /*
+   * Free voiceover runs on the background worker (no paid provider
+   * connected). Poll the queue row until it finishes; the worker
+   * saves the final result to the project, so reloading the page
+   * also picks it up.
+   */
+  async function pollQueuedVoiceover(
+    queueId: string,
+    initialMessage?: string
+  ) {
+    setVoiceoverStatus(
+      initialMessage ||
+        "Free voice is being generated in the background. This can take a few minutes."
+    );
+
+    const deadline = Date.now() + 25 * 60 * 1000;
+
+    while (true) {
+      const response = await fetch(
+        `/api/youtube/ai-studio/render-jobs?id=${encodeURIComponent(queueId)}`,
+        { cache: "no-store" }
+      );
+      const job = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          job?.error ||
+            "Could not check free voiceover status."
+        );
+      }
+
+      if (job.status === "succeeded") {
+        if (!job.result) {
+          throw new Error(
+            "Free voice finished without a voiceover result. Please generate again."
+          );
+        }
+        setVoiceoverResult(job.result);
+        setVoiceRegenerationJobId(null);
+        setVoiceoverStatus("");
+        setProject((current) =>
+          current
+            ? {
+                ...current,
+                voiceover_result: job.result,
+              }
+            : current
+        );
+        return;
+      }
+
+      if (
+        job.status === "failed" ||
+        job.status === "cancelled"
+      ) {
+        throw new Error(
+          job.error_message ||
+            "Free voiceover generation failed. Please try again."
+        );
+      }
+
+      const progress =
+        typeof job.progress === "number"
+          ? Math.max(0, Math.min(100, job.progress))
+          : 0;
+      const stage =
+        typeof job.stage === "string" && job.stage.trim()
+          ? job.stage.trim()
+          : "queued";
+      setVoiceoverStatus(
+        `Free voice is being generated — ${stage} (${progress}%). This can take a few minutes; keep this page open or come back and reload.`
+      );
+
+      if (Date.now() >= deadline) {
+        throw new Error(
+          "Free voice is taking longer than expected. It may still finish in the background — reload this page after a few minutes to check."
+        );
+      }
+
+      await new Promise<void>((resolve) =>
+        window.setTimeout(resolve, 15000)
+      );
+    }
+  }
+
   async function generateVoiceover() {
     if (
       !project ||
@@ -1676,6 +1803,7 @@ export default function YouTubeAIStudioProjectPage() {
       setVoiceMode("ai");
       setVoiceoverGenerating(true);
       setVoiceoverError("");
+      setVoiceoverStatus("");
       setVoiceoverResult(null);
       setCustomVoiceFile(null);
       setCustomVoiceFileName("");
@@ -1731,9 +1859,6 @@ export default function YouTubeAIStudioProjectPage() {
         );
       }
 
-      setVoiceoverResult(data);
-      setVoiceRegenerationJobId(null);
-
       setProject((current) =>
         current
           ? {
@@ -1747,7 +1872,19 @@ export default function YouTubeAIStudioProjectPage() {
             }
           : current
       );
+
+      if (data?.queued && data?.queueId) {
+        // 202: free voice queued on the background worker. The
+        // generating state stays on while we poll for the result.
+        resumedVoiceoverQueueRef.current = data.queueId;
+        await pollQueuedVoiceover(data.queueId, data.message);
+        return;
+      }
+
+      setVoiceoverResult(data);
+      setVoiceRegenerationJobId(null);
     } catch (error) {
+      setVoiceoverStatus("");
       setVoiceoverError(
         error instanceof Error
           ? error.message
@@ -6856,6 +6993,15 @@ export default function YouTubeAIStudioProjectPage() {
                   style={{ marginTop: "14px" }}
                 >
                   {voicePreviewError}
+                </div>
+              )}
+
+              {voiceoverStatus && (
+                <div
+                  className="emptyState"
+                  style={{ marginTop: "14px" }}
+                >
+                  {voiceoverStatus}
                 </div>
               )}
 

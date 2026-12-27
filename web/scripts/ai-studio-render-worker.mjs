@@ -131,14 +131,23 @@ const heartbeatTimer = setInterval(() => {
 }, 45_000);
 heartbeatTimer.unref?.();
 
-function runCapture(command, args) {
+function runCapture(command, args, timeoutMs = 0) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = ""; let stderr = "";
+    const timer = timeoutMs > 0
+      ? setTimeout(() => child.kill("SIGKILL"), timeoutMs)
+      : null;
     child.stdout.on("data", (c) => { stdout += c.toString(); });
     child.stderr.on("data", (c) => { stderr = (stderr + c.toString()).slice(-4000); });
-    child.on("error", reject);
-    child.on("close", (code) => code === 0 ? resolve(stdout.trim()) : reject(new Error(`${command} exited ${code}: ${stderr}`)));
+    child.on("error", (error) => { if (timer) clearTimeout(timer); reject(error); });
+    child.on("close", (code, signal) => {
+      if (timer) clearTimeout(timer);
+      if (code === 0) return resolve(stdout.trim());
+      reject(new Error(signal === "SIGKILL"
+        ? `${command} timed out after ${Math.round(timeoutMs / 1000)}s`
+        : `${command} exited ${code}: ${stderr}`));
+    });
   });
 }
 
@@ -154,6 +163,221 @@ async function generateSceneAudioWithEdgeTts(scene, destination) {
   const probed = Number(await runCapture(ffprobe, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", destination]));
   if (Number.isFinite(probed) && probed > 0) scene.durationSeconds = probed;
   return true;
+}
+
+// Same allowlist as the generate-voiceover route; the payload voice is
+// re-validated here because queue rows are the worker's trust boundary.
+const ALLOWED_VOICES = new Set([
+  "en-US-AndrewNeural", "en-US-ChristopherNeural", "en-US-BrianNeural",
+  "en-US-GuyNeural", "en-US-EmmaNeural", "en-US-AriaNeural",
+  "en-GB-RyanNeural", "en-GB-SoniaNeural", "en-IN-PrabhatNeural",
+  "en-IN-NeerjaNeural", "en-IN-NeerjaExpressiveNeural",
+  "hi-IN-MadhurNeural", "hi-IN-SwaraNeural", "en-US-AnaNeural",
+]);
+
+function clampVoiceSetting(value, fallback) {
+  const number = Number(value);
+  return Math.max(-50, Math.min(50, Math.round(Number.isFinite(number) ? number : fallback)));
+}
+
+function normalizeTtsText(value) {
+  return String(value)
+    .normalize("NFKC")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014\u2011\u2010]/g, "-")
+    .replace(/\u2026/g, "...")
+    .replace(/\u00A0/g, " ")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function simplifyTtsText(value) {
+  return normalizeTtsText(value).replace(/[^\x20-\x7E]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+// Free voiceover job (payload.kind === "voiceover"): queued by the
+// generate-voiceover route when no paid TTS provider is connected.
+// Generates every scene with edge-tts here, uploads audio + updated
+// manifest, and writes voiceover_result back to the project. The
+// caller completes the queue row directly (the render completion RPC
+// would write render_result instead).
+async function processVoiceoverJob(job) {
+  if (!edgeTts) {
+    throw new Error("Free voiceover needs edge-tts on the worker (set BRAHMA_EDGE_TTS_PATH).");
+  }
+  const userId = job.user_id;
+  const mediaJobId = job.media_job_id;
+  const root = path.join(workspaceRoot, job.id);
+  const mediaRoot = path.join(root, mediaJobId);
+  const manifestPath = path.join(mediaRoot, "manifest.json");
+  await rm(root, { recursive: true, force: true });
+  await mkdir(mediaRoot, { recursive: true });
+  await downloadObject(userId, mediaJobId, "manifest.json", manifestPath);
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  if (manifest.jobId !== mediaJobId || manifest.userId !== userId || manifest.projectId !== job.project_id) {
+    throw new Error("Manifest owner/project does not match queued voiceover.");
+  }
+  if (!Array.isArray(manifest.scenes) || manifest.scenes.length === 0 || manifest.scenes.length > 180) {
+    throw new Error("Manifest must contain between 1 and 180 scenes.");
+  }
+  if (!Number.isFinite(manifest.totalDurationSeconds) || manifest.totalDurationSeconds <= 0) {
+    throw new Error("Manifest total duration must be positive.");
+  }
+
+  const payload = job.payload ?? {};
+  const voice = ALLOWED_VOICES.has(payload.voice) ? payload.voice : "en-US-AndrewNeural";
+  const rate = clampVoiceSetting(payload.rate, -5);
+  const pitch = clampVoiceSetting(payload.pitch, -3);
+  const requestedMinutes = Number(payload.targetVideoMinutes ?? manifest.durationDiagnostics?.targetVideoMinutes ?? 10);
+  const targetVideoMinutes = Math.max(0.5, Math.min(30, Number.isFinite(requestedMinutes) ? requestedMinutes : 10));
+
+  const sceneNumbers = new Set();
+  for (const scene of manifest.scenes) {
+    if (!Number.isInteger(scene.sceneNumber) || scene.sceneNumber < 1 || scene.sceneNumber > 180 || sceneNumbers.has(scene.sceneNumber)) {
+      throw new Error("Manifest contains an invalid or duplicate scene number.");
+    }
+    sceneNumbers.add(scene.sceneNumber);
+    if (!/^scene-\d{3}\.mp3$/.test(scene.fileName)) {
+      throw new Error(`Scene ${scene.sceneNumber} has invalid audio metadata.`);
+    }
+    if (!String(scene.narration || "").trim() || String(scene.narration).length > 5000) {
+      throw new Error(`Scene ${scene.sceneNumber} has invalid narration.`);
+    }
+  }
+
+  const audioDir = path.join(mediaRoot, "audio");
+  await mkdir(audioDir, { recursive: true });
+  for (let i = 0; i < manifest.scenes.length; i++) {
+    const scene = manifest.scenes[i];
+    assertLease();
+    await heartbeat(job, 5 + Math.floor((i / manifest.scenes.length) * 80),
+      `generating free voice scene ${i + 1}/${manifest.scenes.length}`);
+    const destination = path.join(audioDir, scene.fileName);
+    const normalized = normalizeTtsText(scene.narration);
+    const simplified = simplifyTtsText(scene.narration);
+    let lastError = null;
+    let generated = false;
+    for (let attempt = 1; attempt <= 3 && !generated; attempt++) {
+      assertLease();
+      try {
+        await runCapture(edgeTts, [
+          "--voice", voice,
+          "--rate", `${rate >= 0 ? "+" : ""}${rate}%`,
+          "--pitch", `${pitch >= 0 ? "+" : ""}${pitch}Hz`,
+          "--text", attempt <= 2 ? normalized : simplified || normalized,
+          "--write-media", destination,
+        ], 180_000);
+        generated = true;
+      } catch (error) {
+        lastError = error;
+        console.warn(`edge-tts failed for scene ${scene.sceneNumber} (attempt ${attempt}/3):`,
+          error instanceof Error ? error.message : error);
+        if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 5000));
+      }
+    }
+    if (!generated) {
+      throw new Error(`Free voice generation failed for scene ${scene.sceneNumber}: ${lastError instanceof Error ? lastError.message : "unknown error"}`);
+    }
+    try {
+      const probed = Number(await runCapture(ffprobe,
+        ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", destination], 30_000));
+      if (Number.isFinite(probed) && probed > 0) {
+        scene.durationSeconds = Number(probed.toFixed(3));
+      }
+    } catch (error) {
+      // Keep the queued estimate rather than failing the whole job.
+      console.warn(`ffprobe failed for scene ${scene.sceneNumber}; keeping estimated duration:`,
+        error instanceof Error ? error.message : error);
+    }
+    scene.voiceProvider = "edge-tts";
+    scene.providerVoiceName = voice;
+    scene.providerVoiceId = null;
+    scene.providerModel = "edge-tts";
+    // edge-tts talks to a shared online service; a short gap between
+    // scenes keeps long jobs from overwhelming it.
+    if (i + 1 < manifest.scenes.length) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+
+  const totalDurationSeconds = Number(
+    manifest.scenes.reduce((sum, scene) => sum + Number(scene.durationSeconds || 0), 0).toFixed(3));
+  const totalNarrationWords = manifest.scenes.reduce(
+    (sum, scene) => sum + String(scene.narration).trim().split(/\s+/).filter(Boolean).length, 0);
+  const targetDurationSeconds = Math.round(targetVideoMinutes * 60);
+  const durationDifferenceSeconds = Number((totalDurationSeconds - targetDurationSeconds).toFixed(3));
+  const durationDifferencePercent = Number(((durationDifferenceSeconds / targetDurationSeconds) * 100).toFixed(2));
+  const durationDiagnostics = {
+    targetVideoMinutes,
+    targetDurationSeconds,
+    actualDurationSeconds: totalDurationSeconds,
+    durationDifferenceSeconds,
+    durationDifferencePercent,
+    durationTargetMet: Math.abs(durationDifferencePercent) <= 5,
+    totalNarrationWords,
+    effectiveWpm: totalDurationSeconds > 0
+      ? Number((totalNarrationWords / (totalDurationSeconds / 60)).toFixed(1)) : 0,
+  };
+
+  manifest.status = "voiceover-ready";
+  manifest.voice = { name: voice, rate, pitch, providers: ["edge-tts-free"] };
+  manifest.totalDurationSeconds = totalDurationSeconds;
+  manifest.durationDiagnostics = durationDiagnostics;
+  manifest.voiceoverGeneratedAt = new Date().toISOString();
+  await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+
+  await heartbeat(job, 90, "uploading free voice audio");
+  for (const scene of manifest.scenes) {
+    assertLease();
+    const body = await readFile(path.join(audioDir, scene.fileName));
+    const { error } = await supabase.storage.from(bucket).upload(
+      `${userId}/${mediaJobId}/audio/${scene.fileName}`, body,
+      { contentType: "audio/mpeg", upsert: true, cacheControl: "3600" });
+    if (error) throw new Error(`Could not persist audio/${scene.fileName}: ${error.message}`);
+  }
+  assertLease();
+  const { error: manifestError } = await supabase.storage.from(bucket).upload(
+    `${userId}/${mediaJobId}/manifest.json`, await readFile(manifestPath),
+    { contentType: "application/json", upsert: true, cacheControl: "3600" });
+  if (manifestError) throw new Error(`Could not persist manifest.json: ${manifestError.message}`);
+
+  const voiceoverResult = {
+    jobId: mediaJobId,
+    status: "voiceover-ready",
+    queueId: job.id,
+    voice: manifest.voice,
+    totalDurationSeconds,
+    durationDiagnostics,
+    sceneCount: manifest.scenes.length,
+    scenes: manifest.scenes.map((scene) => ({
+      sceneNumber: scene.sceneNumber,
+      fileName: scene.fileName,
+      durationSeconds: scene.durationSeconds,
+    })),
+  };
+
+  assertLease();
+  await heartbeat(job, 96, "saving project voiceover result");
+  const { data: updated, error: projectError } = await supabase
+    .from("youtube_ai_projects")
+    .update({
+      voice_settings: { voice, rate, pitch, providers: ["edge-tts-free"] },
+      voiceover_job_id: mediaJobId,
+      voiceover_result: voiceoverResult,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", job.project_id)
+    .eq("user_id", userId)
+    .select("id");
+  if (projectError) throw new Error(`Could not save voiceover result: ${projectError.message}`);
+  if (!updated || updated.length !== 1) {
+    throw new Error("Could not save voiceover result for the owning project.");
+  }
+
+  await rm(root, { recursive: true, force: true });
+  return voiceoverResult;
 }
 
 async function processJob(job) {
@@ -298,7 +522,8 @@ async function runOnce() {
   if (error) throw new Error(`Queue claim failed: ${error.message}`);
   const job = Array.isArray(data) ? data[0] : data;
   if (!job) return "empty";
-  console.log(`Claimed render job ${job.id}`);
+  const isVoiceover = job.payload?.kind === "voiceover";
+  console.log(`Claimed ${isVoiceover ? "voiceover" : "render"} job ${job.id}`);
   activeJob = job;
   activeProgress = 1;
   activeStage = "starting worker";
@@ -306,21 +531,46 @@ async function runOnce() {
   activeLeaseError = null;
   heartbeatInFlight = false;
   try {
-    const result = await processJob(job);
+    const result = isVoiceover ? await processVoiceoverJob(job) : await processJob(job);
     assertLease();
-    const { data: completed, error: completionError } = await supabase.rpc(
-      "complete_youtube_ai_render_job",
-      { p_job_id: job.id, p_worker_id: workerId, p_result: result }
-    );
-    if (completionError || completed !== true) {
-      throw new Error(`Could not atomically complete render job: ${completionError?.message || "worker lease was lost"}`);
+    if (isVoiceover) {
+      // The render completion RPC writes render_result; voiceover
+      // already saved voiceover_result, so complete the row directly
+      // while this worker still owns the lease.
+      const { data: completedRows, error: completionError } = await supabase
+        .from("youtube_ai_render_jobs")
+        .update({
+          status: "succeeded",
+          progress: 100,
+          stage: "complete",
+          result,
+          error_message: null,
+          finished_at: new Date().toISOString(),
+          heartbeat_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", job.id)
+        .eq("worker_id", workerId)
+        .eq("status", "processing")
+        .select("id");
+      if (completionError || !completedRows || completedRows.length !== 1) {
+        throw new Error(`Could not complete voiceover job: ${completionError?.message || "worker lease was lost"}`);
+      }
+    } else {
+      const { data: completed, error: completionError } = await supabase.rpc(
+        "complete_youtube_ai_render_job",
+        { p_job_id: job.id, p_worker_id: workerId, p_result: result }
+      );
+      if (completionError || completed !== true) {
+        throw new Error(`Could not atomically complete render job: ${completionError?.message || "worker lease was lost"}`);
+      }
     }
-    console.log(`Render job ${job.id} complete`);
+    console.log(`${isVoiceover ? "Voiceover" : "Render"} job ${job.id} complete`);
     return "succeeded";
   } catch (error) {
     const leaseWasLost = Boolean(activeLeaseError);
-    const message = error instanceof Error ? error.message : "Unknown render error";
-    console.error(`Render job ${job.id} failed:`, message);
+    const message = error instanceof Error ? error.message : "Unknown worker error";
+    console.error(`${isVoiceover ? "Voiceover" : "Render"} job ${job.id} failed:`, message);
     if (!leaseWasLost) {
       const retry = job.attempt_count < job.max_attempts;
       await supabase.from("youtube_ai_render_jobs").update({

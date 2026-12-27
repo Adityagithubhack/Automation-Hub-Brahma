@@ -15,7 +15,16 @@ import {
 } from "@/lib/youtube/media-storage";
 
 import { createClient } from "@/lib/supabase/server";
-import { persistMediaJobFile } from "@/lib/youtube/media-object-storage";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  persistMediaJobFile,
+  restoreMediaJobFile,
+} from "@/lib/youtube/media-object-storage";
+import {
+  buildQueuedVoiceoverManifest,
+  buildVoiceoverQueuePayload,
+  FREE_VOICEOVER_PROVIDER,
+} from "@/lib/audio/voiceover-queue";
 import {
   getOptionalElevenLabsRuntimeForUser,
 } from "@/lib/ai-providers/elevenlabs-runtime";
@@ -308,20 +317,6 @@ export async function POST(request: Request) {
       localEdgeTtsEnabled: isLocalEdgeTtsEnabled(),
     });
 
-    if (providerOrder.length === 0) {
-      const unavailable = ttsUnavailableError();
-      return NextResponse.json(
-        audioErrorBody(unavailable),
-        { status: unavailable.status }
-      );
-    }
-
-    const usedVoiceProviders =
-      new Set<string>();
-
-    const edgeTtsPath = resolveEdgeTtsPath();
-    const ffprobePath = resolveFfprobePath();
-
     const requestedExistingJobId =
       body.existingJobId?.trim() ?? "";
 
@@ -345,18 +340,31 @@ export async function POST(request: Request) {
 
     if (requestedExistingJobId) {
       try {
-        existingManifest =
-          JSON.parse(
-            await readFile(
-              path.join(
-                getVideoJobDirectory(
-                  requestedExistingJobId
-                ),
-                "manifest.json"
-              ),
-              "utf8"
-            )
+        const existingManifestPath = path.join(
+          getVideoJobDirectory(requestedExistingJobId),
+          "manifest.json"
+        );
+        try {
+          existingManifest = JSON.parse(
+            await readFile(existingManifestPath, "utf8")
           ) as ExistingVoiceManifest;
+        } catch {
+          // Serverless instances do not share local disk; the
+          // manifest also lives in private object storage.
+          await mkdir(
+            getVideoJobDirectory(requestedExistingJobId),
+            { recursive: true }
+          );
+          await restoreMediaJobFile(
+            user.id,
+            requestedExistingJobId,
+            "manifest.json",
+            existingManifestPath
+          );
+          existingManifest = JSON.parse(
+            await readFile(existingManifestPath, "utf8")
+          ) as ExistingVoiceManifest;
+        }
       } catch {
         return NextResponse.json(
           {
@@ -388,6 +396,146 @@ export async function POST(request: Request) {
     const jobId =
       requestedExistingJobId ||
       randomUUID();
+
+    if (providerOrder.length === 0) {
+      /*
+       * No paid provider connected. When the durable queue is on,
+       * hand the job to the free GitHub Actions worker, which runs
+       * edge-tts there (it cannot run on Vercel) and writes the
+       * finished voiceover back to this project.
+       */
+      if (process.env.BRAHMA_RENDER_QUEUE_ENABLED !== "true") {
+        const unavailable = ttsUnavailableError();
+        return NextResponse.json(
+          audioErrorBody(unavailable),
+          { status: unavailable.status }
+        );
+      }
+
+      const manifest = buildQueuedVoiceoverManifest({
+        jobId,
+        userId: user.id,
+        projectId: project.id,
+        scenes: body.scenes,
+        voice,
+        rate,
+        pitch,
+        targetVideoMinutes,
+        previousScenes: existingManifest?.scenes,
+        createdAt: existingManifest?.createdAt,
+      });
+
+      const manifestJson = JSON.stringify(manifest, null, 2);
+
+      const jobDirectory = getVideoJobDirectory(jobId);
+      await mkdir(jobDirectory, { recursive: true });
+      await writeFile(
+        path.join(jobDirectory, "manifest.json"),
+        manifestJson,
+        "utf8"
+      );
+      await persistMediaJobFile(
+        user.id,
+        jobId,
+        "manifest.json",
+        Buffer.from(manifestJson, "utf8")
+      );
+
+      const admin = createAdminClient();
+      const { data: queued, error: queueError } = await admin
+        .from("youtube_ai_render_jobs")
+        .insert({
+          user_id: user.id,
+          project_id: project.id,
+          media_job_id: jobId,
+          idempotency_key: randomUUID(),
+          payload: buildVoiceoverQueuePayload({
+            voice,
+            rate,
+            pitch,
+            targetVideoMinutes,
+          }),
+          status: "queued",
+          progress: 0,
+          stage: "voiceover queued (free)",
+        })
+        .select("id, status, progress, stage, created_at")
+        .single();
+
+      if (queueError || !queued) {
+        console.error(
+          "Free voiceover queue insert error:",
+          queueError
+        );
+        return NextResponse.json(
+          {
+            error:
+              "Free voice could not be queued. Please try again.",
+          },
+          { status: 500 }
+        );
+      }
+
+      const message =
+        "Free voice is being generated in the background. This can take a few minutes — keep this page open, or come back and reload to check.";
+
+      const voiceoverResult = {
+        jobId,
+        status: "voiceover-queued",
+        queued: true,
+        queueId: queued.id,
+        message,
+        voice: manifest.voice,
+        totalDurationSeconds: manifest.totalDurationSeconds,
+        durationDiagnostics: manifest.durationDiagnostics,
+        sceneCount: manifest.scenes.length,
+        scenes: manifest.scenes.map((scene) => ({
+          sceneNumber: scene.sceneNumber,
+          fileName: scene.fileName,
+          durationSeconds: scene.durationSeconds,
+        })),
+      };
+
+      const { error: persistenceError } = await supabase
+        .from("youtube_ai_projects")
+        .update({
+          voice_settings: {
+            voice,
+            rate,
+            pitch,
+            providers: [FREE_VOICEOVER_PROVIDER],
+          },
+          voiceover_job_id: jobId,
+          voiceover_result: voiceoverResult,
+
+          // Voice is upstream of visuals, music,
+          // rendering and publishing.
+          music_settings: null,
+          bgm_result: null,
+          render_result: null,
+
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", project.id)
+        .eq("user_id", user.id);
+
+      if (persistenceError) {
+        // The queued worker writes the final result to the project
+        // itself, so a failure here does not lose the job.
+        console.error(
+          "Queued voiceover project update error:",
+          persistenceError
+        );
+      }
+
+      return NextResponse.json(voiceoverResult, { status: 202 });
+    }
+
+    const usedVoiceProviders =
+      new Set<string>();
+
+    const edgeTtsPath = resolveEdgeTtsPath();
+    const ffprobePath = resolveFfprobePath();
 
     const jobDirectory =
       getVideoJobDirectory(jobId);
