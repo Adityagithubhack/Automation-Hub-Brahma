@@ -17,6 +17,7 @@ export default function OnboardingPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -170,6 +171,16 @@ export default function OnboardingPage() {
     }
   }
 
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      await supabase.auth.signOut();
+    } finally {
+      router.replace("/login");
+      router.refresh();
+    }
+  }
+
   if (loading) {
     return (
       <main className="loginPage">
@@ -292,8 +303,30 @@ export default function OnboardingPage() {
         </form>
 
         <p className="loginFooter">
-          Your profile helps personalize your Brahma workspace.
+          {accountEmail
+            ? `Signed in as ${accountEmail}. Wrong account?`
+            : "Wrong account?"}
         </p>
+
+        <button
+          type="button"
+          onClick={handleSignOut}
+          disabled={signingOut || saving}
+          style={{
+            width: "100%",
+            marginTop: 8,
+            padding: "12px 16px",
+            borderRadius: 12,
+            border: "1px solid rgba(148, 163, 184, 0.45)",
+            background: "transparent",
+            color: "inherit",
+            fontSize: 15,
+            fontWeight: 600,
+            cursor: signingOut ? "wait" : "pointer",
+          }}
+        >
+          {signingOut ? "Signing out..." : "Sign out / Use another account"}
+        </button>
       </section>
     </main>
   );
