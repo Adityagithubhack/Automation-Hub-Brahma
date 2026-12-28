@@ -475,3 +475,15 @@
   .notice { padding: 13px 14px; }
   .primary, .secondary { padding: 9px 13px; font-size: 13px; min-height: 40px; display: inline-flex; align-items: center; }
 }
+
+:global(html[data-brahma-theme="dark"]) .panel,
+:global(html[data-brahma-theme="dark"]) .actionCard {
+  background: #121a2e !important; border-color: rgba(148,163,184,.18) !important; color: #f1f5f9;
+}
+:global(html[data-brahma-theme="dark"]) :where(.listItem strong, .panelHeader h2, .panelHeader h3) { color: #f1f5f9; }
+:global(html[data-brahma-theme="dark"]) :where(.muted, .empty, .focusMeta) { color: #94a3b8; }
+@media (max-width: 820px) {
+  .panel, .actionCard { padding: 14px !important; border-radius: 16px; }
+  .listItem { padding: 11px 0; }
+  .cardActions button, .heroActions button { min-height: 42px; }
+}

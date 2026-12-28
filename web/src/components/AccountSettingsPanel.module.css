@@ -383,3 +383,19 @@
 :global(html[data-brahma-density="compact"]) .shell {
   padding: 17px;
 }
+
+:global(html[data-brahma-theme="dark"]) .panel,
+:global(html[data-brahma-theme="dark"]) .identityCard,
+:global(html[data-brahma-theme="dark"]) .securityPanel {
+  background: #121a2e !important; border-color: rgba(148,163,184,.18) !important; color: #f1f5f9;
+}
+:global(html[data-brahma-theme="dark"]) :where(.heading, .identityMain strong) { color: #f1f5f9; }
+:global(html[data-brahma-theme="dark"]) :where(.description, .accountMeta) { color: #94a3b8; }
+:global(html[data-brahma-theme="dark"]) :where(.secondary, .refresh, .avatarAction) {
+  background: #0e1628 !important; color: #e2e8f0 !important; border-color: rgba(148,163,184,.32) !important;
+}
+@media (max-width: 820px) {
+  .panel, .identityCard, .securityPanel { padding: 16px !important; border-radius: 18px; }
+  .formGrid, .passwordGrid, .grid { grid-template-columns: 1fr !important; }
+  .actions button { min-height: 44px; flex: 1; }
+}

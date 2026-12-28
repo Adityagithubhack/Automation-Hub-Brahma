@@ -85,3 +85,36 @@ export function readCachedWorkspacePreferences() {
     return DEFAULT_WORKSPACE_PREFERENCES;
   }
 }
+
+/* ===== Theme (light / dark), stored on this device ===== */
+export const BRAHMA_THEME_KEY = "brahma-theme-v1";
+export type BrahmaTheme = "light" | "dark";
+
+export function readBrahmaTheme(): BrahmaTheme {
+  if (typeof window === "undefined") return "light";
+  try {
+    return window.localStorage.getItem(BRAHMA_THEME_KEY) === "dark"
+      ? "dark"
+      : "light";
+  } catch {
+    return "light";
+  }
+}
+
+export function applyBrahmaTheme(theme: BrahmaTheme) {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.brahmaTheme = theme;
+  document.documentElement.style.colorScheme = theme;
+}
+
+export function setBrahmaTheme(theme: BrahmaTheme) {
+  applyBrahmaTheme(theme);
+  try {
+    window.localStorage.setItem(BRAHMA_THEME_KEY, theme);
+  } catch {
+    /* storage unavailable; theme still applies for this session */
+  }
+  window.dispatchEvent(
+    new CustomEvent<BrahmaTheme>("brahma-theme-change", { detail: theme })
+  );
+}

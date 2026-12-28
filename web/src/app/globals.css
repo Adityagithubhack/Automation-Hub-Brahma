@@ -6690,3 +6690,227 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     font-size: 13px; font-weight: 700;
   }
 }
+
+/* ===== Theme toggle (Settings + Video Explorer settings) ===== */
+.brahmaThemeToggle {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  flex: 0 0 auto;
+}
+.brahmaThemeOption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 1;
+}
+.brahmaThemeOption.active {
+  background: var(--brand-gradient);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.28);
+}
+
+/* ===== Dark theme (app-wide: mobile + web) =====
+   Same brand indigo/violet, deep navy surfaces. Text stays readable:
+   headings near-white, body soft slate, muted lifted for contrast. */
+html[data-brahma-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0f1e;
+  --surface: #121a2e;
+  --surface-subtle: #0e1628;
+  --surface-raised: rgba(18, 26, 46, 0.96);
+  --border: rgba(148, 163, 184, 0.18);
+  --border-strong: rgba(148, 163, 184, 0.34);
+  --text: #f1f5f9;
+  --text-soft: #cbd5e1;
+  --muted: #94a3b8;
+  --muted-soft: #7d8ca3;
+  --sidebar: #070c18;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --shadow-md: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+html[data-brahma-theme="dark"] body { background: var(--bg); color: var(--text); }
+html[data-brahma-theme="dark"] .appShell,
+html[data-brahma-theme="dark"] .mainContent { background: var(--bg); }
+
+/* Surfaces: cards / panels / sections (incl. CSS-module hashed names) */
+html[data-brahma-theme="dark"] :where(
+  .contentSection, .statCard, .postCard, .draftCard, .networkCard,
+  .settingsCard, .emptyState, .comingSoon, .logoutModal, .loginCard,
+  .pcCard, .growthDistributionPanel, .learningHealthHeroCard,
+  .learningCoverageCard, .learningStatusCard, .growthPerformerCard,
+  .growthOpportunityCard, .channelMenuCard, .accountMenu,
+  .vePlayerSection, .vePlayerTools, .veSettingsPanel
+),
+html[data-brahma-theme="dark"] :where([class*="panel"], [class*="Panel"], [class*="card"], [class*="Card"]):not([class*="hero"]):not([class*="Hero"]):not(.brahmaPageHero) {
+  background-color: var(--surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+html[data-brahma-theme="dark"] .brahmaPageHero {
+  background: var(--page-hero-background) !important;
+  color: #fff !important;
+}
+
+/* Text: never dark-on-dark, never washed out */
+html[data-brahma-theme="dark"] :where(.mainContent, .loginPage, .mobileMoreCard, .veSettingsPanel) :where(h1, h2, h3, h4, strong) {
+  color: var(--text) !important;
+}
+html[data-brahma-theme="dark"] .brahmaPageHero :where(h1, h2, h3, strong) { color: #fff !important; }
+html[data-brahma-theme="dark"] :where(.mainContent, .loginPage) :where(p, li) { color: var(--text-soft); }
+html[data-brahma-theme="dark"] .brahmaPageHero p { color: rgba(255, 255, 255, 0.78) !important; }
+html[data-brahma-theme="dark"] :where(.mainContent, .loginPage) :where(small, .fieldHint) { color: var(--muted) !important; }
+html[data-brahma-theme="dark"] :where(.eyebrow, .cardEyebrow, .phEyebrow, .pcEyebrow, .ca-eyebrow) { color: #a5b4fc !important; }
+html[data-brahma-theme="dark"] .loginHeader h1 {
+  background: none;
+  -webkit-text-fill-color: var(--text);
+  color: var(--text);
+}
+html[data-brahma-theme="dark"] .loginBrand strong { color: var(--text); }
+html[data-brahma-theme="dark"] a { color: #93c5fd; }
+
+/* Controls */
+html[data-brahma-theme="dark"] :where(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  background-color: #0e1628 !important;
+  color: var(--text) !important;
+  border-color: var(--border-strong) !important;
+}
+html[data-brahma-theme="dark"] :where(input, textarea)::placeholder { color: #64748b; }
+html[data-brahma-theme="dark"] :where(.secondaryButton, .socialButton, .accountSwitcherTrigger, .channelSelectButton, .analyticsPeriodButton:not(.active), .ca-tab:not(.active), .ca-chip:not(.active), .ca-button, .trendScopeToggle button:not(.active), .phSecondary, .phFilters button) {
+  background-color: #16213a !important;
+  color: var(--text-soft) !important;
+  border-color: var(--border) !important;
+}
+html[data-brahma-theme="dark"] .dangerButton {
+  background-color: rgba(220, 38, 38, 0.14) !important;
+  color: #fca5a5 !important;
+  border-color: rgba(220, 38, 38, 0.35) !important;
+}
+html[data-brahma-theme="dark"] :where(.accountMenuItem, .mobileMoreCard > button) { color: var(--text-soft) !important; }
+html[data-brahma-theme="dark"] :where(.accountMenuItem:hover, .addAccountMenu button:hover, .navItem:hover) {
+  background-color: rgba(99, 102, 241, 0.16) !important;
+}
+html[data-brahma-theme="dark"] .brahmaThemeToggle { background: #0e1628; border-color: var(--border); }
+html[data-brahma-theme="dark"] .brahmaThemeOption { color: var(--muted); }
+html[data-brahma-theme="dark"] .brahmaThemeOption.active { color: #fff; }
+
+/* Mobile chrome */
+html[data-brahma-theme="dark"] .mobileTopBar {
+  background: rgba(10, 15, 30, 0.94) !important;
+  border-bottom-color: var(--border);
+  color: var(--text);
+}
+html[data-brahma-theme="dark"] .mobileTabBar {
+  background: rgba(10, 15, 30, 0.97) !important;
+  border-top-color: var(--border);
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.45);
+}
+html[data-brahma-theme="dark"] .mobileTabBar button { color: #7d8ca3; }
+html[data-brahma-theme="dark"] .mobileTabBar button.active { color: #a5b4fc; background: rgba(99, 102, 241, 0.18); }
+html[data-brahma-theme="dark"] .mobileMoreCard { background: #10182c !important; color: var(--text); }
+html[data-brahma-theme="dark"] .mobileMoreProfile span { color: var(--muted); }
+
+/* Login + public home */
+html[data-brahma-theme="dark"] .loginPage {
+  background:
+    radial-gradient(circle at 15% 20%, rgba(37, 99, 235, 0.22), transparent 30%),
+    radial-gradient(circle at 85% 15%, rgba(124, 58, 237, 0.2), transparent 28%),
+    linear-gradient(135deg, #070c18 0%, #0a1122 55%, #0d0a1f 100%);
+}
+html[data-brahma-theme="dark"] .loginCard {
+  background: rgba(18, 26, 46, 0.92) !important;
+  border-color: var(--border) !important;
+}
+html[data-brahma-theme="dark"] .publicHome { background: #0a0f1e; color: #f1f5f9; }
+html[data-brahma-theme="dark"] .publicHome :where(h1, h2, h3, strong) { color: #f1f5f9; }
+html[data-brahma-theme="dark"] .publicHome :where(p, .publicNavLinks a, .publicFooterLinks a, .publicFooter > p) { color: #94a3b8; }
+html[data-brahma-theme="dark"] .publicBrand { color: #f1f5f9; }
+html[data-brahma-theme="dark"] .publicNavLinks .publicNavCta { background: #e0e7ff; color: #1e1b4b; }
+html[data-brahma-theme="dark"] :where(.publicFeatureCard, .publicProductPreview, .publicPreviewCard) {
+  background: #121a2e !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+}
+html[data-brahma-theme="dark"] :where(.publicPreviewTop, .publicPreviewSidebar) {
+  background: #0e1628 !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+html[data-brahma-theme="dark"] .publicButtonSecondary {
+  background: #16213a;
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.3);
+}
+html[data-brahma-theme="dark"] .publicFooter { border-top-color: rgba(148, 163, 184, 0.16); }
+html[data-brahma-theme="dark"] ::selection { background: rgba(99, 102, 241, 0.55); }
+
+/* ===== Polish v3: login, home, all pages (web + mobile) ===== */
+/* Web: calmer rhythm, consistent cards, no layout change */
+@media (min-width: 821px) {
+  .mainContent { background: linear-gradient(180deg, rgba(79, 70, 229, 0.035), transparent 320px); }
+  html[data-brahma-theme="dark"] .mainContent { background: linear-gradient(180deg, rgba(99, 102, 241, 0.07), transparent 320px); }
+  .contentSection { margin-top: 20px; }
+  .statCard, .postCard, .draftCard { border-radius: 16px; }
+  .loginCard { padding: 38px 36px; border-radius: 22px; }
+  .loginHeader h1 { font-size: 29px; }
+  .socialButton { min-height: 46px; border-radius: 11px; }
+  .publicHero { padding-top: 68px; }
+  .publicFeatureCard { border-radius: 16px; }
+}
+/* Mobile: app-feel everywhere */
+@media (max-width: 820px) {
+  body { background: #eef1f8; }
+  html[data-brahma-theme="dark"] body { background: var(--bg); }
+  .mainContent { padding: 12px 12px calc(88px + env(safe-area-inset-bottom)); }
+  .contentSection, .platformWorkspace {
+    padding: 14px !important;
+    border-radius: 18px !important;
+    margin-top: 12px;
+    box-shadow: 0 2px 14px rgba(15, 23, 42, 0.05);
+  }
+  .mainContent h1 { font-size: 19px !important; }
+  .mainContent h2 { font-size: 16px !important; }
+  .mainContent h3 { font-size: 14.5px !important; }
+  .mainContent p { font-size: 13px; line-height: 1.55; }
+  .brahmaPageHero.brahmaPageHero { padding: 16px 15px; border-radius: 18px; min-height: 0; }
+  .brahmaPageHero.brahmaPageHero h1, .brahmaPageHero.brahmaPageHero h2 { font-size: 19px !important; }
+  .brahmaPageHero.brahmaPageHero p { font-size: 13px; line-height: 1.55; }
+  .statCard { padding: 12px !important; border-radius: 15px; }
+  .primaryButton, .secondaryButton, .dangerButton { min-height: 42px; border-radius: 12px; font-size: 13px; }
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea {
+    min-height: 46px; border-radius: 12px !important; font-size: 16px !important;
+  }
+  table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  img, video, iframe { max-width: 100%; }
+  /* Login mobile */
+  .loginPage { padding: 20px 14px calc(20px + env(safe-area-inset-bottom)); display: grid; place-items: center; }
+  .loginCard { padding: 26px 20px; border-radius: 20px; }
+  .loginBrand { margin-bottom: 22px; }
+  .loginHeader h1 { font-size: 24px; }
+  .socialButton { min-height: 48px; border-radius: 12px; }
+  /* Video Explorer settings sheet: roomy, tappable, never cut */
+  .veSettingsPanel {
+    left: 12px !important; right: 12px !important;
+    bottom: calc(88px + env(safe-area-inset-bottom)) !important;
+    max-height: 66dvh; padding: 18px !important; border-radius: 20px !important;
+  }
+  .veSettingsPanel select, .veSettingsPanel button { min-height: 46px; }
+  .vePlayerTools { flex-wrap: wrap !important; }
+  .vePlayerTools > * { flex: 1 1 auto; }
+  .brahmaThemeOption { min-height: 42px; }
+}
+html[data-brahma-theme="dark"] :where(.publicButtonPrimary, .primaryButton) { color: #fff !important; }
+html[data-brahma-theme="dark"] .loginPage label { color: #a8b6cc; }

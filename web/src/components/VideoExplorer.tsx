@@ -11,6 +11,7 @@ import {
 import { planLibraryItemOpen } from "@/lib/video-explorer-open";
 import VideoExplorerHome from "./VideoExplorerHome";
 import VideoExplorerLibrary from "./VideoExplorerLibrary";
+import ThemeToggle from "./ThemeToggle";
 
 
 /** Minimal YouTube IFrame Player API shapes (only what Brahma calls). */
@@ -3702,7 +3703,12 @@ export default function VideoExplorer() {
                       boxShadow: "0 18px 48px rgba(15,23,42,0.2)",
                     }}
                   >
-                    <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 800 }}>
+                    <div style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 800 }}>
+                      Appearance
+                      <ThemeToggle compact />
+                    </div>
+
+                    <label style={{ display: "grid", gap: "6px", marginTop: "12px", fontSize: "12px", fontWeight: 800 }}>
                       Playback speed
                       <select
                         value={playerRate}

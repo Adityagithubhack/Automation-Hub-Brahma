@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import AccountSettingsPanel from "./AccountSettingsPanel";
+import ThemeToggle from "./ThemeToggle";
 
 import {
   DEFAULT_WORKSPACE_PREFERENCES,
@@ -308,6 +309,10 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           <h2>Interface preferences</h2>
           <p className={styles.description}>These choices apply immediately and are synced to your account after saving.</p>
           <div className={styles.settingList}>
+            <div className={styles.setting}>
+              <div><strong>Theme</strong><span>Light or dark appearance. Applies instantly on this device.</span></div>
+              <ThemeToggle />
+            </div>
             <label className={styles.setting}>
               <div><strong>Content density</strong><span>Compact mode reduces spacing without removing information.</span></div>
               <select className={styles.select} value={draft.density} disabled={loading} onChange={(event) => setDraft((current) => ({ ...current, density: event.target.value === "compact" ? "compact" : "comfortable" }))}>

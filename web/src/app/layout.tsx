@@ -27,7 +27,15 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning>
-      <body>{children}</body>
+      <body>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var t=localStorage.getItem('brahma-theme-v1');if(t==='dark'){document.documentElement.dataset.brahmaTheme='dark';document.documentElement.style.colorScheme='dark';}else{document.documentElement.dataset.brahmaTheme='light';}}catch(e){}",
+          }}
+        />
+        {children}
+      </body>
     </html>
   );
 }
