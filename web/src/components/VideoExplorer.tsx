@@ -70,6 +70,7 @@ type ExplorerStudioProject = {
   published_video_id?: string | null;
   render_result?: {
     publishedVideoId?: string;
+    jobId?: string;
   } | null;
 };
 
@@ -643,6 +644,11 @@ export default function VideoExplorer() {
   const [
     explorerStudioError,
     setExplorerStudioError,
+  ] = useState("");
+
+  const [
+    downloadNotice,
+    setDownloadNotice,
   ] = useState("");
 
   useEffect(() => {
@@ -1732,6 +1738,7 @@ export default function VideoExplorer() {
     }
 
     setSelectedVideo(video);
+    setDownloadNotice("");
 
     const nextHistory =
       uniqueVideos(
@@ -2548,6 +2555,30 @@ export default function VideoExplorer() {
       project?.published_video_id ??
       project?.render_result
         ?.publishedVideoId ??
+      null
+    );
+  }
+
+  /**
+   * Direct file download is only possible for a video the
+   * user created in Brahma: its rendered MP4 lives in
+   * Brahma storage. Other creators' YouTube videos cannot
+   * be downloaded here — YouTube does not allow that.
+   */
+  function getExplorerOwnVideoDownloadJobId(
+    videoId: string
+  ) {
+    const project =
+      explorerStudioProjects.find(
+        (candidate) =>
+          candidate.published_video_id ===
+            videoId ||
+          candidate.render_result
+            ?.publishedVideoId === videoId
+      );
+
+    return (
+      project?.render_result?.jobId ??
       null
     );
   }
@@ -4049,6 +4080,62 @@ export default function VideoExplorer() {
                 )}
               </div>
 
+              {getExplorerOwnVideoDownloadJobId(
+                selectedVideo.id
+              ) ? (
+                <a
+                  className="secondaryButton"
+                  href={
+                    "/api/youtube/ai-studio/video-file?jobId=" +
+                    encodeURIComponent(
+                      getExplorerOwnVideoDownloadJobId(
+                        selectedVideo.id
+                      ) ?? ""
+                    ) +
+                    "&download=1"
+                  }
+                  download="brahma-final-video.mp4"
+                  onClick={() =>
+                    setDownloadNotice(
+                      "Downloading your Brahma video. On iPhone it saves to Files — open it there to save it to Photos."
+                    )
+                  }
+                  style={{
+                    minHeight: "40px",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent:
+                      "center",
+                    boxSizing:
+                      "border-box",
+                    padding: "9px 13px",
+                    borderRadius: "10px",
+                    textDecoration: "none",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  ⬇ Download
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  className="secondaryButton"
+                  onClick={() =>
+                    setDownloadNotice(
+                      "Direct download works for videos you created in Brahma. YouTube does not allow downloading other creators' videos — open it on YouTube to save it in the YouTube app."
+                    )
+                  }
+                  style={{
+                    minHeight: "40px",
+                    padding: "9px 13px",
+                    borderRadius: "10px",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  ⬇ Download
+                </button>
+              )}
+
               <a
                 className="primaryButton"
                 href={
@@ -4079,6 +4166,25 @@ export default function VideoExplorer() {
               </a>
             </div>
           </div>
+
+          {downloadNotice && (
+            <p
+              role="status"
+              style={{
+                margin: "12px 0 0",
+                padding: "10px 12px",
+                borderRadius: "10px",
+                color: "#334155",
+                background:
+                  "rgba(37,99,235,0.07)",
+                fontSize: "12px",
+                lineHeight: 1.5,
+                fontWeight: 650,
+              }}
+            >
+              {downloadNotice}
+            </p>
+          )}
         </section>
       )}
 

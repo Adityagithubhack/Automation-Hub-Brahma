@@ -149,7 +149,7 @@ export async function GET(request: NextRequest) {
         ? "brahma-live-voice-preview.mp4"
         : requestedStem === "music"
           ? "brahma-live-music-preview.wav"
-          : "final-video.mp4";
+          : "brahma-final-video.mp4";
 
     if (requestedStem === "voice") {
       mediaPath = path.join(
@@ -230,11 +230,17 @@ export async function GET(request: NextRequest) {
 
     const range = request.headers.get("range");
 
+    const downloadRequested =
+      request.nextUrl.searchParams.get("download") === "1";
+
     const commonHeaders = {
       "Content-Type": contentType,
       "Accept-Ranges": "bytes",
       "Content-Disposition":
-        "inline; filename=" + downloadName,
+        (downloadRequested ? "attachment" : "inline") +
+        '; filename="' +
+        downloadName +
+        '"',
       "Cache-Control": "private, no-store",
     };
 
