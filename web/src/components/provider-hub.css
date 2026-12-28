@@ -202,3 +202,26 @@
   .phRoutingGrid { grid-template-columns:1fr; }
   .phHeroButton { min-height:44px; }
 }
+
+/* Mobile compact (<=820px): desktop unchanged */
+@media (max-width: 820px) {
+  .phHero { padding: 16px 14px; margin-bottom: 14px; border-radius: 16px; gap: 14px; }
+  .phHero h2 { font-size: 20px; }
+  .phHero p { font-size: 13px; }
+  .phHeroStatus { min-width: 0; padding: 12px; }
+  .phHeading h2 { font-size: 20px; }
+  .phCard { padding: 14px; border-radius: 16px; }
+  .phGrid { gap: 10px; }
+  .phRouting { margin: 14px 0 2px; padding: 14px; border-radius: 16px; }
+  .phRouting h3 { font-size: 15px; }
+  .phRouting > p { font-size: 12.5px; margin-bottom: 12px; }
+  .phRoutingRow { padding: 10px; }
+  .phRoutingRow select { min-height: 44px; }
+  .phSetupNotice { padding: 14px 14px 14px 54px; margin: 12px 0 14px; }
+  .phSetupCopy strong { font-size: 15px; }
+  .phSetupCopy p { font-size: 12.5px; }
+  .phToolbar { margin: 14px 0; gap: 10px; }
+  .phSectionHeading { margin: 16px 0 10px; }
+  .phTasks { margin: 12px 0 8px; min-height: 0; }
+  .phAccount { margin: 6px 0 12px; }
+}

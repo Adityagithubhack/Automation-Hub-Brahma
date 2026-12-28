@@ -1122,6 +1122,8 @@ export default function VideoExplorer() {
     useState(false);
   const [playerTheater, setPlayerTheater] =
     useState(false);
+  const [playerPseudoFullscreen, setPlayerPseudoFullscreen] =
+    useState(false);
   const [playerToolsOpen, setPlayerToolsOpen] =
     useState(false);
   const [playerSleepMinutes, setPlayerSleepMinutes] =
@@ -1705,14 +1707,31 @@ export default function VideoExplorer() {
     const viewport = playerViewportRef.current;
     if (!viewport) return;
 
+    if (playerPseudoFullscreen) {
+      setPlayerPseudoFullscreen(false);
+      return;
+    }
+
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
+        return;
+      }
+      // iPhone Safari has no element fullscreen for divs/iframes, so
+      // fall back to an in-app fullscreen overlay that always works.
+      const iframe = viewport.querySelector("iframe");
+      const target = (iframe ?? viewport) as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (target.requestFullscreen) {
+        await target.requestFullscreen();
+      } else if (target.webkitRequestFullscreen) {
+        await target.webkitRequestFullscreen();
       } else {
-        await viewport.requestFullscreen();
+        setPlayerPseudoFullscreen(true);
       }
     } catch {
-      // Browser may require another direct user gesture.
+      setPlayerPseudoFullscreen(true);
     }
   }
 
@@ -3407,6 +3426,7 @@ export default function VideoExplorer() {
       {selectedVideo && (
         <section
           id="brahma-video-player"
+          className="vePlayerSection"
           style={{
             marginTop: "22px",
             padding: "16px",
@@ -3422,6 +3442,7 @@ export default function VideoExplorer() {
           {!playerControlsLocked && (
           <button
             type="button"
+            className="veClosePlayer"
             aria-label="Close video player"
             title="Close player"
             onClick={() => {
@@ -3435,6 +3456,7 @@ export default function VideoExplorer() {
               updateExplorerSleepTimer(0);
               setPlayerToolsOpen(false);
               setPlayerTheater(false);
+              setPlayerPseudoFullscreen(false);
               unlockExplorerControls();
               setSelectedVideo(null);
               setCopied(false);
@@ -3480,6 +3502,7 @@ export default function VideoExplorer() {
 
           <div
             ref={playerViewportRef}
+            className={playerPseudoFullscreen ? "veViewport vePseudoFullscreen" : "veViewport"}
             style={{
               position: "relative",
               width: "100%",
@@ -3501,6 +3524,16 @@ export default function VideoExplorer() {
                 height: "100%",
               }}
             />
+
+            {playerPseudoFullscreen && (
+              <button
+                type="button"
+                className="veExitFullscreen"
+                onClick={() => setPlayerPseudoFullscreen(false)}
+              >
+                ✕ Exit fullscreen
+              </button>
+            )}
 
             {playerControlsLocked && (
               <div
@@ -3550,6 +3583,7 @@ export default function VideoExplorer() {
           </div>
 
           <div
+            className="vePlayerTools"
             aria-label="Player tools"
             style={{
               display: "flex",
@@ -3637,10 +3671,10 @@ export default function VideoExplorer() {
                 onClick={() => void openExplorerFullscreen()}
                 style={{ padding: "8px 11px", borderRadius: "9px" }}
               >
-                ⛶ Fullscreen
+                ⛶ {playerPseudoFullscreen ? "Exit fullscreen" : "Fullscreen"}
               </button>
 
-              <div style={{ position: "relative" }}>
+              <div className="veSettingsWrap" style={{ position: "relative" }}>
                 <button
                   type="button"
                   className="secondaryButton"
@@ -3653,6 +3687,7 @@ export default function VideoExplorer() {
 
                 {playerToolsOpen && (
                   <div
+                    className="veSettingsPanel"
                     style={{
                       position: "absolute",
                       right: 0,
