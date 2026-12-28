@@ -7918,46 +7918,6 @@ export default function YouTubeAIStudioProjectPage() {
                 Your browser does not support video playback.
               </video>
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: "10px",
-                  flexWrap: "wrap",
-                  marginTop: "14px",
-                }}
-              >
-                <a
-                  className="primaryButton"
-                  href={`/api/youtube/ai-studio/video-file?jobId=${encodeURIComponent(
-                    videoRenderResult.jobId
-                  )}&download=1`}
-                  download="brahma-final-video.mp4"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: "11px 16px",
-                    borderRadius: "10px",
-                    textDecoration: "none",
-                    fontWeight: 850,
-                  }}
-                >
-                  ⬇ Download video
-                </a>
-              </div>
-
-              <p
-                style={{
-                  marginTop: "8px",
-                  opacity: 0.7,
-                  fontSize: "12px",
-                }}
-              >
-                Saves the final MP4 to your device. On iPhone it
-                downloads to Files — open it there to save it to
-                Photos.
-              </p>
-
               {bgmResult?.bgm.enabled !== false && (
                 <audio
                   ref={liveMixMusicRef}
