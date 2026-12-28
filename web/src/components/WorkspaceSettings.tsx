@@ -388,7 +388,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
         </div>
       </div>
 
-      <div className={styles.saveBar}>
+      <div className={`${styles.saveBar} ${dirty ? styles.saveBarFloating : ""}`}>
         <span className={styles.note}>{dirty ? "You have unsaved workspace changes." : "Workspace preferences are up to date."}</span>
         <div className={styles.actions}>
           <button type="button" className={styles.secondary} disabled={!dirty || saving} onClick={() => setDraft(saved)}>Discard</button>
