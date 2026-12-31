@@ -231,7 +231,7 @@ export async function GET(
         "scope"
       ) ?? "region";
 
-    const region = (
+    let region = (
       searchParams.get(
         "region"
       ) ?? "IN"
@@ -242,7 +242,7 @@ export async function GET(
         "category"
       );
 
-    const category =
+    let category =
       rawCategory &&
       rawCategory !== "0"
         ? rawCategory
@@ -250,13 +250,15 @@ export async function GET(
 
     if (
       scope !== "region" &&
-      scope !== "global"
+      scope !== "global" &&
+      scope !== "foryou"
     ) {
       return NextResponse.json(
         {
           error:
             "Invalid trends scope.",
           supportedScopes: [
+            "foryou",
             "region",
             "global",
           ],
@@ -455,6 +457,28 @@ export async function GET(
       account.refresh_token
     ) {
       await persistRefreshedToken();
+    }
+
+    if (scope === "foryou") {
+      // Personalise from the signed-in user's own channel: its country
+      // sets the chart region and its topic sets the category, so the
+      // feed differs per creator instead of being one generic chart.
+      try {
+        const chRes = await fetch(
+          "https://www.googleapis.com/youtube/v3/channels?part=snippet,topicDetails,brandingSettings&mine=true",
+          { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }
+        );
+        const chData = await chRes.json();
+        const ch = chData?.items?.[0];
+        const country = ch?.snippet?.country ?? ch?.brandingSettings?.channel?.country;
+        if (typeof country === "string" && /^[A-Z]{2}$/.test(country)) region = country;
+        const topics: string = (ch?.topicDetails?.topicCategories ?? []).join(" ").toLowerCase();
+        const topicMap: [string, string][] = [["music","10"],["video_game","20"],["gaming","20"],["entertainment","24"],["education","27"],["science","28"],["technology","28"],["how-to","26"],["lifestyle","26"],["society","22"],["film","1"],["vehicle","2"],["sport","17"],["travel","19"],["comedy","23"],["news","25"],["pet","15"],["food","26"],["fitness","17"]];
+        if (!category) {
+          const hit = topicMap.find(([k]) => topics.includes(k));
+          if (hit) category = hit[1];
+        }
+      } catch { /* fall back to default region chart */ }
     }
 
     let rawVideos: RawYouTubeVideo[] = [];
