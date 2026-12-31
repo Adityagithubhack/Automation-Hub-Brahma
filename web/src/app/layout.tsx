@@ -20,7 +20,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Brahma — Creator Workspace",
+  title: "Brahma \u2014 Creator Workspace",
   description: "Your YouTube creation and analytics workspace.",
 };
 
@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{var t=localStorage.getItem('brahma-theme-v1');if(t==='dark'){document.documentElement.dataset.brahmaTheme='dark';document.documentElement.style.colorScheme='dark';}else{document.documentElement.dataset.brahmaTheme='light';}}catch(e){}",
+              "try{var t=localStorage.getItem('brahma-theme-v1')==='light'?'light':'dark';document.documentElement.dataset.brahmaTheme=t;document.documentElement.style.colorScheme=t;}catch(e){document.documentElement.dataset.brahmaTheme='dark';document.documentElement.style.colorScheme='dark';}",
           }}
         />
         {children}

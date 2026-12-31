@@ -86,18 +86,20 @@ export function readCachedWorkspacePreferences() {
   }
 }
 
-/* ===== Theme (light / dark), stored on this device ===== */
+/* ===== Theme (light / dark), stored on this device =====
+   Brahma opens in dark mode by default. Only an explicit saved
+   choice of light keeps the app in light mode. */
 export const BRAHMA_THEME_KEY = "brahma-theme-v1";
 export type BrahmaTheme = "light" | "dark";
 
 export function readBrahmaTheme(): BrahmaTheme {
-  if (typeof window === "undefined") return "light";
+  if (typeof window === "undefined") return "dark";
   try {
-    return window.localStorage.getItem(BRAHMA_THEME_KEY) === "dark"
-      ? "dark"
-      : "light";
+    return window.localStorage.getItem(BRAHMA_THEME_KEY) === "light"
+      ? "light"
+      : "dark";
   } catch {
-    return "light";
+    return "dark";
   }
 }
 
