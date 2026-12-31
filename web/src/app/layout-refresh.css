@@ -500,3 +500,36 @@
   .mainContent .trendRegionPicker::-webkit-scrollbar { display: none; }
   .mainContent .trendRegionPicker > * { flex: 0 0 auto; }
 }
+
+/* ---------- Public homepage nav: fixed, not sticky ----------
+   .publicHome keeps overflow:hidden from public-home.css (its stylesheet
+   loads after this one at equal specificity, and overflow-x:clip alone
+   still left overflow-y:hidden), so the wrapper is a scroll box and a
+   sticky nav scrolls away with the page. Fixed positioning is immune
+   to ancestor overflow; top padding on the wrapper reserves its space. */
+html body .publicHome { padding-top: 88px; }
+html body .publicHome .publicNav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  width: 100%;
+  margin: 0;
+  padding-inline: max(32px, calc((100% - 1200px) / 2));
+  background: color-mix(in srgb, #ffffff 84%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+html[data-brahma-theme="dark"] body .publicHome .publicNav {
+  background: color-mix(in srgb, #070b16 82%, transparent);
+}
+html body .publicHome .publicFeatures { scroll-margin-top: 84px; }
+@media (min-width: 901px) {
+  html body .publicHome { padding-top: 72px; }
+}
+@media (max-width: 620px) {
+  html body .publicHome { padding-top: 72px; }
+  html body .publicHome .publicNav { padding-inline: 18px; }
+  html body .publicHome .publicFeatures { scroll-margin-top: 80px; }
+}
