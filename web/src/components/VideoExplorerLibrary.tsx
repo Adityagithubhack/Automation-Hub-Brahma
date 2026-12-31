@@ -575,6 +575,7 @@ export default function VideoExplorerLibrary({
       </div>
 
       <div
+        className="veLibraryChips"
         style={{
           display: "flex",
           gap: "8px",
@@ -752,7 +753,9 @@ export default function VideoExplorerLibrary({
                     className={
                       view === "history"
                         ? "libraryThumbHistory"
-                        : undefined
+                        : isShort(item)
+                          ? "veLibraryThumbShort"
+                          : "veLibraryThumb"
                     }
                     style={{
                       position:
