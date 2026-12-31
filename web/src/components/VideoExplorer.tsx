@@ -1103,6 +1103,8 @@ export default function VideoExplorer() {
     useRef<number | null>(null);
   const playerLockPromptTimerRef =
     useRef<number | null>(null);
+  const playerChromeTimerRef =
+    useRef<number | null>(null);
   const playerLoopRef = useRef(false);
 
   const [playerIsPlaying, setPlayerIsPlaying] =
@@ -1170,6 +1172,33 @@ export default function VideoExplorer() {
   }, [playerPseudoFullscreen]);
   const [playerToolsOpen, setPlayerToolsOpen] =
     useState(false);
+  // Fullscreen/theater chrome (Settings, Lock, Exit, Close) shows
+  // for 1s, then fades; tapping the video brings it back for 1s.
+  const [playerChromeVisible, setPlayerChromeVisible] =
+    useState(true);
+  const playerImmersive =
+    playerPseudoFullscreen || playerNativeFullscreen || playerTheater;
+  useEffect(() => {
+    if (playerChromeTimerRef.current !== null) {
+      window.clearTimeout(playerChromeTimerRef.current);
+      playerChromeTimerRef.current = null;
+    }
+    if (!playerImmersive || playerToolsOpen || playerControlsLocked) {
+      setPlayerChromeVisible(true);
+      return;
+    }
+    setPlayerChromeVisible(true);
+    playerChromeTimerRef.current = window.setTimeout(() => {
+      setPlayerChromeVisible(false);
+      playerChromeTimerRef.current = null;
+    }, 1000);
+    return () => {
+      if (playerChromeTimerRef.current !== null) {
+        window.clearTimeout(playerChromeTimerRef.current);
+        playerChromeTimerRef.current = null;
+      }
+    };
+  }, [playerImmersive, playerToolsOpen, playerControlsLocked]);
   const [playerSleepMinutes, setPlayerSleepMinutes] =
     useState(0);
   const [availablePlaybackRates, setAvailablePlaybackRates] =
@@ -1712,6 +1741,17 @@ export default function VideoExplorer() {
     playerLockPromptTimerRef.current = window.setTimeout(() => {
       setPlayerLockPromptVisible(false);
       playerLockPromptTimerRef.current = null;
+    }, 1000);
+  }
+
+  function showPlayerChrome() {
+    if (playerChromeTimerRef.current !== null) {
+      window.clearTimeout(playerChromeTimerRef.current);
+    }
+    setPlayerChromeVisible(true);
+    playerChromeTimerRef.current = window.setTimeout(() => {
+      setPlayerChromeVisible(false);
+      playerChromeTimerRef.current = null;
     }, 1000);
   }
 
@@ -3550,6 +3590,9 @@ export default function VideoExplorer() {
               top: "27px",
               right: "27px",
               zIndex: 10,
+              opacity: playerTheater && !playerChromeVisible && !playerToolsOpen ? 0 : 1,
+              pointerEvents: playerTheater && !playerChromeVisible && !playerToolsOpen ? "none" : "auto",
+              transition: "opacity 300ms ease",
               display: "inline-flex",
               alignItems: "center",
               gap: "7px",
@@ -3603,39 +3646,124 @@ export default function VideoExplorer() {
                 type="button"
                 className="veExitFullscreen"
                 onClick={() => void exitExplorerFullscreen()}
+                style={{
+                  opacity: playerChromeVisible || playerToolsOpen ? 1 : 0,
+                  pointerEvents: playerChromeVisible || playerToolsOpen ? "auto" : "none",
+                  transition: "opacity 300ms ease",
+                }}
               >
                 ✕ Exit fullscreen
               </button>
             )}
 
-            {(playerPseudoFullscreen || playerNativeFullscreen || playerTheater) && !playerControlsLocked && (
-              <button
-                type="button"
-                className="veLockOverlay"
-                aria-label="Lock player controls"
-                title="Lock player controls"
-                onClick={lockExplorerControls}
+            {playerImmersive && !playerControlsLocked && (
+              <div
                 style={{
                   position: "absolute",
                   top: "calc(12px + env(safe-area-inset-top))",
                   left: "calc(12px + env(safe-area-inset-left))",
-                  zIndex: 60,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  minHeight: "40px",
-                  padding: "8px 14px",
-                  borderRadius: "999px",
-                  border: "1px solid rgba(255,255,255,0.35)",
-                  color: "#ffffff",
-                  background: "rgba(15,23,42,0.88)",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  whiteSpace: "nowrap",
-                  cursor: "pointer",
+                  zIndex: 70,
+                  display: "flex",
+                  gap: "8px",
+                  opacity: playerChromeVisible || playerToolsOpen ? 1 : 0,
+                  pointerEvents: playerChromeVisible || playerToolsOpen ? "auto" : "none",
+                  transition: "opacity 300ms ease",
                 }}
               >
-                🔒 Lock
-              </button>
+                <button
+                  type="button"
+                  aria-label="Player settings"
+                  aria-expanded={playerToolsOpen}
+                  onClick={() => setPlayerToolsOpen((current) => !current)}
+                  style={{
+                    display: "inline-flex", alignItems: "center", minHeight: "40px",
+                    padding: "8px 14px", borderRadius: "999px",
+                    border: "1px solid rgba(255,255,255,0.35)", color: "#ffffff",
+                    background: "rgba(15,23,42,0.88)", fontSize: "13px",
+                    fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer",
+                  }}
+                >
+                  ⚙ Settings
+                </button>
+                <button
+                  type="button"
+                  className="veLockOverlay"
+                  aria-label="Lock player controls"
+                  title="Lock player controls"
+                  onClick={lockExplorerControls}
+                  style={{
+                    display: "inline-flex", alignItems: "center", minHeight: "40px",
+                    padding: "8px 14px", borderRadius: "999px",
+                    border: "1px solid rgba(255,255,255,0.35)", color: "#ffffff",
+                    background: "rgba(15,23,42,0.88)", fontSize: "13px",
+                    fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer",
+                  }}
+                >
+                  🔒 Lock
+                </button>
+              </div>
+            )}
+
+            {playerImmersive && playerToolsOpen && !playerControlsLocked && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "calc(60px + env(safe-area-inset-top))",
+                  left: "calc(12px + env(safe-area-inset-left))",
+                  zIndex: 80,
+                  width: "min(290px, calc(100vw - 24px))",
+                  maxHeight: "calc(100% - 84px)",
+                  overflowY: "auto",
+                  padding: "13px",
+                  borderRadius: "14px",
+                  border: "1px solid rgba(255,255,255,0.2)",
+                  color: "#ffffff",
+                  background: "rgba(15,23,42,0.94)",
+                  boxShadow: "0 18px 48px rgba(0,0,0,0.4)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                  <span style={{ fontSize: "13px", fontWeight: 900 }}>Player settings</span>
+                  <button type="button" aria-label="Close player settings" onClick={() => setPlayerToolsOpen(false)} style={{ width: "32px", height: "32px", borderRadius: "999px", border: "1px solid rgba(255,255,255,0.3)", background: "transparent", color: "#ffffff", fontWeight: 900, cursor: "pointer", lineHeight: 1 }}>✕</button>
+                </div>
+                <label style={{ display: "grid", gap: "6px", marginTop: "12px", fontSize: "12px", fontWeight: 800 }}>
+                  Playback speed
+                  <select value={playerRate} onChange={(event) => updateExplorerPlaybackRate(Number(event.target.value))} style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(255,255,255,0.3)", background: "#1e293b", color: "#ffffff" }}>
+                    {availablePlaybackRates.map((rate) => (
+                      <option value={rate} key={rate}>{rate === 1 ? "Normal" : `${rate}×`}</option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ display: "grid", gap: "6px", marginTop: "12px", fontSize: "12px", fontWeight: 800 }}>
+                  Sleep timer
+                  <select value={playerSleepMinutes} onChange={(event) => updateExplorerSleepTimer(Number(event.target.value))} style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(255,255,255,0.3)", background: "#1e293b", color: "#ffffff" }}>
+                    <option value={0}>Off</option>
+                    <option value={15}>15 minutes</option>
+                    <option value={30}>30 minutes</option>
+                    <option value={45}>45 minutes</option>
+                    <option value={60}>60 minutes</option>
+                  </select>
+                </label>
+                <button type="button" onClick={lockExplorerControls} style={{ width: "100%", marginTop: "12px", padding: "10px 11px", border: "1px solid rgba(255,255,255,0.3)", borderRadius: "9px", color: "#ffffff", background: "rgba(255,255,255,0.08)", textAlign: "left", fontWeight: 850, cursor: "pointer" }}>
+                  🔒 Lock player controls
+                </button>
+              </div>
+            )}
+
+            {playerImmersive && !playerControlsLocked && !playerChromeVisible && !playerToolsOpen && (
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label="Show player controls"
+                onClick={showPlayerChrome}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    showPlayerChrome();
+                  }
+                }}
+                style={{ position: "absolute", inset: 0, zIndex: 55, background: "transparent", cursor: "default" }}
+              />
             )}
 
             {playerControlsLocked && (
@@ -3794,7 +3922,7 @@ export default function VideoExplorer() {
                   ⚙ Settings
                 </button>
 
-                {playerToolsOpen && (
+                {playerToolsOpen && !playerImmersive && (
                   <div
                     className="veSettingsPanel"
                     style={{
