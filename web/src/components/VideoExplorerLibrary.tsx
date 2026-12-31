@@ -464,6 +464,7 @@ export default function VideoExplorerLibrary({
               <button
                 key={id}
                 type="button"
+                className={`explorerViewTab ${active ? "active" : ""}`}
                 onClick={() =>
                   onNavigate(id)
                 }

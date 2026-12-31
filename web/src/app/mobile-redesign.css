@@ -983,3 +983,42 @@ body:has(.workspaceLoading) .brahmaThemeFloating { display: none; }
   html body .mainContent .analyticsPeriodControls { flex-wrap: wrap; min-width: 0; }
   html body .mainContent .videoFilterGrid > * { min-width: 0; }
 }
+
+/* Control contrast both themes: no button blends into background */
+html body .mainContent :where(.growthViewTab, .explorerViewTab):not(.active) {
+  color: var(--text) !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  opacity: .92;
+}
+html body .mainContent :where(.growthViewTab, .explorerViewTab).active {
+  color: #fff !important; border: 1px solid transparent !important;
+}
+html body .mainContent .growthViewTabs {
+  background: var(--surface) !important; border-color: var(--border) !important;
+}
+@media (max-width: 820px) {
+  html body .mainContent .growthViewTabs {
+    width: 100% !important; box-sizing: border-box; flex-wrap: nowrap !important;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  html body .mainContent .growthViewTabs::-webkit-scrollbar { display: none; }
+  html body .mainContent .growthViewTab {
+    flex: 0 0 auto; min-height: 42px; white-space: nowrap; font-size: 13px !important;
+  }
+  /* Every tappable control: visible surface + border in both themes */
+  html body .mainContent :where(
+    .secondaryButton, .analyticsTab, .analyticsPeriodButton,
+    .trendScopeButtons button, .phFilters button, .ca-tab:not(.active),
+    .ca-chip:not(.active), .mLibraryBar button:not(.activeScopeButton)
+  ) {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+  }
+  html[data-brahma-theme="dark"] body .mainContent :where(
+    .secondaryButton, .analyticsTab, .analyticsPeriodButton,
+    .trendScopeButtons button, .phFilters button
+  ) { background: #16213a !important; border-color: rgba(148,163,184,.35) !important; }
+  html body .mainContent :where(button:disabled) { opacity: .55; }
+}

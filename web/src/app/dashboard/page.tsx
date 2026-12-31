@@ -6369,6 +6369,7 @@ export default function Home() {
                 </section>
 
                                   <div
+                  className="growthViewTabs"
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -6409,6 +6410,7 @@ export default function Home() {
                       <button
                         key={item.id}
                         type="button"
+                        className={`growthViewTab ${active ? "active" : ""}`}
                         onClick={() =>
                           setGrowthView(
                             item.id as
