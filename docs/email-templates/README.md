@@ -1,0 +1,43 @@
+# Brahma auth email templates
+
+These emails are sent by Supabase Auth, not by this repo. The live templates
+live in the Supabase dashboard, so editing these files alone does not change
+any sent email. Keep this folder as the source of truth and paste each file
+into the dashboard whenever it changes.
+
+## Where to paste
+
+Supabase dashboard → project → **Authentication → Emails** (Email Templates).
+For each template below, open it, replace the body with the file contents,
+keep the subject shown, and save.
+
+| Dashboard template | File | Subject |
+| --- | --- | --- |
+| Confirm signup | `confirm-signup.html` | Confirm your email for Brahma |
+| Invite user | `invite.html` | You are invited to Brahma |
+| Magic link or OTP | `magic-link.html` | Your Brahma sign-in code |
+| Change email address | `change-email.html` | Confirm your new email for Brahma |
+| Reset password | `reset-password.html` | Reset your Brahma password |
+| Reauthentication | `reauthentication.html` | Confirm it is you |
+| Password changed (security notification) | `password-changed.html` | Your password was changed |
+| Email address changed (security notification) | `email-changed.html` | Your email address was changed |
+
+Security notifications only send when switched on for the project
+(Authentication → Emails → security notifications). The password-changed
+notification is already on — that is the email that prompted this folder.
+
+## Notes
+
+- `{{ .ConfirmationURL }}`, `{{ .Token }}`, `{{ .NewEmail }}`, `{{ .OldEmail }}`
+  and `{{ .Email }}` are Supabase template variables. Keep them exactly as
+  written; do not replace them with real values.
+- Brahma's forgot-password flow uses a one-time code (`signInWithOtp`), so
+  the Magic link or OTP template shows the code large instead of a link.
+- Security notifications have no action link of their own, so
+  `password-changed.html` and `email-changed.html` link to Brahma's
+  forgot-password page and to support at automationhubbrahma@gmail.com.
+- If the dashboard editor is locked, the project is on the built-in email
+  service with template editing restricted; setting up custom SMTP (or a
+  paid plan) unlocks editing.
+- After saving, send a test: change a test account's password and confirm
+  the email arrives with the Reset button and support address.
