@@ -3584,7 +3584,7 @@ export default function VideoExplorer() {
                   cursor: "default",
                 }}
               >
-                {playerLockPromptVisible && (
+                {(
                   <button
                     type="button"
                     onClick={(event) => {
@@ -3602,7 +3602,7 @@ export default function VideoExplorer() {
                       cursor: "pointer",
                     }}
                   >
-                    🔓 Unlock controls
+                    🔒 Locked — tap to unlock
                   </button>
                 )}
               </div>
@@ -3613,7 +3613,6 @@ export default function VideoExplorer() {
             className="vePlayerTools"
             aria-label="Player tools"
             style={{
-              display: "flex",
               alignItems: "center",
               gap: "8px",
               marginTop: "12px",
@@ -3623,7 +3622,7 @@ export default function VideoExplorer() {
               flexWrap: "wrap",
               position: "relative",
               overflow: "visible",
-              opacity: playerControlsLocked ? 0 : 1,
+              display: playerControlsLocked ? "none" : "flex",
               pointerEvents: playerControlsLocked ? "none" : "auto",
               transition: "opacity 160ms ease",
             }}
