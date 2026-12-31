@@ -34,6 +34,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const frameRefs = useRef<Map<number, HTMLIFrameElement>>(new Map());
   const [muted, setMuted] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [quality, setQuality] = useState("large");
   const loadMoreBusy = useRef(false);
   const exhaustedRef = useRef(false);
 
@@ -61,10 +63,39 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       });
   }, [active, videos.length, onLoadMore]);
 
-  function command(index: number, func: string) {
+  function command(index: number, func: string, args: unknown[] = []) {
     const frame = frameRefs.current.get(index);
-    frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args: [] }), "*");
+    frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), "*");
   }
+
+  // Adaptive quality: slow connection starts light so the Short plays
+  // immediately, then quality steps up automatically as the network allows.
+  useEffect(() => {
+    type NetInfo = { effectiveType?: string; downlink?: number; saveData?: boolean; addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
+    const connection = (navigator as Navigator & { connection?: NetInfo }).connection;
+    function pick() {
+      const type = connection?.effectiveType ?? "";
+      const downlink = connection?.downlink ?? 10;
+      if (connection?.saveData || type === "slow-2g" || type === "2g" || downlink < 0.7) setQuality("small");
+      else if (type === "3g" || downlink < 1.8) setQuality("medium");
+      else if (downlink < 5) setQuality("large");
+      else setQuality("hd720");
+    }
+    pick();
+    connection?.addEventListener?.("change", pick);
+    return () => connection?.removeEventListener?.("change", pick);
+  }, []);
+
+  // Warm the connection so the first/next Short starts faster.
+  useEffect(() => {
+    ["https://www.youtube-nocookie.com", "https://i.ytimg.com"].forEach((href) => {
+      if (document.querySelector(`link[rel="preconnect"][href="${href}"]`)) return;
+      const link = document.createElement("link");
+      link.rel = "preconnect";
+      link.href = href;
+      document.head.appendChild(link);
+    });
+  }, []);
 
   // Preloaded neighbours stay paused+muted; the active Short plays with sound.
   useEffect(() => {
@@ -73,8 +104,9 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       timers.push(window.setTimeout(() => {
         frameRefs.current.forEach((_frame, index) => {
           if (index === active) {
+            command(index, "setPlaybackQuality", [quality]);
             command(index, muted ? "mute" : "unMute");
-            command(index, "playVideo");
+            command(index, paused ? "pauseVideo" : "playVideo");
           } else {
             command(index, "pauseVideo");
             command(index, "mute");
@@ -83,7 +115,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       }, delay));
     });
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [active, muted, videos]);
+  }, [active, muted, paused, quality, videos]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -93,6 +125,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     return () => { document.body.style.overflow = prevOverflow; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => { setPaused(false); }, [active]);
 
   useEffect(() => {
     const video = videos[active];
@@ -121,12 +155,15 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
 
   function handleScroll() {
     const el = scrollRef.current;
-    if (!el || el.clientHeight === 0) return;
-    if (scrollTimer.current) window.clearTimeout(scrollTimer.current);
-    scrollTimer.current = window.setTimeout(() => {
+    if (!el || el.clientHeight === 0 || scrollTimer.current) return;
+    scrollTimer.current = window.requestAnimationFrame(() => {
+      scrollTimer.current = null;
       const index = Math.round(el.scrollTop / el.clientHeight);
-      setActive(Math.min(Math.max(index, 0), videos.length - 1));
-    }, 80);
+      setActive((current) => {
+        const next = Math.min(Math.max(index, 0), videos.length - 1);
+        return next === current ? current : next;
+      });
+    });
   }
 
   async function submitSearch(event: React.FormEvent) {
@@ -178,29 +215,46 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       <div className="shortsFeedScroll" ref={scrollRef} onScroll={handleScroll}>
         {videos.map((video, index) => (
           <section key={`${video.id}-${index}`} className="shortsFeedItem">
-            {/* Thumbnail sits behind the player so there is never a black wait. */}
-            {/* eslint-disable-next-line @next/next/no-img-element -- YouTube CDN thumbnail */}
-            <img className="shortsFeedThumb" src={video.thumbnail} alt="" />
-            {Math.abs(index - active) <= 1 && (
-              <iframe
-                ref={(el) => { if (el) frameRefs.current.set(index, el); else frameRefs.current.delete(index); }}
-                className="shortsFeedFrame"
-                style={{ position: "absolute", inset: 0, margin: "0 auto" }}
-                src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&loop=1&playlist=${video.id}&enablejsapi=1&controls=0&modestbranding=1`}
-                title={video.title}
-                allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
+            <div className="shortsFeedStage">
+              {/* Light thumbnail behind the player: instant picture, no black wait. */}
+              {/* eslint-disable-next-line @next/next/no-img-element -- YouTube CDN thumbnail */}
+              <img
+                className="shortsFeedThumb"
+                src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
+                alt=""
+                loading={Math.abs(index - active) <= 2 ? "eager" : "lazy"}
+                decoding="async"
               />
-            )}
-            <div className="shortsFeedMeta">
-              <strong>{video.channelTitle}</strong>
-              <span>{video.title}</span>
-            </div>
-            <div className="shortsFeedActions">
-              <button type="button" onClick={() => setMuted((v) => !v)} aria-label={muted ? "Unmute Short" : "Mute Short"}>{muted ? "🔇" : "🔊"}<small>{muted ? "Unmute" : "Mute"}</small></button>
-              <button type="button" onClick={() => onSave(video)} aria-label="Save Short">{savedIds.has(video.id) ? "★" : "☆"}<small>Save</small></button>
-              <button type="button" onClick={() => void share(video)} aria-label="Share Short">↗<small>Share</small></button>
-              <a href={`https://www.youtube.com/shorts/${video.id}`} target="_blank" rel="noreferrer" aria-label="Open on YouTube">▶<small>YouTube</small></a>
+              {index >= active - 1 && index <= active + 2 && (
+                <iframe
+                  ref={(el) => { if (el) frameRefs.current.set(index, el); else frameRefs.current.delete(index); }}
+                  className="shortsFeedFrame"
+                  src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&loop=1&playlist=${video.id}&enablejsapi=1&controls=0&modestbranding=1`}
+                  title={video.title}
+                  allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              )}
+              {index === active && (
+                <button
+                  type="button"
+                  className="shortsFeedTapLayer"
+                  aria-label={paused ? "Play Short" : "Pause Short"}
+                  onClick={() => setPaused((v) => !v)}
+                >
+                  {paused && <span className="shortsFeedPausedIcon">▶</span>}
+                </button>
+              )}
+              <div className="shortsFeedMeta">
+                <strong>{video.channelTitle}</strong>
+                <span>{video.title}</span>
+              </div>
+              <div className="shortsFeedActions">
+                <button type="button" onClick={() => setMuted((v) => !v)} aria-label={muted ? "Unmute Short" : "Mute Short"}>{muted ? "🔇" : "🔊"}<small>{muted ? "Unmute" : "Mute"}</small></button>
+                <button type="button" onClick={() => onSave(video)} aria-label="Save Short">{savedIds.has(video.id) ? "★" : "☆"}<small>Save</small></button>
+                <button type="button" onClick={() => void share(video)} aria-label="Share Short">↗<small>Share</small></button>
+                <a href={`https://www.youtube.com/shorts/${video.id}`} target="_blank" rel="noreferrer" aria-label="Open on YouTube">▶<small>YouTube</small></a>
+              </div>
             </div>
           </section>
         ))}
