@@ -2070,9 +2070,9 @@ html body .mainContent .vePseudoFullscreen .veExitFullscreen,
    player shrinks to a fixed miniplayer instead of unmounting. */
 html body .mainContent .veMiniMode {
   position: fixed !important;
-  right: 12px !important;
-  bottom: calc(96px + env(safe-area-inset-bottom)) !important;
-  width: min(340px, calc(100vw - 24px)) !important;
+  right: 12px;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  width: min(340px, calc(100vw - 24px));
   z-index: 900 !important;
   padding: 8px !important;
   margin: 0 !important;
@@ -2082,8 +2082,8 @@ html body .mainContent .veMiniMode {
 }
 @media (min-width: 821px) {
   html body .mainContent .veMiniMode {
-    right: 20px !important;
-    bottom: 20px !important;
+    right: 20px;
+    bottom: 20px;
   }
 }
 html body .mainContent .veMiniMode > *:not(.vePlayerSection) { display: none !important; }

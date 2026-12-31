@@ -14259,7 +14259,7 @@ export default function Home() {
                         top: "calc(100% + 8px)",
                         left: 0,
                         zIndex: 40,
-                        width: "220px",
+                        width: "min(220px, calc(100vw - 32px))",
                         padding: "7px",
                         borderRadius: "13px",
                         border:
@@ -14345,7 +14345,7 @@ export default function Home() {
                         top: "calc(100% + 6px)",
                         left: 0,
                         zIndex: 35,
-                        width: "220px",
+                        width: "min(220px, calc(100vw - 32px))",
                         color: "#b91c1c",
                         fontSize: "10px",
                         lineHeight: 1.35,

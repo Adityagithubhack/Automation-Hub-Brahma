@@ -6099,6 +6099,7 @@ canvas {
   /* Account menu opens upward on desktop (sidebar bottom); on mobile the
      sidebar is a sticky top bar, so upward would push it off-screen. */
   .accountMenu {
+    left: 12px; right: 12px; max-width: calc(100vw - 24px);
     top: calc(100% + 10px);
     bottom: auto;
     max-height: 70dvh;
@@ -6903,11 +6904,12 @@ html[data-brahma-theme="dark"] ::selection { background: rgba(99, 102, 241, 0.55
   .socialButton { min-height: 48px; border-radius: 12px; }
   /* Video Explorer settings sheet: roomy, tappable, never cut */
   .veSettingsPanel {
-    left: 12px !important; right: 12px !important;
+    left: 12px !important; right: 12px !important; width: auto !important; max-width: calc(100vw - 24px);
     bottom: calc(88px + env(safe-area-inset-bottom)) !important;
     max-height: 66dvh; padding: 18px !important; border-radius: 20px !important;
   }
   .veSettingsPanel select, .veSettingsPanel button { min-height: 46px; }
+  .veCopyMenu { position: fixed !important; left: 12px !important; right: 12px !important; bottom: calc(88px + env(safe-area-inset-bottom)) !important; width: auto !important; max-width: calc(100vw - 24px); z-index: 90 !important; }
   .vePlayerTools { flex-wrap: wrap !important; }
   .vePlayerTools > * { flex: 1 1 auto; }
   .brahmaThemeOption { min-height: 42px; }
