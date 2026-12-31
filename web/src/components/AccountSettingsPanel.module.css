@@ -399,3 +399,20 @@
   .formGrid, .passwordGrid, .grid { grid-template-columns: 1fr !important; }
   .actions button { min-height: 44px; flex: 1; }
 }
+
+/* ===== Mobile redesign + dark surfaces ===== */
+:global(html[data-brahma-theme="dark"]) .shell,
+:global(html[data-brahma-theme="dark"]) .panel,
+:global(html[data-brahma-theme="dark"]) .securityPanel {
+  background: #121a2e !important; border-color: rgba(148,163,184,.18) !important; color: #f1f5f9;
+}
+:global(html[data-brahma-theme="dark"]) .identityCard { background: #0e1628 !important; border-color: rgba(148,163,184,.2); }
+:global(html[data-brahma-theme="dark"]) .refresh,
+:global(html[data-brahma-theme="dark"]) .secondary { background: #16213a; color: #e2e8f0; border-color: rgba(148,163,184,.3); }
+@media (max-width: 820px) {
+  .shell { padding: 16px; border-radius: 18px; gap: 14px; }
+  .heading h2 { font-size: 17px !important; }
+  .heading p, .description { font-size: 13.5px; }
+  .identityCard { padding: 14px; border-radius: 16px; flex-wrap: wrap; }
+  .refresh, .primary, .secondary { min-height: 44px; border-radius: 13px; }
+}

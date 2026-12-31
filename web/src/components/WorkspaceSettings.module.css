@@ -454,3 +454,28 @@
 @media (max-width: 820px) {
   .saveBarFloating { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
+
+/* ===== Mobile redesign: grouped settings list + dark surfaces ===== */
+:global(html[data-brahma-theme="dark"]) .hero,
+:global(html[data-brahma-theme="dark"]) .panel,
+:global(html[data-brahma-theme="dark"]) .saveBar {
+  background: #121a2e !important; border-color: rgba(148,163,184,.18) !important; color: #f1f5f9;
+}
+:global(html[data-brahma-theme="dark"]) .dangerPanel { background: rgba(220,38,38,.1) !important; border-color: rgba(220,38,38,.3) !important; color: #f1f5f9; }
+:global(html[data-brahma-theme="dark"]) .select { background: #0e1628; color: #f1f5f9; border-color: rgba(148,163,184,.35); }
+:global(html[data-brahma-theme="dark"]) .savedPill { color: #6ee7b7; background: rgba(16,185,129,.14); }
+:global(html[data-brahma-theme="dark"]) .setting span { color: #94a3b8; }
+@media (max-width: 820px) {
+  .shell { gap: 12px; }
+  .hero { padding: 18px 16px; border-radius: 20px; flex-direction: column; gap: 12px; }
+  .hero h1 { font-size: 21px !important; }
+  .hero p, .description, .note { font-size: 13.5px; }
+  .grid { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .panel, .dangerPanel { padding: 16px; border-radius: 18px; }
+  .panel h2, .dangerPanel h2 { font-size: 16px !important; }
+  .settingList { margin-top: 8px; }
+  .setting { min-height: 60px; padding: 12px 0; gap: 14px; }
+  .setting strong { font-size: 14px; }
+  .setting span { font-size: 12px; }
+  .select { min-width: 0; min-height: 46px; font-size: 14px; }
+}
