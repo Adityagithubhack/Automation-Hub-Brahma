@@ -715,3 +715,125 @@ body:has(.workspaceLoading) .brahmaThemeFloating { display: none; }
   }
   html body .mainContent .sectionHeading p { display: none !important; }
 }
+
+/* =========================================================
+   Mobile v4 (31 Dec screenshots): structural fixes.
+   Desktop equivalents first, then mobile layout.
+========================================================= */
+.greetingMobile { display: none; }
+.greetingAvatar { display: none; }
+.mCreateHint { margin: 8px 0 0; max-width: 780px; opacity: .76; line-height: 1.55; }
+.mCreateChips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.mCreateChips span {
+  padding: 6px 9px; border-radius: 999px;
+  background: rgba(37,99,235,.075); font-size: 12px; font-weight: 600;
+}
+.mProjectsBox {
+  margin: 13px 0 22px; padding: 13px;
+  border: 1px solid var(--border); border-radius: var(--radius-md, 14px);
+  background: var(--surface-subtle); color: var(--text-soft);
+  font-size: 11px; line-height: 1.6; min-width: 0;
+}
+.mProjectsHead h3 { margin: 0; }
+.mLibraryBar { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
+.mLibrarySearch {
+  position: relative; display: block; margin-left: auto;
+  min-width: 250px; max-width: 360px; flex: 1 1 260px;
+}
+.mProjectsListHead {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 12px; margin-top: 26px;
+}
+
+@media (max-width: 820px) {
+  /* No horizontal overflow anywhere inside the app */
+  html body .mainContent { overflow-x: clip; }
+  html body .mainContent * { min-width: 0; }
+  html body .mainContent img, html body .mainContent video { max-width: 100%; }
+
+  /* Greeting: Home only, compact name + channel header row */
+  html body .mainContent .topbar:not(.topbarOverview) { display: none; }
+  html body .mainContent .topbarOverview { margin: 0 0 12px; }
+  html body .greetingDesktop { display: none; }
+  html body .greetingMobile { display: inline; }
+  html body .greetingRow { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  html body .greetingAvatar {
+    display: block; width: 44px; height: 44px; flex: 0 0 auto;
+    border-radius: 50%; object-fit: cover;
+  }
+  html body .greetingText { min-width: 0; }
+  html body .mainContent .topbar h1 {
+    font-size: 17px !important; font-weight: 750; line-height: 1.3;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  html body .mainContent .activePlatformContext {
+    font-size: 12.5px; margin-top: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* Create: start directly, no hero, no repeated headings, no chips */
+  html body .mainContent .mStudioHero { display: none; }
+  html body .mainContent .mCreateLink { padding-bottom: 16px !important; }
+  html body .mainContent .mCreateLink h3 { font-size: 16px !important; margin: 0 !important; }
+  html body .mainContent .mCreateHint { display: none; }
+  html body .mainContent .mCreateChips { display: none; }
+  html body .mainContent .mCreateLink form { margin-top: 12px !important; }
+  html body .mainContent .mCreateLink form input { flex: 1 1 100% !important; min-height: 48px; }
+  html body .mainContent .mCreateLink form button { flex: 1 1 100% !important; min-width: 0 !important; min-height: 46px; }
+
+  /* Your projects: full width, chip rail, full-width search */
+  html body .mainContent .mProjectsBox {
+    padding: 0; margin: 0 0 8px; border: 0; background: transparent;
+    font-size: 13px; line-height: 1.5; color: var(--text);
+  }
+  html body .mainContent .mProjectsHead h3 { font-size: 16px !important; margin: 0 0 10px; }
+  html body .mainContent .mLibraryBar {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 0; align-items: center;
+  }
+  html body .mainContent .mLibraryBar > button,
+  html body .mainContent .mLibraryBar > div > button {
+    flex: 0 0 auto; min-height: 40px; padding: 8px 14px;
+    border-radius: 999px; font-size: 13px; white-space: nowrap;
+  }
+  html body .mainContent .mLibrarySearch {
+    order: 10; flex: 1 1 0; min-width: 0; max-width: none; margin-left: 0;
+  }
+  html body .mainContent .mLibrarySearch input { width: 100%; height: 46px; }
+  html body .mainContent .mLibraryRefresh {
+    order: 11; flex: 0 0 auto; min-height: 46px; border-radius: 12px;
+  }
+  html body .mainContent .mProjectsListHead { margin-top: 18px; }
+  html body .mainContent .mProjectsListHead .cardEyebrow { display: none; }
+  html body .mainContent .mProjectsListHead h3 { font-size: 15px !important; margin: 0 !important; }
+  html body .mainContent .studioProjectRail {
+    margin-inline: calc(-1 * var(--m-page-pad));
+    padding: 12px var(--m-page-pad) 8px !important;
+    gap: 12px !important; scrollbar-width: none;
+  }
+  html body .mainContent .studioProjectRail::-webkit-scrollbar { display: none; }
+  html body .mainContent .studioProjectCard {
+    flex: 0 0 84vw !important; min-width: 0 !important; max-width: 340px;
+  }
+
+  /* commentBox is trend meta only, never a page container */
+  html body .mainContent .commentBox { display: block; }
+  html body .mainContent .draftCard .commentBox {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.mLibraryChips { display: contents; }
+@media (max-width: 820px) {
+  html body .mainContent .mLibraryChips {
+    display: flex; flex: 1 1 100%; gap: 8px; flex-wrap: nowrap;
+    overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    margin-inline: calc(-1 * var(--m-page-pad));
+    padding: 2px var(--m-page-pad);
+  }
+  html body .mainContent .mLibraryChips::-webkit-scrollbar { display: none; }
+  html body .mainContent .mLibraryChips > button,
+  html body .mainContent .mLibraryChips > div { flex: 0 0 auto; }
+  html body .mainContent .mLibraryChips > div > button {
+    min-height: 40px; padding: 8px 14px; border-radius: 999px;
+    font-size: 13px; white-space: nowrap;
+  }
+}

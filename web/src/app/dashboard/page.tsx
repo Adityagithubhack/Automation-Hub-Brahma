@@ -6195,10 +6195,16 @@ export default function Home() {
               : ""
           }`}
         >
-          <div>
+          <div className="greetingRow">
+            {profileAvatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- signed profile picture URL, CSS-sized
+              <img className="greetingAvatar" src={profileAvatarUrl} alt="" />
+            ) : null}
+            <div className="greetingText">
             <span className="eyebrow">Automation workspace</span>
             <h1>
-              {profileName ? `Ready when you are, ${profileName}.` : "Ready when you are."}
+              <span className="greetingDesktop">{profileName ? `Ready when you are, ${profileName}.` : "Ready when you are."}</span>
+              <span className="greetingMobile">{profileName ? `Hi, ${profileName.split(" ")[0]}` : "Hi there"}</span>
             </h1>
 
             <p className="activePlatformContext">
@@ -6213,6 +6219,7 @@ export default function Home() {
                   }`
                 : ""}
             </p>
+            </div>
           </div>
 
         </header>
@@ -13843,7 +13850,7 @@ export default function Home() {
 
         {activeTab === "ai-studio" && (
           <section className="contentSection">
-            <div className="pageIntro brahmaPageHero">
+            <div className="pageIntro brahmaPageHero mStudioHero">
               <span className="cardEyebrow">YOUTUBE AI STUDIO</span>
               <h2>Create your next YouTube video</h2>
               <p>
@@ -13854,7 +13861,7 @@ export default function Home() {
             </div>
 
             <div
-              className="mFlatSection"
+              className="mFlatSection mCreateLink"
               style={{
                 padding: "24px",
                 marginBottom: "18px",
@@ -13875,18 +13882,8 @@ export default function Home() {
                 From a YouTube link
               </h3>
 
-              <p
-                style={{
-                  marginTop: "8px",
-                  marginBottom: 0,
-                  maxWidth: "780px",
-                  opacity: 0.76,
-                  lineHeight: 1.55,
-                }}
-              >
-                Paste a YouTube link and let Brahma build
-                a fresh, original production around its
-                topic.
+              <p className="mCreateHint">
+                Paste a link. Brahma builds an original video on its topic.
               </p>
 
               <form
@@ -13950,14 +13947,7 @@ export default function Home() {
                 </button>
               </form>
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: "8px",
-                  flexWrap: "wrap",
-                  marginTop: "14px",
-                }}
-              >
+              <div className="mCreateChips">
                 {[
                   "Video link",
                   "Topic analysis",
@@ -14112,33 +14102,13 @@ export default function Home() {
               )}
             </div>
 
-            <div
-              className="commentBox"
-              style={{ marginBottom: "22px" }}
-            >
-              <div>
-                <span className="cardEyebrow">
-                  CONTENT SOURCE
-                </span>
-
-                <h3 style={{ marginTop: "8px" }}>
-                  Your projects
-                </h3>
-
-                <p>
-                  Switch between Growth, Trends, References, My Script and Published Videos.
-                  Only projects from the selected library are shown below.
-                </p>
+            <div className="mProjectsBox">
+              <div className="mProjectsHead">
+                <h3>Your projects</h3>
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: "12px",
-                  marginTop: "18px",
-                  flexWrap: "wrap",
-                }}
-              >
+              <div className="mLibraryBar">
+              <div className="mLibraryChips">
                 <button
                   type="button"
                   className={
@@ -14387,16 +14357,8 @@ export default function Home() {
                   Published Videos
                 </button>
 
-                <label
-                  style={{
-                    position: "relative",
-                    display: "block",
-                    marginLeft: "auto",
-                    minWidth: "250px",
-                    maxWidth: "360px",
-                    flex: "1 1 260px",
-                  }}
-                >
+              </div>
+                <label className="mLibrarySearch">
                   <span
                     aria-hidden="true"
                     style={{
@@ -14446,7 +14408,7 @@ export default function Home() {
 
                 <button
                   type="button"
-                  className="secondaryButton"
+                  className="secondaryButton mLibraryRefresh"
                   disabled={savedProjectsLoading}
                   onClick={loadSavedYoutubeProjects}
                 >
@@ -14465,15 +14427,7 @@ export default function Home() {
                 </div>
               )}
 
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "12px",
-                  marginTop: "26px",
-                }}
-              >
+              <div className="mProjectsListHead">
                 <div>
                   <span className="cardEyebrow">
                     {aiStudioLibrarySource === "growth"
