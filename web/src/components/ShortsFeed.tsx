@@ -33,6 +33,25 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [message, setMessage] = useState("");
+  const [toast, setToast] = useState("");
+  const [pillVisible, setPillVisible] = useState(true);
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  const actualMutedRef = useRef(true);
+
+  // "My feed" pill: show briefly, then get out of the way.
+  useEffect(() => {
+    if (!feedPrompt) return;
+    setPillVisible(true);
+    const timer = window.setTimeout(() => setPillVisible(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [feedPrompt]);
+
+  // Short confirmation toast: one second only.
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 1000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const scrollTimer = useRef<number | null>(null);
   const watchedRef = useRef<string>("");
@@ -108,7 +127,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   useEffect(() => {
     function onMessage(event: MessageEvent) {
       if (typeof event.data !== "string") return;
-      let data: { event?: string; info?: number | { playerState?: number; currentTime?: number; duration?: number } };
+      let data: { event?: string; info?: number | { playerState?: number; currentTime?: number; duration?: number; muted?: boolean; volume?: number } };
       try { data = JSON.parse(event.data); } catch { return; }
       let endedIndex = -1;
       frameRefs.current.forEach((frame, index) => {
@@ -116,6 +135,13 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       });
       if (endedIndex < 0) return;
       const infoObj = typeof data.info === "object" && data.info !== null ? data.info : null;
+      // Track the player's REAL mute state. The UI state alone lied:
+      // iPhone can keep the player muted after a programmatic unMute,
+      // so the button said "Mute" while no sound came out.
+      if (endedIndex === activeRef.current && infoObj && typeof infoObj.muted === "boolean") {
+        actualMutedRef.current = infoObj.muted;
+        if (!infoObj.muted) setSoundBlocked(false);
+      }
       let state = typeof data.info === "number" ? data.info : infoObj?.playerState;
       // Fallback end detection from progress updates, in case the
       // ended state event is missed.
@@ -139,7 +165,10 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
         }
         return;
       }
-      if (data.event !== "onStateChange") return;
+      // infoDelivery carries playerState too; ignoring it meant the
+      // playing state (and the unmute that hangs off it) was missed
+      // whenever onStateChange did not arrive.
+      if (data.event !== "onStateChange" && data.event !== "infoDelivery") return;
       if (state === 1) {
         playingRef.current.add(endedIndex);
         // Now that it is actually playing, turn the sound on.
@@ -226,7 +255,31 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { setPaused(false); }, [active]);
+  useEffect(() => { setPaused(false); actualMutedRef.current = true; setSoundBlocked(false); }, [active]);
+
+  // If the Short is playing but the player is STILL really muted
+  // (iPhone refused the programmatic unmute), keep retrying and
+  // surface a tap-for-sound button - a real tap always unmutes.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const playing = playingRef.current.has(activeRef.current);
+      if (playing && !mutedRef.current && !pausedRef.current) {
+        const frame = frameRefs.current.get(activeRef.current);
+        frame?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: activeRef.current }), "*");
+        if (actualMutedRef.current) {
+          command(activeRef.current, "unMute");
+          command(activeRef.current, "setVolume", [100]);
+          setSoundBlocked(true);
+        } else {
+          setSoundBlocked(false);
+        }
+      } else if (mutedRef.current) {
+        setSoundBlocked(false);
+      }
+    }, 900);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const video = videos[active];
@@ -318,12 +371,30 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     }
   }
 
-  function clearFeedPrompt() {
+  async function clearFeedPrompt() {
     try { window.localStorage.removeItem("brahma-shorts-feed-prompt-v1"); } catch { /* optional */ }
     setFeedPrompt("");
     setPromptDraft("");
     setPromptOpen(false);
-    setMessage("Your custom feed is cleared. Trending Shorts will show next time.");
+    setMessage("");
+    // Trending Shorts start right now, not next time. The line
+    // confirming it shows for one second only.
+    setToast("Custom feed cleared. Trending Shorts are on.");
+    if (searching) return;
+    setSearching(true);
+    try {
+      const found = await onSearch("trending");
+      if (found.length > 0) {
+        exhaustedRef.current = false;
+        setVideos(found);
+        setActive(0);
+        requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; });
+      }
+    } catch {
+      setMessage("Trending Shorts could not load. Swipe to keep watching.");
+    } finally {
+      setSearching(false);
+    }
   }
 
   async function share(video: ShortsFeedVideo) {
@@ -361,12 +432,31 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
           </div>
         </form>
       )}
-      {feedPrompt && !promptOpen && (
+      {feedPrompt && !promptOpen && pillVisible && (
         <button type="button" className="shortsFeedPromptPill" onClick={() => { setPromptDraft(feedPrompt); setPromptOpen(true); }}>
           ✦ My feed: {feedPrompt}
         </button>
       )}
       {message && <div className="shortsFeedMessage">{message}</div>}
+      {toast && <div className="shortsFeedMessage" role="status">{toast}</div>}
+      {soundBlocked && !muted && (
+        <button
+          type="button"
+          className="shortsFeedPromptPill"
+          style={{ top: "calc(env(safe-area-inset-top, 0px) + 112px)", zIndex: 5, padding: "10px 16px", fontSize: "14px" }}
+          onClick={() => {
+            // A real tap is the one thing iPhone always honours for sound.
+            setMuted(false);
+            command(active, "unMute");
+            command(active, "setVolume", [100]);
+            command(active, "playVideo");
+            window.setTimeout(() => { command(active, "unMute"); command(active, "setVolume", [100]); }, 350);
+            setSoundBlocked(false);
+          }}
+        >
+          🔊 Tap for sound
+        </button>
+      )}
       <div className="shortsFeedScroll" ref={scrollRef} onScroll={handleScroll}>
         {videos.map((video, index) => (
           <section key={`${video.id}-${index}`} className="shortsFeedItem">
@@ -431,7 +521,16 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                     return !v;
                   })}
                 >{autoScroll ? "⇣" : "↺"}<small>{autoScroll ? "Auto next ✓" : "Loop"}</small></button>
-                <button type="button" onClick={() => setMuted((v) => !v)} aria-label={muted ? "Unmute Short" : "Mute Short"}>{muted ? "🔇" : "🔊"}<small>{muted ? "Unmute" : "Mute"}</small></button>
+                <button type="button" onClick={() => {
+                  if (soundBlocked && !muted) {
+                    command(active, "unMute");
+                    command(active, "setVolume", [100]);
+                    command(active, "playVideo");
+                    setSoundBlocked(false);
+                  } else {
+                    setMuted((v) => !v);
+                  }
+                }} aria-label={muted || soundBlocked ? "Unmute Short" : "Mute Short"}>{muted || soundBlocked ? "🔇" : "🔊"}<small>{muted || soundBlocked ? "Unmute" : "Mute"}</small></button>
                 <button type="button" onClick={() => onSave(video)} aria-label="Save Short">{savedIds.has(video.id) ? "★" : "☆"}<small>{savedIds.has(video.id) ? "Saved" : "Save"}</small></button>
                 <button type="button" onClick={() => void share(video)} aria-label="Share Short">↗<small>Share</small></button>
                 <a href={`https://www.youtube.com/shorts/${video.id}`} target="_blank" rel="noreferrer" aria-label="Open on YouTube">▶<small>YouTube</small></a>
