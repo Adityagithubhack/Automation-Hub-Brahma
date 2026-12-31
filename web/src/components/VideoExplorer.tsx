@@ -4192,7 +4192,7 @@ export default function VideoExplorer({
           </div>
         )}
 
-        {error && (
+        {error && !/quota|daily limit/i.test(error) && (
           <div
             className="commentBox"
             style={{

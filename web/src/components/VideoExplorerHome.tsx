@@ -306,8 +306,6 @@ export default function VideoExplorerHome({
         setLoading(true);
         setError("");
         setReconnectRequired(false);
-        setVideos([]);
-        setNextPageToken(null);
 
         // Persistent seed: reopening the site walks to a different
         // page of the chart instead of the same first page again.
@@ -369,7 +367,7 @@ export default function VideoExplorerHome({
         let token: string | null =
           typeof data.nextPageToken === "string" ? data.nextPageToken : null;
         let attempts = 0;
-        while (fresh.length < 10 && token && attempts < 5 && !controller.signal.aborted) {
+        while (fresh.length < 30 && token && attempts < 8 && !controller.signal.aborted) {
           attempts += 1;
           const moreParams = new URLSearchParams({
             home: "1",
@@ -391,11 +389,24 @@ export default function VideoExplorerHome({
           fresh = [...fresh, ...moreFresh];
           token = typeof moreData.nextPageToken === "string" ? moreData.nextPageToken : null;
         }
-        if (fresh.length === 0) {
-          // Pool truly exhausted: allow repeats from here on.
-          clearSeen("videos");
-          fresh = Array.isArray(data.results) ? data.results : [];
+        if (fresh.length < 24) {
+          // Thin unseen pool: top up with earlier videos so Refresh
+          // always shows a full page instead of only a few.
+          const have = new Set(fresh.map((v) => v.id));
+          const topUp = (Array.isArray(data.results) ? data.results : [])
+            .filter((v: HomeVideo) => !have.has(v.id));
+          fresh = [...fresh, ...topUp].slice(0, 30);
+          if (fresh.length === 0) {
+            clearSeen("videos");
+            fresh = Array.isArray(data.results) ? data.results : [];
+          }
         }
+        try {
+          window.localStorage.setItem(
+            "brahma-home-fallback-v1",
+            JSON.stringify(fresh.slice(0, 60))
+          );
+        } catch { /* optional */ }
         markSeen("videos", fresh.map((v) => v.id));
         setVideos(fresh);
         setNextPageToken(token);
@@ -412,10 +423,25 @@ export default function VideoExplorerHome({
           return;
         }
 
+        const raw =
+          loadError instanceof Error ? loadError.message : "";
+        // Quota or network failure: repeat the last saved videos
+        // instead of showing an empty page or a raw error.
+        let restored = false;
+        try {
+          const saved = JSON.parse(
+            window.localStorage.getItem("brahma-home-fallback-v1") ?? "[]"
+          );
+          if (Array.isArray(saved) && saved.length > 0) {
+            setVideos(saved);
+            restored = true;
+          }
+        } catch { /* optional */ }
+        // No quota/error text is shown to the user at all.
         setError(
-          loadError instanceof Error
-            ? loadError.message
-            : "Home recommendations could not be loaded."
+          /quota|daily limit/i.test(raw) || restored
+            ? ""
+            : raw || "Home recommendations could not be loaded. Please try again."
         );
       } finally {
         if (
@@ -456,21 +482,11 @@ export default function VideoExplorerHome({
     const timer =
       window.setInterval(
         refreshHomeIfVisible,
-         5 * 60 * 1000
+         30 * 60 * 1000
       );
-
-    // explorer live visibility: applied
-    document.addEventListener(
-      "visibilitychange",
-      refreshHomeIfVisible
-    );
 
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener(
-        "visibilitychange",
-        refreshHomeIfVisible
-      );
     };
   }, [homeStateHydrated]);
     // explorer cleanup: applied

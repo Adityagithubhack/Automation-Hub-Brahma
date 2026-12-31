@@ -1,5 +1,5 @@
 /* =========================================================
-   Visual grade layer — colour grading, chromatic accents,
+   Visual grade layer — colour grading,
    skeleton shimmer, 3D depth and smooth motion.
    Visual only: no layout, logic, auth or sync changes.
    Imported last so it layers over every other stylesheet.
@@ -8,8 +8,6 @@
 ========================================================= */
 
 :root {
-  --grade-cyan: rgba(34, 211, 238, 0.55);
-  --grade-magenta: rgba(232, 121, 249, 0.5);
   --grade-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --grade-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --depth-1:
@@ -62,27 +60,10 @@ html body .publicHome img {
   filter: saturate(1.07) contrast(1.03);
 }
 
-/* ---------- Chromatic aberration: headings and brand ---------- */
-html body .brahmaPageHero h1,
-html body .brahmaPageHero h2,
-html body .publicHero h1,
-html body .loginBrand strong {
-  text-shadow:
-    -1.5px 0 0 rgba(34, 211, 238, 0.45),
-    1.5px 0 0 rgba(232, 121, 249, 0.4);
-}
-html body .mobileTopBar strong {
-  text-shadow:
-    -1px 0 0 rgba(34, 211, 238, 0.4),
-    1px 0 0 rgba(232, 121, 249, 0.35);
-}
-/* RGB-split edge on interactive cards while pressed/hovered */
+/* Headings and brand keep their original clean text style. */
 @media (hover: hover) {
   html body .mainContent :where(.draftCard, .postCard, .pcCard, .statCard):hover {
-    box-shadow:
-      -3px 0 18px -8px var(--grade-cyan),
-      3px 0 18px -8px var(--grade-magenta),
-      var(--depth-2);
+    box-shadow: var(--depth-2);
   }
 }
 
@@ -124,9 +105,7 @@ html body .mainContent :where(.statsGrid, .draftList, .postList, .pcGrid, .phGri
 html body .brahmaPageHero {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 24px 54px -18px rgba(76, 29, 149, 0.55),
-    -6px 10px 34px -18px var(--grade-cyan),
-    6px 10px 34px -18px var(--grade-magenta) !important;
+    0 24px 54px -18px rgba(76, 29, 149, 0.55) !important;
 }
 
 /* ---------- Skeleton animation ---------- */
@@ -219,17 +198,12 @@ html body .primaryButton::after {
 html body :where(input, select, textarea):focus-visible {
   outline: none;
   border-color: rgba(99, 102, 241, 0.65) !important;
-  box-shadow:
-    -2px 0 0 -1px var(--grade-cyan),
-    2px 0 0 -1px var(--grade-magenta),
-    0 0 0 3px rgba(99, 102, 241, 0.2);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
 }
 html body :where(button, a, [role="button"]):focus-visible {
   outline: 2px solid rgba(99, 102, 241, 0.8);
   outline-offset: 2px;
-  box-shadow:
-    -3px 0 12px -6px var(--grade-cyan),
-    3px 0 12px -6px var(--grade-magenta);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
 }
 
 /* Tab bar and top bar: glass with a graded top edge */

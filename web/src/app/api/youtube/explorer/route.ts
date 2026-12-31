@@ -231,23 +231,49 @@ function normalizePlaylist(
   };
 }
 
+// In-memory cache for public YouTube data. Search costs 100 quota
+// units per call, so identical searches are reused for hours instead
+// of spending quota again. Nothing private is cached here.
+const responseCache = new Map<string, { at: number; data: unknown }>();
+
+function cacheTtlMs(url: URL): number {
+  if (url.pathname.endsWith("/search")) return 6 * 60 * 60 * 1000;
+  if (url.pathname.endsWith("/channels")) return 24 * 60 * 60 * 1000;
+  if (url.pathname.endsWith("/playlists")) return 60 * 60 * 1000;
+  return 30 * 60 * 1000;
+}
+
+const QUOTA_MESSAGE =
+  "YouTube's daily limit is reached for now. Showing saved videos where possible. Please try again later.";
+
 async function requestJson(
   youtube: YouTubeClient,
   url: URL,
   fallbackMessage: string
 ) {
+  const key = url.toString();
+  const cached = responseCache.get(key);
+  if (cached && Date.now() - cached.at < cacheTtlMs(url)) {
+    return cached.data;
+  }
+
   const response =
     await youtube.request(url);
 
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(
-      data?.error?.message ??
-        fallbackMessage
-    );
+    const raw = String(data?.error?.message ?? "");
+    if (/quota|rateLimitExceeded|dailyLimitExceeded/i.test(raw)) {
+      // Serve a stale cached copy rather than an error when we have one.
+      if (cached) return cached.data;
+      throw new Error(QUOTA_MESSAGE);
+    }
+    throw new Error(raw || fallbackMessage);
   }
 
+  if (responseCache.size > 400) responseCache.clear();
+  responseCache.set(key, { at: Date.now(), data });
   return data;
 }
 
@@ -946,7 +972,7 @@ export async function GET(
     );
     searchUrl.searchParams.set(
       "maxResults",
-      "24"
+      "50"
     );
     searchUrl.searchParams.set(
       "safeSearch",
@@ -1297,14 +1323,17 @@ export async function GET(
       );
     }
 
+    const rawMessage =
+      error instanceof Error ? error.message : "";
+    const quota = /quota|daily limit/i.test(rawMessage);
     return NextResponse.json(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : "YouTube Explorer failed.",
+        error: quota
+          ? QUOTA_MESSAGE
+          : rawMessage || "YouTube Explorer failed. Please try again.",
+        quotaExceeded: quota,
       },
-      { status: 500 }
+      { status: quota ? 429 : 500 }
     );
   }
 }

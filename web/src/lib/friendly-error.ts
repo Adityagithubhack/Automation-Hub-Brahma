@@ -14,6 +14,9 @@ export function friendlyError(raw: string): string {
   if (/timeout|timed out|deadline/.test(lower)) {
     return "This took too long and stopped. Wait a minute, then try again.";
   }
+  if (/youtube/.test(lower) && /quota|daily limit|rate limit/.test(lower)) {
+    return "YouTube's daily limit is reached for now. Showing saved videos where possible. Please try again later.";
+  }
   if (/rate limit|quota|too many requests|429|insufficient.*credit|billing/.test(lower)) {
     return "The AI service limit is reached for now. Wait a few minutes, or check AI Providers, then try again.";
   }
