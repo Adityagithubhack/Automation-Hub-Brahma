@@ -157,7 +157,7 @@ const NOTES_KEY = "brahma-video-notes-v1";
 const SEARCH_HISTORY_KEY = "brahma-explorer-search-history-v1";
 const FAVOURITE_CHANNELS_KEY = "brahma-favourite-channels-v1";
 const AUTOPLAY_NEXT_KEY = "brahma-explorer-autoplay-next-v1";
-type VideoNote = { at: number; text: string };
+type VideoNote = { at: number; text: string; title?: string; channelTitle?: string; thumbnail?: string };
 type FavouriteChannel = { id: string; title: string; thumbnail: string };
 function formatTimestamp(total: number) {
   const t = Math.max(0, Math.floor(total));
@@ -938,7 +938,7 @@ export default function VideoExplorer({
     setLibraryView,
   ] =
     useState<
-      "home" | "saved" | "history"
+      "home" | "saved" | "history" | "notes"
     >("home");
 
   useEffect(() => {
@@ -1111,7 +1111,9 @@ export default function VideoExplorer({
           saved.libraryView ===
             "saved" ||
           saved.libraryView ===
-            "history"
+            "history" ||
+          saved.libraryView ===
+            "notes"
         ) {
           setLibraryView(
             saved.libraryView
@@ -3274,7 +3276,7 @@ export default function VideoExplorer({
   function addVideoNote() {
     if (!selectedVideo || !noteDraft.trim()) return;
     const at = Math.max(0, Math.floor(Number(youtubePlayerRef.current?.getCurrentTime?.() ?? 0)));
-    const next = { ...videoNotes, [selectedVideo.id]: [...(videoNotes[selectedVideo.id] ?? []), { at, text: noteDraft.trim().slice(0, 300) }].sort((a, b) => a.at - b.at) };
+    const next = { ...videoNotes, [selectedVideo.id]: [...(videoNotes[selectedVideo.id] ?? []), { at, text: noteDraft.trim().slice(0, 300), title: selectedVideo.title, channelTitle: selectedVideo.channelTitle, thumbnail: selectedVideo.thumbnail }].sort((a, b) => a.at - b.at) };
     setVideoNotes(next); setNoteDraft("");
     try { window.localStorage.setItem(NOTES_KEY, JSON.stringify(next)); } catch { /* optional */ }
   }
@@ -3285,6 +3287,38 @@ export default function VideoExplorer({
     setVideoNotes(next);
     try { window.localStorage.setItem(NOTES_KEY, JSON.stringify(next)); } catch { /* optional */ }
   }
+  function deleteNoteForVideo(videoId: string, index: number) {
+    const list = [...(videoNotes[videoId] ?? [])]; list.splice(index, 1);
+    const next = { ...videoNotes, [videoId]: list };
+    if (list.length === 0) delete next[videoId];
+    setVideoNotes(next);
+    try { window.localStorage.setItem(NOTES_KEY, JSON.stringify(next)); } catch { /* optional */ }
+  }
+  function openNoteAt(video: ExplorerVideo, at: number) {
+    setLibraryView("home");
+    if (selectedVideo?.id === video.id && youtubePlayerRef.current) {
+      youtubePlayerRef.current.seekTo(Math.max(0, at), true);
+      youtubePlayerRef.current.playVideo();
+      return;
+    }
+    if (at > 1) savePlaybackProgress(video.id, at); else clearPlaybackProgress(video.id);
+    playVideo(video, null);
+  }
+  const noteGroups = Object.entries(videoNotes)
+    .filter(([, notes]) => Array.isArray(notes) && notes.length > 0)
+    .map(([videoId, notes]) => {
+      const known = [...savedVideos, ...history, ...results.filter((r): r is ExplorerVideo => r.type === "video"), ...(selectedVideo ? [selectedVideo] : [])].find((v) => v.id === videoId);
+      const first = notes[0];
+      const video: ExplorerVideo = known ?? {
+        type: "video", id: videoId,
+        title: first?.title || "Video note",
+        description: "", channelTitle: first?.channelTitle || "YouTube", channelId: "",
+        publishedAt: null,
+        thumbnail: first?.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        duration: null, views: 0, likes: 0, comments: 0,
+      };
+      return { video, notes: notes.map((note, index) => ({ ...note, index })).sort((a, b) => a.at - b.at) };
+    });
 
   function persistPlaylistOrder(ids: string[]) {
     if (!playlistPage) return;
@@ -3341,6 +3375,9 @@ export default function VideoExplorer({
           savedPlaylists
         }
         history={history}
+        noteGroups={noteGroups}
+        onOpenNote={(video, at) => openNoteAt(video as ExplorerVideo, at)}
+        onDeleteNote={deleteNoteForVideo}
         onNavigate={(view) => {
           if (view === "home") {
             openHome();
@@ -3913,6 +3950,7 @@ export default function VideoExplorer({
               ["home", "Home"],
               ["saved", "Saved"],
               ["history", "History"],
+              ["notes", "Notes"],
             ] as const
           ).map(([id, label]) => (
             <button

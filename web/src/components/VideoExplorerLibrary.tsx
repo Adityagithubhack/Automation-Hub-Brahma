@@ -40,7 +40,19 @@ type LibraryItem =
 
 type LibraryView =
   | "saved"
-  | "history";
+  | "history"
+  | "notes";
+
+type NoteGroup = {
+  video: LibraryVideo;
+  notes: { at: number; text: string; index: number }[];
+};
+
+function formatNoteTime(total: number) {
+  const t = Math.max(0, Math.floor(total));
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+}
 
 const SAVED_NAMES_KEY =
   "brahma-video-explorer-custom-names-v1";
@@ -69,6 +81,9 @@ type Props = {
   ) => void;
   onClearHistory: () => void;
   onReorderSaved?: (items: LibraryItem[]) => void;
+  noteGroups?: NoteGroup[];
+  onOpenNote?: (video: LibraryVideo, at: number) => void;
+  onDeleteNote?: (videoId: string, index: number) => void;
 };
 
 function durationSeconds(
@@ -120,6 +135,9 @@ export default function VideoExplorerLibrary({
   onRemove,
   onClearHistory,
   onReorderSaved,
+  noteGroups = [],
+  onOpenNote,
+  onDeleteNote,
 }: Props) {
   const [draggingSavedKey, setDraggingSavedKey] = useState<string | null>(null);
   function moveSavedItem(item: LibraryItem, direction: -1 | 1) {
@@ -302,7 +320,9 @@ export default function VideoExplorerLibrary({
     () =>
       view === "saved"
         ? [...savedVideos, ...savedPlaylists]
-        : history,
+        : view === "history"
+          ? history
+          : [],
     [view, savedVideos, savedPlaylists, history]
   );
 
@@ -362,6 +382,20 @@ export default function VideoExplorerLibrary({
     ]);
 
   const canReorderSaved = view === "saved" && !search.trim() && filter === "all" && Boolean(onReorderSaved);
+
+  const filteredNoteGroups = useMemo(() => {
+    const normalized = search.trim().toLowerCase();
+    if (!normalized) return noteGroups;
+    return noteGroups
+      .map((group) => ({
+        ...group,
+        notes: group.notes.filter((note) =>
+          [group.video.title, group.video.channelTitle, note.text].join(" ").toLowerCase().includes(normalized)
+        ),
+      }))
+      .filter((group) => group.notes.length > 0);
+  }, [noteGroups, search]);
+  const filteredNoteCount = filteredNoteGroups.reduce((sum, group) => sum + group.notes.length, 0);
 
   function itemKey(
     item: LibraryItem
@@ -464,6 +498,9 @@ export default function VideoExplorerLibrary({
         <div
           style={{
             display: "flex",
+            flexWrap: "wrap",
+            maxWidth: "100%",
+            boxSizing: "border-box",
             gap: "7px",
             padding: "5px",
             borderRadius: "14px",
@@ -478,6 +515,7 @@ export default function VideoExplorerLibrary({
               ["home", "Home"],
               ["saved", "Saved"],
               ["history", "History"],
+              ["notes", "Notes"],
             ] as const
           ).map(([id, label]) => {
             const active =
@@ -543,7 +581,9 @@ export default function VideoExplorerLibrary({
         <span className="cardEyebrow">
           {view === "saved"
             ? "YOUR LIBRARY"
-            : "WATCH ACTIVITY"}
+            : view === "notes"
+              ? "YOUR NOTES"
+              : "WATCH ACTIVITY"}
         </span>
 
         <h2
@@ -554,7 +594,9 @@ export default function VideoExplorerLibrary({
         >
           {view === "saved"
             ? "Saved items"
-            : "Watch history"}
+            : view === "notes"
+              ? "Video notes"
+              : "Watch history"}
         </h2>
 
         <p
@@ -565,7 +607,9 @@ export default function VideoExplorerLibrary({
         >
           {view === "saved"
             ? "Find and manage your saved videos, Shorts and playlists."
-            : "Videos you recently watched inside Brahma."}
+            : view === "notes"
+              ? "Every timestamp note you saved, grouped by video. Tap a time to play from there."
+              : "Videos you recently watched inside Brahma."}
         </p>
 
         <input
@@ -579,7 +623,9 @@ export default function VideoExplorerLibrary({
           placeholder={
             view === "saved"
               ? "Search saved items"
-              : "Search watch history"
+              : view === "notes"
+                ? "Search notes"
+                : "Search watch history"
           }
           style={{
             width: "100%",
@@ -597,6 +643,7 @@ export default function VideoExplorerLibrary({
         />
       </div>
 
+      {view !== "notes" && (
       <div
         className="veLibraryChips"
         style={{
@@ -655,6 +702,7 @@ export default function VideoExplorerLibrary({
           </button>
         ))}
       </div>
+      )}
 
       <div
         style={{
@@ -665,13 +713,49 @@ export default function VideoExplorerLibrary({
           fontWeight: 700,
         }}
       >
-        {filteredItems.length}{" "}
-        {filteredItems.length === 1
-          ? "item"
-          : "items"}
+        {view === "notes" ? (
+          <>{filteredNoteCount} {filteredNoteCount === 1 ? "note" : "notes"}</>
+        ) : (
+          <>{filteredItems.length}{" "}{filteredItems.length === 1 ? "item" : "items"}</>
+        )}
       </div>
 
-      {filteredItems.length === 0 ? (
+      {view === "notes" ? (
+        filteredNoteGroups.length === 0 ? (
+          <div className="youtubeComingSoon">
+            <h3>{search ? "No matching notes found." : "No notes yet."}</h3>
+            <p>{search ? "Try another word from a note, title or channel." : "Open a video and add a note at any moment. It will appear here."}</p>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "14px", minWidth: 0 }}>
+            {filteredNoteGroups.map((group) => (
+              <article key={group.video.id} style={{ minWidth: 0, overflow: "hidden", borderRadius: "16px", border: "1px solid rgba(148,163,184,0.18)", background: "var(--surface)", padding: "14px", boxSizing: "border-box" }}>
+                <div style={{ display: "flex", gap: "12px", alignItems: "center", minWidth: 0, flexWrap: "wrap" }}>
+                  {group.video.thumbnail ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN), CSS-sized
+                    <img src={group.video.thumbnail} alt="" loading="lazy" style={{ width: "112px", maxWidth: "38vw", aspectRatio: "16 / 9", objectFit: "cover", borderRadius: "10px", flex: "0 1 auto" }} />
+                  ) : null}
+                  <div style={{ flex: "1 1 180px", minWidth: 0 }}>
+                    <strong style={{ display: "block", color: "var(--text)", fontSize: "14.5px", lineHeight: 1.4, overflowWrap: "anywhere" }}>{group.video.title}</strong>
+                    <small style={{ display: "block", marginTop: "4px", color: "var(--muted)", overflowWrap: "anywhere" }}>{group.video.channelTitle} · {group.notes.length} {group.notes.length === 1 ? "note" : "notes"}</small>
+                  </div>
+                </div>
+                <div style={{ display: "grid", gap: "8px", marginTop: "12px", minWidth: 0 }}>
+                  {group.notes.map((note) => (
+                    <div key={`${note.index}-${note.at}`} style={{ display: "flex", gap: "10px", alignItems: "flex-start", minWidth: 0, flexWrap: "wrap", padding: "10px 12px", borderRadius: "12px", border: "1px solid rgba(148,163,184,0.16)", boxSizing: "border-box" }}>
+                      <button type="button" onClick={() => onOpenNote?.(group.video, note.at)} aria-label={`Play from ${formatNoteTime(note.at)}`} style={{ flex: "0 0 auto", padding: "7px 12px", borderRadius: "999px", border: 0, background: "linear-gradient(135deg, #2563eb, #7c3aed)", color: "#ffffff", fontSize: "12.5px", fontWeight: 900, cursor: "pointer" }}>
+                        ▶ {formatNoteTime(note.at)}
+                      </button>
+                      <span style={{ flex: "1 1 160px", minWidth: 0, color: "var(--text)", fontSize: "13.5px", lineHeight: 1.5, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{note.text}</span>
+                      <button type="button" aria-label="Delete note" onClick={() => onDeleteNote?.(group.video.id, note.index)} style={{ flex: "0 0 auto", padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer" }}>✕</button>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      ) : filteredItems.length === 0 ? (
         <div className="youtubeComingSoon">
           <h3>
             {search
