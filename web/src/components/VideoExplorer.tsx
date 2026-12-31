@@ -2202,7 +2202,7 @@ export default function VideoExplorer({
   }
 
   async function fetchShortsPage(raw: string, token: string | null): Promise<{ videos: ExplorerVideo[]; next: string | null }> {
-    const params = new URLSearchParams({ q: `${raw} #shorts` });
+    const params = new URLSearchParams({ q: `${raw} #shorts`, resultType: "video", videoDuration: "short" });
     if (token) params.set("pageToken", token);
     const data = await loadEndpoint(`/api/youtube/explorer?${params.toString()}`);
     const found = Array.isArray(data.results) ? (data.results as ExplorerResult[]) : [];
@@ -2224,6 +2224,45 @@ export default function VideoExplorer({
     return suffix ? `${scope} ${suffix}` : scope;
   }
 
+
+  // Shorts already on this device (watched, saved, in results, or
+  // cached from an earlier visit). When YouTube's daily search limit
+  // is reached, Shorts search/feed quietly repeats these instead of
+  // showing "no details found" / an error.
+  function cachedShorts(scope: string): ExplorerVideo[] {
+    const pool = new Map<string, ExplorerVideo>();
+    const add = (v: ExplorerVideo) => { if (isShortVideo(v)) pool.set(v.id, v); };
+    shortsCacheRef.current.forEach(add);
+    savedVideos.forEach(add);
+    history.forEach(add);
+    results.forEach((r) => { if (r.type === "video") add(r); });
+    try {
+      const stored = JSON.parse(window.localStorage.getItem("brahma-shorts-cache-v1") ?? "[]") as ExplorerVideo[];
+      if (Array.isArray(stored)) stored.forEach(add);
+    } catch { /* optional */ }
+    const all = [...pool.values()];
+    const words = scope.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && w !== "shorts" && w !== "trending");
+    if (words.length === 0) return all;
+    const scored = all.map((v) => {
+      const text = `${v.title} ${v.channelTitle ?? ""}`.toLowerCase();
+      return { v, score: words.filter((w) => text.includes(w)).length };
+    }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+    // Matching Shorts first; if none match, repeat known Shorts so
+    // search always opens a working feed, never an empty error.
+    return scored.length > 0 ? scored.map((x) => x.v) : all;
+  }
+
+  function rememberShorts(list: ExplorerVideo[]) {
+    list.forEach((v) => shortsCacheRef.current.set(v.id, v));
+    try {
+      const merged = new Map<string, ExplorerVideo>();
+      const stored = JSON.parse(window.localStorage.getItem("brahma-shorts-cache-v1") ?? "[]") as ExplorerVideo[];
+      if (Array.isArray(stored)) stored.forEach((v) => merged.set(v.id, v));
+      shortsCacheRef.current.forEach((v) => merged.set(v.id, v));
+      window.localStorage.setItem("brahma-shorts-cache-v1", JSON.stringify([...merged.values()].slice(-120)));
+    } catch { /* optional */ }
+  }
+
   async function searchShortsFeed(raw: string): Promise<ExplorerVideo[]> {
     const scope = raw.trim() || "trending";
     // Collect only Shorts never shown in this feed before, walking
@@ -2236,6 +2275,7 @@ export default function VideoExplorer({
     // before anything played - the slow start on a new/custom
     // feed. loadMoreShorts keeps filling the feed in the
     // background while the first Short is already playing.
+    try {
     for (let attempt = 0; attempt < 8 && fresh.length < 5; attempt += 1) {
       const page = await fetchShortsPage(shortsQueryVariant(scope, variant), token);
       token = page.next;
@@ -2251,8 +2291,14 @@ export default function VideoExplorer({
       token = page.next;
       variant = 0;
     }
+    } catch {
+      // Daily YouTube limit or network issue: repeat Shorts already
+      // on this device (matching ones first), no error shown.
+      if (fresh.length === 0) fresh = cachedShorts(scope);
+    }
+    if (fresh.length === 0) fresh = cachedShorts(scope);
     shortsPagingRef.current = { query: scope, scope, token, seen: new Set([...loadSeen("shorts", scope), ...fresh.map((v) => v.id)]), variant };
-    fresh.forEach((v) => shortsCacheRef.current.set(v.id, v));
+    rememberShorts(fresh);
     markSeen("shorts", fresh.map((v) => v.id), scope);
     return fresh;
   }
@@ -2261,6 +2307,7 @@ export default function VideoExplorer({
   // skipping everything already shown (this visit and earlier ones).
   async function loadMoreShorts(): Promise<ExplorerVideo[]> {
     const paging = shortsPagingRef.current;
+    try {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const page = await fetchShortsPage(shortsQueryVariant(paging.scope, paging.variant), paging.token);
       paging.token = page.next;
@@ -2282,6 +2329,12 @@ export default function VideoExplorer({
     page.videos.forEach((v) => { paging.seen.add(v.id); shortsCacheRef.current.set(v.id, v); });
     markSeen("shorts", page.videos.map((v) => v.id), paging.scope);
     return page.videos;
+    } catch {
+      const repeat = cachedShorts(paging.scope).filter((v) => !paging.seen.has(v.id));
+      const list = repeat.length > 0 ? repeat : cachedShorts(paging.scope);
+      list.forEach((v) => paging.seen.add(v.id));
+      return list;
+    }
   }
 
   async function openTrendingShorts() {
