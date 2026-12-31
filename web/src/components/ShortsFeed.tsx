@@ -108,14 +108,28 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   useEffect(() => {
     function onMessage(event: MessageEvent) {
       if (typeof event.data !== "string") return;
-      let data: { event?: string; info?: { playerState?: number } };
+      let data: { event?: string; info?: number | { playerState?: number; currentTime?: number; duration?: number } };
       try { data = JSON.parse(event.data); } catch { return; }
       let endedIndex = -1;
       frameRefs.current.forEach((frame, index) => {
         if (frame.contentWindow === event.source) endedIndex = index;
       });
       if (endedIndex < 0) return;
-      const state = data.info?.playerState;
+      const infoObj = typeof data.info === "object" && data.info !== null ? data.info : null;
+      let state = typeof data.info === "number" ? data.info : infoObj?.playerState;
+      // Fallback end detection from progress updates, in case the
+      // ended state event is missed.
+      if (
+        state === undefined &&
+        infoObj &&
+        typeof infoObj.currentTime === "number" &&
+        typeof infoObj.duration === "number" &&
+        infoObj.duration > 1 &&
+        infoObj.currentTime >= infoObj.duration - 0.35 &&
+        playingRef.current.has(endedIndex)
+      ) {
+        state = 0;
+      }
       if (data.event === "onReady" || state === 5 || state === -1) {
         // Player is ready but not playing: start it muted (the only
         // autoplay phones allow without a tap), sound comes after.
@@ -416,9 +430,9 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                     try { window.localStorage.setItem("brahma-shorts-autoscroll", v ? "off" : "on"); } catch { /* optional */ }
                     return !v;
                   })}
-                >{autoScroll ? "⇣" : "↺"}<small>{autoScroll ? "Auto ✓" : "Loop"}</small></button>
+                >{autoScroll ? "⇣" : "↺"}<small>{autoScroll ? "Auto next ✓" : "Loop"}</small></button>
                 <button type="button" onClick={() => setMuted((v) => !v)} aria-label={muted ? "Unmute Short" : "Mute Short"}>{muted ? "🔇" : "🔊"}<small>{muted ? "Unmute" : "Mute"}</small></button>
-                <button type="button" onClick={() => onSave(video)} aria-label="Save Short">{savedIds.has(video.id) ? "★" : "☆"}<small>Save</small></button>
+                <button type="button" onClick={() => onSave(video)} aria-label="Save Short">{savedIds.has(video.id) ? "★" : "☆"}<small>{savedIds.has(video.id) ? "Saved" : "Save"}</small></button>
                 <button type="button" onClick={() => void share(video)} aria-label="Share Short">↗<small>Share</small></button>
                 <a href={`https://www.youtube.com/shorts/${video.id}`} target="_blank" rel="noreferrer" aria-label="Open on YouTube">▶<small>YouTube</small></a>
               </div>
