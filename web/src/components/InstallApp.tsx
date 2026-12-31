@@ -7,7 +7,7 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 };
 
-const DISMISS_KEY = "brahma-install-dismissed-v1";
+const DISMISS_KEY = "brahma-install-dismissed-v2";
 
 export default function InstallApp() {
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
@@ -25,7 +25,10 @@ export default function InstallApp() {
     try {
       if (localStorage.getItem(DISMISS_KEY)) return;
     } catch {}
-    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isIos =
+      /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isMobile = isIos || /android/i.test(navigator.userAgent);
     const onPrompt = (e: Event) => {
       e.preventDefault();
       setDeferred(e as BeforeInstallPromptEvent);
@@ -33,11 +36,11 @@ export default function InstallApp() {
     };
     window.addEventListener("beforeinstallprompt", onPrompt);
     let timer: number | undefined;
-    if (isIos) {
+    if (isMobile) {
       timer = window.setTimeout(() => {
         setShowIosHelp(true);
         setVisible(true);
-      }, 4000);
+      }, 1200);
     }
     return () => {
       window.removeEventListener("beforeinstallprompt", onPrompt);
@@ -69,7 +72,7 @@ export default function InstallApp() {
         position: "fixed",
         left: 12,
         right: 12,
-        bottom: "calc(12px + env(safe-area-inset-bottom))",
+        bottom: "calc(92px + env(safe-area-inset-bottom))",
         zIndex: 9999,
         display: "flex",
         alignItems: "center",
@@ -89,12 +92,12 @@ export default function InstallApp() {
       <div style={{ flex: 1, minWidth: 0 }}>
         <strong style={{ display: "block", fontSize: 15 }}>Install Brahma</strong>
         <span style={{ opacity: 0.82 }}>
-          {showIosHelp
-            ? "Tap Share, then “Add to Home Screen” for the full-screen app."
+          {showIosHelp && !deferred
+            ? "Tap Share, then “Add to Home Screen” for the full-screen app. On Android, tap Install or use the browser menu."
             : "Add it to your home screen for the full-screen app, no browser bar."}
         </span>
       </div>
-      {!showIosHelp && (
+      {deferred && (
         <button
           onClick={install}
           style={{
