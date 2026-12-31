@@ -81,6 +81,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   pausedRef.current = paused;
   const playingRef = useRef<Set<number>>(new Set());
   const [quality, setQuality] = useState("large");
+  const qualityRef = useRef(quality);
+  qualityRef.current = quality;
   const loadMoreBusy = useRef(false);
   const exhaustedRef = useRef(false);
 
@@ -180,7 +182,12 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       if (data.event !== "onStateChange" && data.event !== "infoDelivery") return;
       if (state === 1) {
         playingRef.current.add(endedIndex);
-        if (endedIndex === activeRef.current) setStarted(true);
+        if (endedIndex === activeRef.current) {
+          setStarted(true);
+          // Started light so it plays at once; step quality up now
+          // that playback is running and the network can carry it.
+          window.setTimeout(() => command(endedIndex, "setPlaybackQuality", [qualityRef.current]), 2500);
+        }
         // Now that it is actually playing, turn the sound on.
         // Unmuting before playback starts makes iPhone block autoplay
         // and wait for a click - that was the bug.
@@ -233,7 +240,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
         frameRefs.current.forEach((frame, index) => {
           frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: index }), "*");
           if (index === active) {
-            command(index, "setPlaybackQuality", [quality]);
+            command(index, "setPlaybackQuality", ["small"]);
             if (paused) {
               command(index, "pauseVideo");
             } else if (playingRef.current.has(index)) {
@@ -496,17 +503,6 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                   }}
                   allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
-                />
-              )}
-              {index === active && (
-                // Poster covers the player (and its buffering spinner)
-                // until the Short is really playing, then fades away.
-                // eslint-disable-next-line @next/next/no-img-element -- YouTube CDN thumbnail
-                <img
-                  className={`shortsFeedPoster${started ? " gone" : ""}`}
-                  src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
-                  alt=""
-                  aria-hidden="true"
                 />
               )}
               {index === active && (
