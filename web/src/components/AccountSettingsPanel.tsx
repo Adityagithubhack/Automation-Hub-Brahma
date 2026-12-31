@@ -314,6 +314,15 @@ export default function AccountSettingsPanel() {
       }
 
       const nextAvatarUrl = signedData.signedUrl;
+
+      // Remember the current avatar from the profile record (source of
+      // truth) so its file can be deleted once the new one is saved.
+      const { data: currentProfile } = await supabase
+        .from("profiles")
+        .select("avatar_url")
+        .eq("id", user.id)
+        .maybeSingle();
+
       const { error: profileError } = await supabase
         .from("profiles")
         .update({
@@ -331,16 +340,27 @@ export default function AccountSettingsPanel() {
         data: { avatar_url: storedAvatar },
       });
 
-      const previousStoredAvatar =
+      // Delete the previous avatar file(s): whatever the profile record
+      // pointed to, plus the auth-metadata copy if it differed.
+      const previousStoredAvatars = [
+        typeof currentProfile?.avatar_url === "string"
+          ? currentProfile.avatar_url
+          : "",
         typeof user.user_metadata?.avatar_url === "string"
           ? user.user_metadata.avatar_url
-          : "";
-      const previousPath = previousStoredAvatar.startsWith("profile-avatars:")
-        ? previousStoredAvatar.slice("profile-avatars:".length)
-        : "";
+          : "",
+      ];
+      const previousPaths = [
+        ...new Set(
+          previousStoredAvatars
+            .filter((value) => value.startsWith("profile-avatars:"))
+            .map((value) => value.slice("profile-avatars:".length))
+            .filter((path) => path && path !== objectPath)
+        ),
+      ];
 
-      if (previousPath && previousPath !== objectPath) {
-        await bucket.remove([previousPath]);
+      if (previousPaths.length > 0) {
+        await bucket.remove(previousPaths);
       }
 
       setAvatarUrl(nextAvatarUrl);
