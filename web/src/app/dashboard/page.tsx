@@ -4031,12 +4031,28 @@ export default function Home() {
       `${window.location.pathname}?${params.toString()}` +
       window.location.hash;
 
-    window.history.replaceState(
-      window.history.state,
-      "",
-      nextUrl
-    );
+    // Push a history entry per tab so the browser/phone Back button
+    // moves between Brahma tabs (miniplayer keeps playing) instead
+    // of leaving the dashboard and stopping the video.
+    if (new URLSearchParams(window.location.search).get("tab") !== activeTab) {
+      window.history.pushState(window.history.state, "", nextUrl);
+    } else {
+      window.history.replaceState(window.history.state, "", nextUrl);
+    }
   }, [activeTab, activeTabHydrated]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab && isWorkspaceTab(tab)) {
+        suppressTabHistoryRef.current = true;
+        setShowMobileMore(false);
+        setActiveTab(tab);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
     if (
