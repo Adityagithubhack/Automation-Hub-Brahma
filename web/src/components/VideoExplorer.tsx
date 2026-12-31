@@ -3614,10 +3614,10 @@ export default function VideoExplorer() {
             className="vePlayerTools"
             aria-label="Player tools"
             style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "10px",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(104px, 1fr))",
+              alignItems: "stretch",
+              gap: "8px",
               marginTop: "10px",
               padding: "9px 10px",
               border: "1px solid rgba(148,163,184,0.16)",
@@ -3631,13 +3631,12 @@ export default function VideoExplorer() {
               transition: "opacity 160ms ease",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <button
                 type="button"
                 className="secondaryButton"
                 onClick={toggleExplorerPlayback}
                 aria-label={playerIsPlaying ? "Pause video" : "Play video"}
-                style={{ minWidth: "82px", padding: "8px 11px", borderRadius: "9px" }}
+                style={{ padding: "8px 11px", borderRadius: "9px", width: "100%", height: "100%" }}
               >
                 {playerIsPlaying ? "❚❚ Pause" : "▶ Play"}
               </button>
@@ -3652,12 +3651,8 @@ export default function VideoExplorer() {
                 {playerMuted ? "🔇 Unmute" : "🔊 Mute"}
               </button>
 
-              {isIOSDevice ? (
-                <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-                  Volume: use phone buttons
-                </span>
-              ) : (
-                <>
+              {!isIOSDevice && (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", minHeight: "42px", padding: "0 8px", borderRadius: "9px", background: "var(--surface)" }}>
               <input
                 type="range"
                 min="0"
@@ -3679,11 +3674,21 @@ export default function VideoExplorer() {
               <span aria-hidden="true" style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted)", minWidth: "36px" }}>
                 {playerMuted ? 0 : playerVolume}%
               </span>
-                </>
+                </div>
               )}
-            </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
+              <button type="button" className="secondaryButton" onClick={toggleSaved} aria-pressed={selectedIsSaved} style={{ padding: "8px 11px", borderRadius: "9px" }}>
+                {selectedIsSaved ? "★ Saved" : "☆ Save"}
+              </button>
+
+              <button type="button" className="secondaryButton" onClick={() => void copyVideoLink()} style={{ padding: "8px 11px", borderRadius: "9px" }}>
+                {copied ? "✓ Copied" : "↗ Share"}
+              </button>
+
+              <a className="secondaryButton" href={"https://www.youtube.com/watch?v=" + selectedVideo.id} target="_blank" rel="noreferrer" style={{ padding: "8px 11px", borderRadius: "9px", display: "inline-flex", alignItems: "center", justifyContent: "center", textDecoration: "none", boxSizing: "border-box" }}>
+                ▶ YouTube
+              </a>
+
               <button
                 type="button"
                 className="secondaryButton"
@@ -3810,7 +3815,6 @@ export default function VideoExplorer() {
                   </div>
                 )}
               </div>
-            </div>
           </div>
 
           <div
