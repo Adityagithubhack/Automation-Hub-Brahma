@@ -1112,6 +1112,15 @@ export default function VideoExplorer() {
     useState(false);
   const [playerVolume, setPlayerVolume] =
     useState(100);
+  // iOS ignores YouTube iframe setVolume; device buttons own volume there.
+  const [isIOSDevice, setIsIOSDevice] = useState(false);
+  useEffect(() => {
+    const ua = navigator.userAgent;
+    setIsIOSDevice(
+      /iPhone|iPad|iPod/.test(ua) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+    );
+  }, []);
   const [playerRate, setPlayerRate] =
     useState(1);
   const [playerLoop, setPlayerLoop] =
@@ -3640,9 +3649,15 @@ export default function VideoExplorer() {
                 aria-label={playerMuted ? "Unmute video" : "Mute video"}
                 style={{ padding: "8px 11px", borderRadius: "9px" }}
               >
-                {playerMuted ? "🔇" : "🔊"}
+                {playerMuted ? "🔇 Unmute" : "🔊 Mute"}
               </button>
 
+              {isIOSDevice ? (
+                <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                  Volume: use phone buttons
+                </span>
+              ) : (
+                <>
               <input
                 type="range"
                 min="0"
@@ -3664,6 +3679,8 @@ export default function VideoExplorer() {
               <span aria-hidden="true" style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted)", minWidth: "36px" }}>
                 {playerMuted ? 0 : playerVolume}%
               </span>
+                </>
+              )}
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
