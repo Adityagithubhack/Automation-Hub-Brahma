@@ -30,6 +30,32 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const scrollTimer = useRef<number | null>(null);
   const watchedRef = useRef<string>("");
+  const frameRefs = useRef<Map<number, HTMLIFrameElement>>(new Map());
+  const [muted, setMuted] = useState(false);
+
+  function command(index: number, func: string) {
+    const frame = frameRefs.current.get(index);
+    frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args: [] }), "*");
+  }
+
+  // Preloaded neighbours stay paused+muted; the active Short plays with sound.
+  useEffect(() => {
+    const timers: number[] = [];
+    [0, 350, 900, 1800].forEach((delay) => {
+      timers.push(window.setTimeout(() => {
+        frameRefs.current.forEach((_frame, index) => {
+          if (index === active) {
+            command(index, muted ? "mute" : "unMute");
+            command(index, "playVideo");
+          } else {
+            command(index, "pauseVideo");
+            command(index, "mute");
+          }
+        });
+      }, delay));
+    });
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [active, muted, videos]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -123,23 +149,26 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       <div className="shortsFeedScroll" ref={scrollRef} onScroll={handleScroll}>
         {videos.map((video, index) => (
           <section key={`${video.id}-${index}`} className="shortsFeedItem">
-            {index === active ? (
+            {/* Thumbnail sits behind the player so there is never a black wait. */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- YouTube CDN thumbnail */}
+            <img className="shortsFeedThumb" src={video.thumbnail} alt="" />
+            {Math.abs(index - active) <= 1 && (
               <iframe
+                ref={(el) => { if (el) frameRefs.current.set(index, el); else frameRefs.current.delete(index); }}
                 className="shortsFeedFrame"
-                src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&playsinline=1&rel=0&loop=1&playlist=${video.id}`}
+                style={{ position: "absolute", inset: 0, margin: "0 auto" }}
+                src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&loop=1&playlist=${video.id}&enablejsapi=1&controls=0&modestbranding=1`}
                 title={video.title}
                 allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
               />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element -- YouTube CDN thumbnail
-              <img className="shortsFeedThumb" src={video.thumbnail} alt="" />
             )}
             <div className="shortsFeedMeta">
               <strong>{video.channelTitle}</strong>
               <span>{video.title}</span>
             </div>
             <div className="shortsFeedActions">
+              <button type="button" onClick={() => setMuted((v) => !v)} aria-label={muted ? "Unmute Short" : "Mute Short"}>{muted ? "🔇" : "🔊"}<small>{muted ? "Unmute" : "Mute"}</small></button>
               <button type="button" onClick={() => onSave(video)} aria-label="Save Short">{savedIds.has(video.id) ? "★" : "☆"}<small>Save</small></button>
               <button type="button" onClick={() => void share(video)} aria-label="Share Short">↗<small>Share</small></button>
               <a href={`https://www.youtube.com/shorts/${video.id}`} target="_blank" rel="noreferrer" aria-label="Open on YouTube">▶<small>YouTube</small></a>
