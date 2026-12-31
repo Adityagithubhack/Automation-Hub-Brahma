@@ -258,3 +258,127 @@ html body :where(input, textarea) { caret-color: #7c3aed; }
   }
   html body .primaryButton::after { display: none; }
 }
+
+/* =========================================================
+   Dynamic motion layer — Facebook / Instagram / YouTube feel:
+   springy presses, card lift, thumbnail zoom, tab pop,
+   sheet slide-up, toast entrance, staggered lists.
+   Visual only; off under prefers-reduced-motion.
+========================================================= */
+html { scroll-behavior: smooth; }
+html body :where(button, a, [role="button"], input, select, textarea, label) {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Press: every tappable surface springs, like native apps */
+html body :where(button, a, [role="button"]):active:not(:disabled) {
+  transform: scale(0.96);
+  filter: brightness(1.06);
+}
+html body :where(a, [role="button"]) {
+  transition: transform 0.16s var(--grade-spring), filter 0.16s ease,
+    background-color 0.2s ease, color 0.2s ease, box-shadow 0.22s var(--grade-ease);
+}
+
+/* Hover lift for cards everywhere (desktop pointers only) */
+@media (hover: hover) and (min-width: 821px) {
+  html body .mainContent :where(
+    .studioProjectCard, .mobileMoreCard, .growthEngagementCard,
+    .learningCoverageCard, .ca-metric-card, .statCard, .phCard
+  ):hover {
+    transform: translateY(-3px);
+    box-shadow: var(--depth-2);
+  }
+  /* Video thumbnails zoom gently inside their frame, YouTube-style */
+  html body .mainContent :where([class*="thumb" i], [class*="Thumb"]) img {
+    transition: transform 0.45s var(--grade-ease), filter 0.3s ease;
+  }
+  html body .mainContent :where([class*="thumb" i], [class*="Thumb"]):hover img {
+    transform: scale(1.045);
+  }
+}
+html body .mainContent :where(
+  .studioProjectCard, .mobileMoreCard, .growthEngagementCard,
+  .learningCoverageCard, .ca-metric-card
+) {
+  transition: transform 0.26s var(--grade-ease), box-shadow 0.26s var(--grade-ease);
+}
+html body .mainContent :where(.studioProjectCard, .mobileMoreCard):active {
+  transform: scale(0.985);
+}
+
+/* Chips and filter pills: pop when they become selected */
+@keyframes brahmaChipPop {
+  0% { transform: scale(0.9); }
+  55% { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+html body .mainContent :where(button.active, button[aria-pressed="true"], [role="tab"][aria-selected="true"]) {
+  animation: brahmaChipPop 0.28s var(--grade-spring);
+}
+
+/* Bottom tab bar: icon bounce + label lift on the active tab */
+@keyframes brahmaTabBounce {
+  0% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-4px) scale(1.16); }
+  70% { transform: translateY(1px) scale(1.04); }
+  100% { transform: translateY(-2px) scale(1.08); }
+}
+html body .mobileTabBar button.active .mobileTabIcon {
+  animation: brahmaTabBounce 0.38s var(--grade-spring);
+}
+html body .mobileTabBar button { transition: transform 0.16s var(--grade-spring), color 0.2s ease, background-color 0.25s ease; }
+html body .mobileTabBar button:active { transform: scale(0.92); }
+
+/* Sheets, modals, menus: slide up with spring, backdrop fades.
+   Shorts feed and miniplayer are excluded so playback never shifts. */
+@keyframes brahmaSheetUp {
+  from { opacity: 0; transform: translateY(26px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes brahmaBackdropFade { from { opacity: 0; } to { opacity: 1; } }
+html body :where(.mobileMoreSheet, .logoutModal) {
+  animation: brahmaSheetUp 0.34s var(--grade-spring) both;
+}
+
+/* Toasts and banners drop in softly */
+@keyframes brahmaToastIn {
+  from { opacity: 0; transform: translateY(-12px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+html body :where([class*="toast" i], [class*="Toast"]) {
+  animation: brahmaToastIn 0.32s var(--grade-spring) both;
+}
+
+/* Lists and grids stagger in, Instagram-feed style */
+html body .mainContent :where(.draftList, .postList, .pcGrid, .phGrid, .statsGrid) > * {
+  animation: brahmaGradeRise 0.4s var(--grade-ease) backwards;
+}
+html body .mainContent :where(.draftList, .postList, .pcGrid, .phGrid, .statsGrid) > *:nth-child(2) { animation-delay: 0.045s; }
+html body .mainContent :where(.draftList, .postList, .pcGrid, .phGrid, .statsGrid) > *:nth-child(3) { animation-delay: 0.09s; }
+html body .mainContent :where(.draftList, .postList, .pcGrid, .phGrid, .statsGrid) > *:nth-child(4) { animation-delay: 0.135s; }
+html body .mainContent :where(.draftList, .postList, .pcGrid, .phGrid, .statsGrid) > *:nth-child(5) { animation-delay: 0.18s; }
+html body .mainContent :where(.draftList, .postList, .pcGrid, .phGrid, .statsGrid) > *:nth-child(n + 6) { animation-delay: 0.22s; }
+
+/* Progress bars glide instead of jumping */
+html body :where([role="progressbar"] > *, [class*="progress" i] > *) {
+  transition: width 0.45s var(--grade-ease), transform 0.45s var(--grade-ease);
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  html body :where(button.active, button[aria-pressed="true"], [role="tab"][aria-selected="true"],
+    .mobileMoreSheet, .logoutModal,
+    [class*="toast" i]) {
+    animation: none !important;
+  }
+  html body .mobileTabBar button.active .mobileTabIcon { animation: none !important; }
+  html body .mainContent :where(.draftList, .postList, .pcGrid, .phGrid, .statsGrid) > * {
+    animation: none !important;
+  }
+  html body :where(button, a, [role="button"]):active:not(:disabled) {
+    transform: none !important;
+  }
+}
