@@ -1,0 +1,218 @@
+/* =========================================================
+   Layout refresh: varied layouts per surface and viewport.
+   Desktop reads like a workspace (sticky header, stat rails,
+   bento grids); phones read like an app (snap rows, sheets,
+   thumb-first bars). Layout only — no feature changes.
+   Imported last so it layers over globals.css.
+========================================================= */
+
+/* ---------- Shared motion + skeleton ---------- */
+@keyframes brahmaRise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes brahmaShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.mainContent .contentSection,
+.mainContent .statCard,
+.mainContent .draftCard,
+.mainContent .postCard {
+  animation: brahmaRise .38s ease both;
+}
+.mainContent .statsGrid > :nth-child(2) { animation-delay: .05s; }
+.mainContent .statsGrid > :nth-child(3) { animation-delay: .1s; }
+.mainContent .statsGrid > :nth-child(4) { animation-delay: .15s; }
+@media (prefers-reduced-motion: reduce) {
+  .mainContent .contentSection,
+  .mainContent .statCard,
+  .mainContent .draftCard,
+  .mainContent .postCard { animation: none; }
+}
+
+/* ---------- Desktop workspace (>=821px) ---------- */
+@media (min-width: 821px) {
+  /* Sticky glass header instead of a title that scrolls away */
+  .mainContent .topbar:not(.topbarOverview) {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    min-height: 0;
+    margin: -6px -10px 20px;
+    padding: 14px 10px 13px;
+    border-bottom: 1px solid rgba(148, 163, 184, .16);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  /* Stat rail: one connected strip, dividers instead of boxes */
+  .mainContent .statsGrid {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-xs);
+  }
+  .mainContent .statsGrid .statCard {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .mainContent .statsGrid .statCard + .statCard {
+    border-left: 1px solid var(--border);
+  }
+  .mainContent .statsGrid .statCard:hover {
+    background: rgba(99, 102, 241, .05);
+    transform: none;
+  }
+
+  /* Section headings: title left, actions right, rule underneath */
+  .mainContent .sectionHeading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(148, 163, 184, .16);
+  }
+
+  /* Cards lift on hover, clearly clickable surfaces only */
+  .mainContent .draftCard,
+  .mainContent .postCard,
+  .mainContent .pcCard,
+  .mainContent .growthOpportunityCard,
+  .mainContent .growthPerformerCard {
+    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+  }
+  .mainContent .draftCard:hover,
+  .mainContent .postCard:hover,
+  .mainContent .pcCard:hover,
+  .mainContent .growthOpportunityCard:hover,
+  .mainContent .growthPerformerCard:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* Chip rows (trend scope, filters) sit in one pill rail */
+  .mainContent .trendScopeButtons,
+  .mainContent .phFilters {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-subtle);
+  }
+  .mainContent .trendScopeButtons button,
+  .mainContent .phFilters button {
+    border-radius: 999px;
+  }
+
+  /* Empty states: centred, dashed, unmistakably empty */
+  .mainContent .emptyState,
+  .mainContent .youtubeComingSoon {
+    display: grid;
+    place-items: center;
+    gap: 8px;
+    padding: 40px 24px;
+    border: 1.5px dashed rgba(148, 163, 184, .4);
+    border-radius: 18px;
+    text-align: center;
+  }
+
+  /* Login: split panel — brand rail left, form right */
+  .loginPage .loginCard {
+    width: min(880px, 100%);
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    column-gap: 44px;
+    padding: 0;
+    overflow: hidden;
+    text-align: left;
+  }
+  .loginPage .loginBrand {
+    grid-row: 1 / -1;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 14px;
+    margin: 0;
+    padding: 38px 30px;
+    color: #fff;
+    background:
+      radial-gradient(circle at 20% 12%, rgba(129, 140, 248, .5), transparent 16rem),
+      linear-gradient(160deg, #1e1b4b 0%, #312e81 55%, #4c1d95 100%);
+  }
+  .loginPage .loginBrand strong { color: #fff; font-size: 17px; }
+  .loginPage .loginBrand span { color: rgba(255, 255, 255, .72); font-size: 12.5px; line-height: 1.6; }
+  .loginPage .loginHeader,
+  .loginPage .socialLoginGrid,
+  .loginPage .loginDivider,
+  .loginPage .loginForm,
+  .loginPage .loginMessage,
+  .loginPage .loginError,
+  .loginPage .authSwitch,
+  .loginPage .loginFooter {
+    grid-column: 2;
+    margin-right: 38px;
+  }
+  .loginPage .loginHeader { margin-top: 38px; }
+  .loginPage .loginFooter { margin-bottom: 34px; }
+  .loginPage .socialLoginGrid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+}
+
+/* ---------- Public homepage: bento, not a plain stack ---------- */
+@media (min-width: 901px) {
+  .publicHome .publicNav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    height: 72px;
+    background: color-mix(in srgb, #ffffff 84%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  html[data-brahma-theme="dark"] .publicHome .publicNav {
+    background: color-mix(in srgb, #070b16 82%, transparent);
+  }
+  .publicHome .publicHero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, .98fr);
+    align-items: center;
+    column-gap: 48px;
+    padding-top: 56px;
+  }
+  .publicHome .publicHeroContent { text-align: left; margin: 0; }
+  .publicHome .publicHeroText { margin: 0; }
+  .publicHome .publicHeroActions { justify-content: flex-start; }
+  .publicHome .publicProductPreview { margin: 0; transform: rotate(-1.2deg); transition: transform .35s ease; }
+  .publicHome .publicProductPreview:hover { transform: rotate(0); }
+  .publicHome .publicHeroFoot { grid-column: 1 / -1; }
+  .publicHome .publicFeatureGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+  }
+  .publicHome .publicFeatureCard:first-child {
+    grid-column: span 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .publicHome .publicFeatureCard:first-child h3 { font-size: 22px; }
+  .publicHome .publicFeatureCard:first-child p { max-width: 460px; font-size: 13.5px; }
+  .publicHome .publicFeatureNumber { display: none; }
+}
