@@ -1,0 +1,286 @@
+/* =========================================================
+   Visual grade layer — colour grading, chromatic accents,
+   skeleton shimmer, 3D depth and smooth motion.
+   Visual only: no layout, logic, auth or sync changes.
+   Imported last so it layers over every other stylesheet.
+   Every effect is static CSS (zero server/ops cost) and
+   switches off under prefers-reduced-motion.
+========================================================= */
+
+:root {
+  --grade-cyan: rgba(34, 211, 238, 0.55);
+  --grade-magenta: rgba(232, 121, 249, 0.5);
+  --grade-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --grade-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --depth-1:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 10px 28px -12px rgba(30, 41, 82, 0.18);
+  --depth-2:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 2px 4px rgba(15, 23, 42, 0.06),
+    0 22px 44px -16px rgba(30, 41, 82, 0.28);
+}
+html[data-brahma-theme="dark"] {
+  --depth-1:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 12px 30px -12px rgba(0, 0, 0, 0.55);
+  --depth-2:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 2px 6px rgba(0, 0, 0, 0.45),
+    0 26px 50px -16px rgba(0, 0, 0, 0.65);
+}
+
+/* ---------- Colour grading: ambient mesh behind the app ---------- */
+html body {
+  background:
+    radial-gradient(52rem 34rem at 88% -8%, rgba(124, 58, 237, 0.13), transparent 62%),
+    radial-gradient(46rem 30rem at -12% 22%, rgba(37, 99, 235, 0.11), transparent 60%),
+    radial-gradient(40rem 28rem at 108% 78%, rgba(34, 211, 238, 0.08), transparent 62%),
+    radial-gradient(36rem 24rem at 18% 112%, rgba(232, 121, 249, 0.07), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+}
+html[data-brahma-theme="dark"] body {
+  background:
+    radial-gradient(52rem 34rem at 88% -8%, rgba(124, 58, 237, 0.2), transparent 62%),
+    radial-gradient(46rem 30rem at -12% 22%, rgba(37, 99, 235, 0.16), transparent 60%),
+    radial-gradient(40rem 28rem at 108% 78%, rgba(34, 211, 238, 0.1), transparent 62%),
+    radial-gradient(36rem 24rem at 18% 112%, rgba(217, 70, 239, 0.09), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+}
+/* Let the grade show through the shell; cards keep their surfaces */
+html body .appShell,
+html body .mainContent {
+  background: transparent;
+}
+/* Thumbnails and photos get the same gentle grade */
+html body .mainContent img,
+html body .publicHome img {
+  filter: saturate(1.07) contrast(1.03);
+}
+
+/* ---------- Chromatic aberration: headings and brand ---------- */
+html body .brahmaPageHero h1,
+html body .brahmaPageHero h2,
+html body .publicHero h1,
+html body .loginBrand strong {
+  text-shadow:
+    -1.5px 0 0 rgba(34, 211, 238, 0.45),
+    1.5px 0 0 rgba(232, 121, 249, 0.4);
+}
+html body .mobileTopBar strong {
+  text-shadow:
+    -1px 0 0 rgba(34, 211, 238, 0.4),
+    1px 0 0 rgba(232, 121, 249, 0.35);
+}
+/* RGB-split edge on interactive cards while pressed/hovered */
+@media (hover: hover) {
+  html body .mainContent :where(.draftCard, .postCard, .pcCard, .statCard):hover {
+    box-shadow:
+      -3px 0 18px -8px var(--grade-cyan),
+      3px 0 18px -8px var(--grade-magenta),
+      var(--depth-2);
+  }
+}
+
+/* ---------- 3D depth: layered cards, gentle tilt ---------- */
+html body .mainContent :where(
+  .statCard, .draftCard, .postCard, .pcCard, .phCard,
+  .growthOpportunityCard, .growthPerformerCard,
+  .settingsCard, .emptyState, .loginCard
+),
+html body .loginCard,
+html body .publicFeatureCard {
+  box-shadow: var(--depth-1);
+  transition:
+    transform 0.28s var(--grade-ease),
+    box-shadow 0.28s var(--grade-ease),
+    border-color 0.28s var(--grade-ease);
+}
+html body .mainContent :where(.statsGrid, .draftList, .postList, .pcGrid, .phGrid) {
+  perspective: 1200px;
+}
+@media (hover: hover) and (min-width: 821px) {
+  html body .mainContent :where(.draftCard, .postCard, .pcCard, .growthOpportunityCard):hover {
+    transform: translateY(-4px) rotateX(1.6deg) rotateY(-1.2deg);
+  }
+  html body .publicFeatureCard:hover {
+    transform: translateY(-4px) rotateX(1.4deg);
+    box-shadow: var(--depth-2);
+  }
+  html body .publicProductPreview {
+    transform: perspective(1400px) rotateY(-4deg) rotateX(2deg);
+    box-shadow: var(--depth-2);
+    transition: transform 0.45s var(--grade-ease);
+  }
+  html body .publicProductPreview:hover {
+    transform: perspective(1400px) rotateY(-1deg) rotateX(0.5deg) translateY(-3px);
+  }
+}
+/* Hero panels sit above the page with a graded glow */
+html body .brahmaPageHero {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 24px 54px -18px rgba(76, 29, 149, 0.55),
+    -6px 10px 34px -18px var(--grade-cyan),
+    6px 10px 34px -18px var(--grade-magenta) !important;
+}
+
+/* ---------- Skeleton animation ---------- */
+@keyframes brahmaSkeletonSweep {
+  from { background-position: 180% 0; }
+  to { background-position: -80% 0; }
+}
+@keyframes brahmaSkeletonPulse {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+html body .ca-skeleton,
+html body [class*="skeleton" i]:not(button) {
+  border-radius: 18px;
+  background:
+    linear-gradient(
+      100deg,
+      rgba(148, 163, 184, 0.14) 40%,
+      rgba(165, 180, 252, 0.32) 50%,
+      rgba(148, 163, 184, 0.14) 60%
+    ),
+    var(--surface-subtle);
+  background-size: 220% 100%;
+  animation:
+    brahmaSkeletonSweep 1.35s var(--grade-ease) infinite,
+    brahmaSkeletonPulse 1.8s ease-in-out infinite;
+}
+html[data-brahma-theme="dark"] body .ca-skeleton,
+html[data-brahma-theme="dark"] body [class*="skeleton" i]:not(button) {
+  background:
+    linear-gradient(
+      100deg,
+      rgba(51, 65, 95, 0.35) 40%,
+      rgba(99, 102, 241, 0.4) 50%,
+      rgba(51, 65, 95, 0.35) 60%
+    ),
+    #0e1628;
+  background-size: 220% 100%;
+}
+
+/* ---------- Smooth dynamic motion ---------- */
+@keyframes brahmaGradeRise {
+  from { opacity: 0; transform: translateY(14px) scale(0.995); }
+  to { opacity: 1; transform: none; }
+}
+/* Never transform an ancestor of the fixed Shorts feed / miniplayer:
+   a transformed ancestor becomes their containing block and shifts them */
+html body .mainContent > *:not(:has(.shortsFeedOverlay, .veMiniMode)) {
+  animation: brahmaGradeRise 0.42s var(--grade-ease) both;
+}
+html body .mainContent > *:nth-child(2) { animation-delay: 0.04s; }
+html body .mainContent > *:nth-child(3) { animation-delay: 0.08s; }
+html body .mainContent > *:nth-child(4) { animation-delay: 0.12s; }
+html body .mainContent > *:nth-child(n + 5) { animation-delay: 0.16s; }
+
+/* Buttons: spring press, sheen sweep on primary */
+html body :where(button, a.primaryButton, .primaryButton) {
+  transition:
+    transform 0.16s var(--grade-spring),
+    box-shadow 0.22s var(--grade-ease),
+    background-color 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+html body button:active:not(:disabled) {
+  transform: scale(0.965);
+}
+html body .primaryButton {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 10px 24px -10px rgba(79, 70, 229, 0.65);
+}
+html body .primaryButton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 32%, rgba(255, 255, 255, 0.32) 50%, transparent 68%);
+  transform: translateX(-120%);
+  transition: transform 0.55s var(--grade-ease);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  html body .primaryButton:hover::after { transform: translateX(120%); }
+  html body .primaryButton:hover { transform: translateY(-1px); }
+}
+
+/* Inputs glow in grade colours on focus, no layout shift */
+html body :where(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: rgba(99, 102, 241, 0.65) !important;
+  box-shadow:
+    -2px 0 0 -1px var(--grade-cyan),
+    2px 0 0 -1px var(--grade-magenta),
+    0 0 0 3px rgba(99, 102, 241, 0.2);
+}
+html body :where(button, a, [role="button"]):focus-visible {
+  outline: 2px solid rgba(99, 102, 241, 0.8);
+  outline-offset: 2px;
+  box-shadow:
+    -3px 0 12px -6px var(--grade-cyan),
+    3px 0 12px -6px var(--grade-magenta);
+}
+
+/* Tab bar and top bar: glass with a graded top edge */
+html body .mobileTabBar {
+  box-shadow:
+    inset 0 1px 0 rgba(165, 180, 252, 0.35),
+    0 -14px 34px -18px rgba(76, 29, 149, 0.45);
+}
+html body .mobileTabBar button.active {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 10px 22px -8px rgba(79, 70, 229, 0.7);
+}
+html body .mobileTabBar button.active .mobileTabIcon {
+  transform: translateY(-2px) scale(1.08);
+  transition: transform 0.25s var(--grade-spring);
+}
+
+/* Slim graded scrollbar (desktop) */
+@media (min-width: 821px) {
+  html body ::-webkit-scrollbar { width: 10px; height: 10px; }
+  html body ::-webkit-scrollbar-track { background: transparent; }
+  html body ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 99px;
+    background: linear-gradient(180deg, #6366f1, #a855f7) border-box;
+    background-clip: padding-box;
+  }
+}
+
+/* Selection and caret in brand grade */
+html body ::selection {
+  background: rgba(124, 58, 237, 0.85);
+  color: #ffffff;
+}
+html body :where(input, textarea) { caret-color: #7c3aed; }
+
+/* ---------- Reduced motion: everything still ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html body .mainContent > *,
+  html body .ca-skeleton,
+  html body [class*="skeleton" i]:not(button) {
+    animation: none !important;
+  }
+  html body :where(button, .primaryButton, .statCard, .draftCard, .postCard, .pcCard, .publicFeatureCard, .publicProductPreview) {
+    transition: none !important;
+  }
+  html body button:active:not(:disabled),
+  html body .primaryButton:hover,
+  html body .mainContent :where(.draftCard, .postCard, .pcCard):hover {
+    transform: none !important;
+  }
+  html body .primaryButton::after { display: none; }
+}
