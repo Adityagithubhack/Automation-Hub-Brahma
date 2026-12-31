@@ -240,7 +240,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
         frameRefs.current.forEach((frame, index) => {
           frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: index }), "*");
           if (index === active) {
-            command(index, "setPlaybackQuality", ["small"]);
+            command(index, "setPlaybackQuality", [started ? quality : "small"]);
             if (paused) {
               command(index, "pauseVideo");
             } else if (playingRef.current.has(index)) {
@@ -261,7 +261,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       }, delay));
     });
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [active, muted, paused, quality, videos]);
+  }, [active, muted, paused, quality, started, videos]);
 
   useEffect(() => {
     const el = scrollRef.current;
