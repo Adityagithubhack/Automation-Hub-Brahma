@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import ThemeToggle from "@/components/ThemeToggle";
 import "./globals.css";
+import "./public-home-dark.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
