@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import ThemeToggle from "@/components/ThemeToggle";
+import InstallApp from "@/components/InstallApp";
 import "./globals.css";
 import "./public-home-dark.css";
 import "./layout-refresh.css";
@@ -21,11 +22,29 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: "#070b16",
 };
 
 export const metadata: Metadata = {
   title: "Brahma \u2014 Creator Workspace",
   description: "Your YouTube creation and analytics workspace.",
+  manifest: "/manifest.webmanifest",
+  applicationName: "Brahma",
+  appleWebApp: {
+    capable: true,
+    title: "Brahma",
+    statusBarStyle: "black-translucent",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  other: {
+    "mobile-web-app-capable": "yes",
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -40,6 +59,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
         {children}
         <ThemeToggle floating />
+        <InstallApp />
       </body>
     </html>
   );
