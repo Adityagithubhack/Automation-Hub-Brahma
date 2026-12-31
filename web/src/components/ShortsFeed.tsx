@@ -7,6 +7,8 @@ export type ShortsFeedVideo = {
   id: string;
   title: string;
   channelTitle: string;
+  channelId?: string;
+  channelThumbnail?: string;
   thumbnail: string;
 };
 
@@ -68,6 +70,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const [muted, setMuted] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [autoScroll, setAutoScroll] = useState(() => {
     try { return window.localStorage.getItem("brahma-shorts-autoscroll") !== "off"; } catch { return true; }
   });
@@ -149,6 +152,9 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       // Track the player's REAL mute state. The UI state alone lied:
       // iPhone can keep the player muted after a programmatic unMute,
       // so the button said "Mute" while no sound came out.
+      if (endedIndex === activeRef.current && infoObj && typeof infoObj.currentTime === "number" && typeof infoObj.duration === "number" && infoObj.duration > 0) {
+        setProgress(Math.min(1, Math.max(0, infoObj.currentTime / infoObj.duration)));
+      }
       if (endedIndex === activeRef.current && infoObj && typeof infoObj.muted === "boolean") {
         actualMutedRef.current = infoObj.muted;
         if (!infoObj.muted) setSoundBlocked(false);
@@ -272,7 +278,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { setPaused(false); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false); }, [active]);
+  useEffect(() => { setPaused(false); setProgress(0); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false); }, [active]);
 
   // If the Short is playing but the player is STILL really muted
   // (iPhone refused the programmatic unmute), keep retrying and
@@ -532,9 +538,27 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                 </button>
               )}
               <div className="shortsFeedMeta">
-                <strong>{video.channelTitle}</strong>
+                <div className="shortsFeedChannelRow">
+                  {video.channelThumbnail ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- YouTube channel logo
+                    <img className="shortsFeedChannelLogo" src={video.channelThumbnail} alt="" loading="lazy" decoding="async" />
+                  ) : (
+                    <span className="shortsFeedChannelLogo shortsFeedChannelInitial" aria-hidden="true">{(video.channelTitle || "Y").trim().charAt(0).toUpperCase()}</span>
+                  )}
+                  <strong>{video.channelTitle}</strong>
+                  <a
+                    className="shortsFeedSubscribe"
+                    href={video.channelId ? `https://www.youtube.com/channel/${video.channelId}?sub_confirmation=1` : `https://www.youtube.com/shorts/${video.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Subscribe to ${video.channelTitle} on YouTube`}
+                  >Subscribe</a>
+                </div>
                 <span>{video.title}</span>
               </div>
+              {index === active && (
+                <div className="shortsFeedProgress" aria-hidden="true"><span style={{ width: `${Math.round(progress * 100)}%` }} /></div>
+              )}
               <div className="shortsFeedActions">
                 <button
                   type="button"

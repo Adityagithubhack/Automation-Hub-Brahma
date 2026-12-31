@@ -65,6 +65,7 @@ type ExplorerVideo = {
   description: string;
   channelTitle: string;
   channelId: string;
+  channelThumbnail?: string;
   publishedAt: string | null;
   thumbnail: string;
   duration: string | null;

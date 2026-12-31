@@ -141,6 +141,7 @@ function normalizeVideo(
       "YouTube",
     channelId:
       video.snippet?.channelId ?? "",
+    channelThumbnail: "",
     publishedAt:
       video.snippet?.publishedAt ?? null,
     thumbnail:
@@ -250,6 +251,28 @@ async function requestJson(
   return data;
 }
 
+
+async function enrichChannelThumbnails(
+  youtube: YouTubeClient,
+  videos: ReturnType<typeof normalizeVideo>[]
+) {
+  try {
+    const channels = await loadChannels(
+      youtube,
+      videos.map((video) => video.channelId)
+    );
+    const byId = new Map(
+      channels.map((channel) => [channel.id, channel.thumbnail])
+    );
+    return videos.map((video) => ({
+      ...video,
+      channelThumbnail: byId.get(video.channelId) ?? "",
+    }));
+  } catch {
+    return videos;
+  }
+}
+
 async function loadVideos(
   youtube: YouTubeClient,
   videoIds: string[]
@@ -285,9 +308,10 @@ async function loadVideos(
     "YouTube video details failed."
   );
 
-  return (
-    (data.items ?? []) as VideoItem[]
-  ).map(normalizeVideo);
+  return enrichChannelThumbnails(
+    youtube,
+    ((data.items ?? []) as VideoItem[]).map(normalizeVideo)
+  );
 }
 
 async function loadChannels(
@@ -725,7 +749,8 @@ export async function GET(
         }
       }
 
-      const videos =
+      const videos = await enrichChannelThumbnails(
+        youtube,
         (
           (homeData.items ?? []) as
             VideoItem[]
@@ -736,7 +761,8 @@ export async function GET(
               video.id &&
               video.thumbnail
             )
-          );
+          )
+      );
 
       return NextResponse.json({
         mode: "home",
