@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { planLibraryItemOpen } from "@/lib/video-explorer-open";
 import VideoExplorerHome from "./VideoExplorerHome";
 import VideoExplorerLibrary from "./VideoExplorerLibrary";
+import ShortsFeed from "./ShortsFeed";
 
 
 /** Minimal YouTube IFrame Player API shapes (only what Brahma calls). */
@@ -641,6 +642,7 @@ export default function VideoExplorer({
   const [favouriteVideos, setFavouriteVideos] = useState<ExplorerVideo[]>([]);
   const [autoplayNext, setAutoplayNext] = useState(true);
   const [playQueue, setPlayQueue] = useState<{ label: string; videos: ExplorerVideo[]; index: number } | null>(null);
+  const [shortsFeed, setShortsFeed] = useState<{ videos: ExplorerVideo[]; index: number } | null>(null);
   const playQueueRef = useRef<typeof playQueue>(null);
   const autoplayNextRef = useRef(true);
   const playVideoRef = useRef<(video: ExplorerVideo, queue?: { label: string; videos: ExplorerVideo[]; index: number } | null) => void>(() => {});
@@ -2177,10 +2179,41 @@ export default function VideoExplorer({
     }
   }
 
+  function openShortsFeed(videos: ExplorerVideo[], index: number) {
+    const shorts = videos.filter((v) => isShortVideo(v));
+    const list = shorts.length > 0 ? shorts : videos;
+    if (list.length === 0) return;
+    const start = Math.max(0, list.findIndex((v) => v.id === videos[index]?.id));
+    setShortsFeed({ videos: list, index: start });
+  }
+
+  async function searchShortsFeed(raw: string): Promise<ExplorerVideo[]> {
+    const data = await loadEndpoint(`/api/youtube/explorer?q=${encodeURIComponent(`${raw} #shorts`)}`);
+    const found = Array.isArray(data.results) ? (data.results as ExplorerResult[]) : [];
+    return found.filter((r): r is ExplorerVideo => r.type === "video" && isShortVideo(r));
+  }
+
+  async function openTrendingShorts() {
+    try {
+      setError("");
+      const found = await searchShortsFeed("trending");
+      if (found.length === 0) { setError("No Shorts found right now."); return; }
+      setShortsFeed({ videos: found, index: 0 });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Shorts could not be loaded.");
+    }
+  }
+
   function playVideo(
     video: ExplorerVideo,
     queue?: { label: string; videos: ExplorerVideo[]; index: number } | null
   ) {
+    if (isShortVideo(video)) {
+      const pool = queue?.videos?.length ? queue.videos : (results.filter((r): r is ExplorerVideo => r.type === "video") as ExplorerVideo[]);
+      const poolIndex = pool.findIndex((v) => v.id === video.id);
+      openShortsFeed(poolIndex >= 0 ? pool : [video], Math.max(poolIndex, 0));
+      return;
+    }
     // Keep the previous video's saved position so it resumes later.
     const nextQueue = queue === undefined
       ? (playlistPage ? { label: playlistPage.playlist.title, videos: orderedPlaylistVideosRef.current, index: orderedPlaylistVideosRef.current.findIndex((v) => v.id === video.id) } : null)
@@ -3924,6 +3957,29 @@ export default function VideoExplorer({
         document.body
         )}
 
+      {shortsFeed && (
+        <ShortsFeed
+          videos={shortsFeed.videos}
+          initialIndex={shortsFeed.index}
+          onClose={() => setShortsFeed(null)}
+          onWatch={(video) => {
+            const full = shortsFeed.videos.find((v) => v.id === video.id);
+            if (!full) return;
+            setHistory((prev) => {
+              const next = uniqueVideos([full, ...prev], 40);
+              try { window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); } catch { /* optional */ }
+              return next;
+            });
+          }}
+          onSearch={searchShortsFeed}
+          onSave={(video) => {
+            const full = shortsFeed.videos.find((v) => v.id === video.id);
+            if (full) openSaveDialog(full);
+          }}
+          savedIds={new Set(savedVideos.map((v) => v.id))}
+        />
+      )}
+
       {!fullResultsView && (
       <>
       <div className="explorerTabsStrip" role="tablist" aria-label="Explorer sections"
@@ -3931,6 +3987,7 @@ export default function VideoExplorer({
           {(
             [
               ["home", "Home"],
+              ["shorts", "Shorts"],
               ["saved", "Saved"],
               ["history", "History"],
               ["notes", "Notes"],
@@ -3946,7 +4003,10 @@ export default function VideoExplorer({
                   openHome();
                   return;
                 }
-
+                if (id === "shorts") {
+                  void openTrendingShorts();
+                  return;
+                }
                 setLibraryView(id);
               }}
               style={{
@@ -4992,6 +5052,7 @@ export default function VideoExplorer({
         !fullResultsView && (
           <VideoExplorerHome
             onPlay={playVideo}
+            onPlayShorts={openShortsFeed}
           />
         )}
 

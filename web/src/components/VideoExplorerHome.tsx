@@ -23,6 +23,7 @@ type HomeVideo = {
 
 type Props = {
   onPlay: (video: HomeVideo) => void;
+  onPlayShorts?: (videos: HomeVideo[], index: number) => void;
 };
 
 const HOME_STATE_KEY =
@@ -189,6 +190,7 @@ function uniqueVideos(
 
 export default function VideoExplorerHome({
   onPlay,
+  onPlayShorts,
 }: Props) {
   const [categoryId, setCategoryId] =
     useState("");
@@ -646,12 +648,12 @@ export default function VideoExplorerHome({
             }}
           >
             {allShorts.map(
-              (video) => (
+              (video, index) => (
                 <button
                   key={video.id}
                   type="button"
                   onClick={() =>
-                    onPlay(video)
+                    onPlayShorts ? onPlayShorts(allShorts, index) : onPlay(video)
                   }
                   style={{
                     minWidth: 0,
@@ -1111,14 +1113,14 @@ export default function VideoExplorerHome({
               }}
             >
               {shorts.map(
-                (video) => (
+                (video, index) => (
                   <button
                     key={
                       video.id
                     }
                     type="button"
                     onClick={() =>
-                      onPlay(video)
+                      onPlayShorts ? onPlayShorts(allShorts, index) : onPlay(video)
                     }
                     style={{
                       padding: 0,
