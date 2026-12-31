@@ -153,13 +153,24 @@ const EXPLORER_STATE_KEY =
 
 const PLAYBACK_PROGRESS_KEY =
   "brahma-video-playback-progress-v2";
+const NOTES_KEY = "brahma-video-notes-v1";
+const SEARCH_HISTORY_KEY = "brahma-explorer-search-history-v1";
+const FAVOURITE_CHANNELS_KEY = "brahma-favourite-channels-v1";
+const AUTOPLAY_NEXT_KEY = "brahma-explorer-autoplay-next-v1";
+type VideoNote = { at: number; text: string };
+type FavouriteChannel = { id: string; title: string; thumbnail: string };
+function formatTimestamp(total: number) {
+  const t = Math.max(0, Math.floor(total));
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}` : `${m}:${String(sec).padStart(2,"0")}`;
+}
 
 function readPlaybackProgress(
   videoId: string
 ) {
   try {
     const raw =
-      window.sessionStorage.getItem(
+      window.localStorage.getItem(
         PLAYBACK_PROGRESS_KEY
       );
 
@@ -192,7 +203,7 @@ function savePlaybackProgress(
 
   try {
     const raw =
-      window.sessionStorage.getItem(
+      window.localStorage.getItem(
         PLAYBACK_PROGRESS_KEY
       );
 
@@ -203,7 +214,7 @@ function savePlaybackProgress(
     saved[videoId] =
       Math.max(0, seconds);
 
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       PLAYBACK_PROGRESS_KEY,
       JSON.stringify(saved)
     );
@@ -217,7 +228,7 @@ function clearPlaybackProgress(
 ) {
   try {
     const raw =
-      window.sessionStorage.getItem(
+      window.localStorage.getItem(
         PLAYBACK_PROGRESS_KEY
       );
 
@@ -232,18 +243,18 @@ function clearPlaybackProgress(
     if (
       Object.keys(saved).length === 0
     ) {
-      window.sessionStorage.removeItem(
+      window.localStorage.removeItem(
         PLAYBACK_PROGRESS_KEY
       );
       return;
     }
 
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       PLAYBACK_PROGRESS_KEY,
       JSON.stringify(saved)
     );
   } catch {
-    window.sessionStorage.removeItem(
+    window.localStorage.removeItem(
       PLAYBACK_PROGRESS_KEY
     );
   }
@@ -623,6 +634,18 @@ export default function VideoExplorer({
     useState("");
   const [draggingPlaylistVideoId, setDraggingPlaylistVideoId] =
     useState<string | null>(null);
+  const [videoNotes, setVideoNotes] = useState<Record<string, VideoNote[]>>({});
+  const [noteDraft, setNoteDraft] = useState("");
+  const [searchHistory, setSearchHistory] = useState<string[]>([]);
+  const [favouriteChannels, setFavouriteChannels] = useState<FavouriteChannel[]>([]);
+  const [favouriteVideos, setFavouriteVideos] = useState<ExplorerVideo[]>([]);
+  const [autoplayNext, setAutoplayNext] = useState(true);
+  const [playQueue, setPlayQueue] = useState<{ label: string; videos: ExplorerVideo[]; index: number } | null>(null);
+  const playQueueRef = useRef<typeof playQueue>(null);
+  const autoplayNextRef = useRef(true);
+  const playVideoRef = useRef<(video: ExplorerVideo, queue?: { label: string; videos: ExplorerVideo[]; index: number } | null) => void>(() => {});
+  const relatedRef = useRef<(video: ExplorerVideo) => Promise<void>>(async () => {});
+  const orderedPlaylistVideosRef = useRef<ExplorerVideo[]>([]);
 
   const [
     pendingSaveItem,
@@ -948,6 +971,16 @@ export default function VideoExplorer({
     } catch {
       // Custom playlist order/titles are optional.
     }
+    try {
+      const notes = JSON.parse(window.localStorage.getItem(NOTES_KEY) ?? "{}");
+      if (notes && typeof notes === "object") setVideoNotes(notes);
+      const searches = JSON.parse(window.localStorage.getItem(SEARCH_HISTORY_KEY) ?? "[]");
+      if (Array.isArray(searches)) setSearchHistory(searches.filter((x) => typeof x === "string"));
+      const favs = JSON.parse(window.localStorage.getItem(FAVOURITE_CHANNELS_KEY) ?? "[]");
+      if (Array.isArray(favs)) setFavouriteChannels(favs.filter((x) => x && x.id && x.title));
+      const auto = window.localStorage.getItem(AUTOPLAY_NEXT_KEY);
+      if (auto !== null) { setAutoplayNext(auto === "1"); autoplayNextRef.current = auto === "1"; }
+    } catch { /* optional */ }
 
     try {
       const raw =
@@ -1154,6 +1187,26 @@ export default function VideoExplorer({
   const playerChromeTimerRef =
     useRef<number | null>(null);
   const playerLoopRef = useRef(false);
+  const selectedVideoRef = useRef<ExplorerVideo | null>(null);
+  useEffect(() => { selectedVideoRef.current = selectedVideo; }, [selectedVideo]);
+  // Latest videos from favourite channels (newest first).
+  useEffect(() => {
+    if (favouriteChannels.length === 0) { setFavouriteVideos([]); return; }
+    let cancelled = false;
+    void (async () => {
+      const all: ExplorerVideo[] = [];
+      for (const channel of favouriteChannels.slice(0, 8)) {
+        try {
+          const response = await fetch(`/api/youtube/explorer?channelId=${encodeURIComponent(channel.id)}`, { cache: "no-store" });
+          const data = await response.json();
+          if (response.ok && Array.isArray(data.videos)) all.push(...data.videos.slice(0, 4));
+        } catch { /* favourite feed is optional */ }
+      }
+      all.sort((a, b) => String(b.publishedAt ?? "").localeCompare(String(a.publishedAt ?? "")));
+      if (!cancelled) setFavouriteVideos(all.slice(0, 12));
+    })();
+    return () => { cancelled = true; };
+  }, [favouriteChannels]);
 
   const [playerIsPlaying, setPlayerIsPlaying] =
     useState(false);
@@ -1554,6 +1607,12 @@ export default function VideoExplorer({
                   if (playerLoopRef.current) {
                     event.target.seekTo(0, true);
                     event.target.playVideo();
+                  } else if (playQueueRef.current && playQueueRef.current.index + 1 < playQueueRef.current.videos.length) {
+                    const q = playQueueRef.current;
+                    const nextIndex = q.index + 1;
+                    playVideoRef.current(q.videos[nextIndex], { ...q, index: nextIndex });
+                  } else if (autoplayNextRef.current) {
+                    void relatedRef.current(selectedVideoRef.current as ExplorerVideo);
                   }
                 }
               },
@@ -2115,20 +2174,16 @@ export default function VideoExplorer({
   }
 
   function playVideo(
-    video: ExplorerVideo
+    video: ExplorerVideo,
+    queue?: { label: string; videos: ExplorerVideo[]; index: number } | null
   ) {
-    if (
-      selectedVideo &&
-      selectedVideo.id !== video.id
-    ) {
-      discardPlaybackRef.current =
-        selectedVideo.id;
-
-      clearPlaybackProgress(
-        selectedVideo.id
-      );
-    }
-
+    // Keep the previous video's saved position so it resumes later.
+    const nextQueue = queue === undefined
+      ? (playlistPage ? { label: playlistPage.playlist.title, videos: orderedPlaylistVideosRef.current, index: orderedPlaylistVideosRef.current.findIndex((v) => v.id === video.id) } : null)
+      : queue;
+    const validQueue = nextQueue && nextQueue.index >= 0 && nextQueue.videos.length > 1 ? nextQueue : null;
+    playQueueRef.current = validQueue;
+    setPlayQueue(validQueue);
     setSelectedVideo(video);
 
     const nextHistory =
@@ -2219,6 +2274,11 @@ export default function VideoExplorer({
       setFullResultsView(null);
       setNextPageToken(null);
       setLastSearchQuery(value);
+      setSearchHistory((prev) => {
+        const next = [value, ...prev.filter((x) => x.toLowerCase() !== value.toLowerCase())].slice(0, 12);
+        try { window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next)); } catch { /* optional */ }
+        return next;
+      });
 
       const identified =
         identifyYouTubeInput(value);
@@ -3191,6 +3251,40 @@ export default function VideoExplorer({
   const activeVideoCollection = playlistPage
     ? orderedPlaylistVideos
     : channelPage?.videos ?? [];
+  orderedPlaylistVideosRef.current = orderedPlaylistVideos;
+  playVideoRef.current = playVideo;
+  relatedRef.current = async (video: ExplorerVideo) => {
+    if (!video) return;
+    try {
+      const q = `${video.channelTitle} ${video.title}`.slice(0, 90);
+      const data = await loadEndpoint(`/api/youtube/explorer?q=${encodeURIComponent(q)}`);
+      const candidates: ExplorerVideo[] = (Array.isArray(data.results) ? data.results : []).filter(
+        (r: ExplorerResult): r is ExplorerVideo => r.type === "video" && r.id !== video.id
+      );
+      const next = candidates.find((c) => !history.some((h) => h.id === c.id)) ?? candidates[0];
+      if (next) playVideo(next, null);
+    } catch { /* autoplay next is optional */ }
+  };
+  function toggleFavouriteChannel(channel: FavouriteChannel) {
+    const exists = favouriteChannels.some((c) => c.id === channel.id);
+    const next = exists ? favouriteChannels.filter((c) => c.id !== channel.id) : [channel, ...favouriteChannels].slice(0, 20);
+    setFavouriteChannels(next);
+    try { window.localStorage.setItem(FAVOURITE_CHANNELS_KEY, JSON.stringify(next)); } catch { /* optional */ }
+  }
+  function addVideoNote() {
+    if (!selectedVideo || !noteDraft.trim()) return;
+    const at = Math.max(0, Math.floor(Number(youtubePlayerRef.current?.getCurrentTime?.() ?? 0)));
+    const next = { ...videoNotes, [selectedVideo.id]: [...(videoNotes[selectedVideo.id] ?? []), { at, text: noteDraft.trim().slice(0, 300) }].sort((a, b) => a.at - b.at) };
+    setVideoNotes(next); setNoteDraft("");
+    try { window.localStorage.setItem(NOTES_KEY, JSON.stringify(next)); } catch { /* optional */ }
+  }
+  function deleteVideoNote(index: number) {
+    if (!selectedVideo) return;
+    const list = [...(videoNotes[selectedVideo.id] ?? [])]; list.splice(index, 1);
+    const next = { ...videoNotes, [selectedVideo.id]: list };
+    setVideoNotes(next);
+    try { window.localStorage.setItem(NOTES_KEY, JSON.stringify(next)); } catch { /* optional */ }
+  }
 
   function persistPlaylistOrder(ids: string[]) {
     if (!playlistPage) return;
@@ -3888,6 +3982,15 @@ export default function VideoExplorer({
               : "Search YouTube"}
           </button>
         </form>
+        {searchHistory.length > 0 && (
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "12px", alignItems: "center", minWidth: 0 }}>
+            <span style={{ fontSize: "12px", fontWeight: 800, color: "var(--muted)" }}>Recent searches</span>
+            {searchHistory.map((term) => (
+              <button key={term} type="button" style={{ padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => { setQuery(term); void searchVideos(term); }}>{term}</button>
+            ))}
+            <button type="button" style={{ padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => { setSearchHistory([]); try { window.localStorage.removeItem(SEARCH_HISTORY_KEY); } catch {} }}>Clear</button>
+          </div>
+        )}
 
         {error && (
           <div
@@ -3935,6 +4038,21 @@ export default function VideoExplorer({
           </div>
         )}
       </div>
+      )}
+
+      {favouriteVideos.length > 0 && !channelPage && !playlistPage && (
+        <section style={{ marginTop: "18px", minWidth: 0 }}>
+          <h3 style={{ margin: "0 0 10px", fontSize: "16px", color: "var(--text)" }}>Latest from favourite channels</h3>
+          <div style={{ display: "flex", gap: "10px", overflowX: "auto", paddingBottom: "6px", maxWidth: "100%" }}>
+            {favouriteVideos.map((video) => (
+              <button key={video.id} type="button" onClick={() => playVideo(video, null)} style={{ flex: "0 0 200px", maxWidth: "70vw", textAlign: "left", padding: 0, border: "1px solid rgba(148,163,184,0.25)", borderRadius: "14px", overflow: "hidden", background: "var(--surface)", color: "var(--text)", cursor: "pointer" }}>
+                {video.thumbnail ? <img src={video.thumbnail} alt="" style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", display: "block" }} /> : null}
+                <span style={{ display: "block", padding: "9px 10px", fontSize: "12.5px", fontWeight: 750, lineHeight: 1.35, overflow: "hidden" }}>{video.title}</span>
+                <span style={{ display: "block", padding: "0 10px 10px", fontSize: "11.5px", color: "var(--muted)" }}>{video.channelTitle}</span>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
       {selectedVideo && (
@@ -4793,6 +4911,25 @@ export default function VideoExplorer({
               </a>
             </div>
           </div>
+          <div style={{ marginTop: "14px", display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center", minWidth: 0 }}>
+            <button type="button" style={{ padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => { const next = !autoplayNext; setAutoplayNext(next); autoplayNextRef.current = next; try { window.localStorage.setItem(AUTOPLAY_NEXT_KEY, next ? "1" : "0"); } catch {} }}>{autoplayNext ? "Autoplay next: On" : "Autoplay next: Off"}</button>
+            {selectedVideo.channelId ? <button type="button" style={{ padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => toggleFavouriteChannel({ id: selectedVideo.channelId, title: selectedVideo.channelTitle, thumbnail: "" })}>{favouriteChannels.some((c) => c.id === selectedVideo.channelId) ? "★ Favourite channel" : "☆ Favourite channel"}</button> : null}
+            {playQueue ? <span style={{ fontSize: "12.5px", fontWeight: 750, color: "var(--muted)", minWidth: 0, overflowWrap: "anywhere" }}>Up next in playlist: {playQueue.index + 1} of {playQueue.videos.length}{playQueue.videos[playQueue.index + 1] ? ` · Next: ${playQueue.videos[playQueue.index + 1].title}` : " · Last video"}</span> : null}
+          </div>
+          <div style={{ marginTop: "14px", minWidth: 0 }}>
+            <h4 style={{ margin: "0 0 8px", fontSize: "14px", color: "var(--text)" }}>Notes at this moment</h4>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <input value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addVideoNote(); } }} placeholder="Write a note for this timestamp" aria-label="Video note" style={{ flex: "1 1 220px", minWidth: 0, padding: "11px 12px", borderRadius: "11px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "14px" }} />
+              <button type="button" className="secondaryButton" onClick={addVideoNote} disabled={!noteDraft.trim()} style={{ padding: "11px 14px", borderRadius: "11px" }}>Add note</button>
+            </div>
+            {(videoNotes[selectedVideo.id] ?? []).map((note, index) => (
+              <div key={index} style={{ display: "flex", gap: "8px", alignItems: "flex-start", marginTop: "8px", minWidth: 0 }}>
+                <button type="button" style={{ padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => { youtubePlayerRef.current?.seekTo(note.at, true); youtubePlayerRef.current?.playVideo(); }}>{formatTimestamp(note.at)}</button>
+                <span style={{ flex: "1 1 auto", minWidth: 0, fontSize: "13.5px", color: "var(--text)", overflowWrap: "anywhere", paddingTop: "6px" }}>{note.text}</span>
+                <button type="button" aria-label="Delete note" style={{ padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => deleteVideoNote(index)}>✕</button>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
@@ -5051,6 +5188,9 @@ export default function VideoExplorer({
                   >
                     ▶ Subscribe
                   </a>
+                  <button type="button" className="secondaryButton" onClick={() => toggleFavouriteChannel({ id: channelPage.channel.id, title: channelPage.channel.title, thumbnail: channelPage.channel.thumbnail })} style={{ padding: "11px 15px", borderRadius: "11px", fontWeight: 850 }}>
+                    {favouriteChannels.some((c) => c.id === channelPage.channel.id) ? "★ Favourite" : "☆ Favourite"}
+                  </button>
 
                   <a
                     className="secondaryButton"
