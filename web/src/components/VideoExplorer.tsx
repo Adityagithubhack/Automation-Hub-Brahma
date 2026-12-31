@@ -1125,6 +1125,10 @@ export default function VideoExplorer() {
     useState(false);
   const [playerPseudoFullscreen, setPlayerPseudoFullscreen] =
     useState(false);
+  useEffect(() => {
+    document.body.classList.toggle("vePseudoActive", playerPseudoFullscreen);
+    return () => document.body.classList.remove("vePseudoActive");
+  }, [playerPseudoFullscreen]);
   const [playerToolsOpen, setPlayerToolsOpen] =
     useState(false);
   const [playerSleepMinutes, setPlayerSleepMinutes] =
@@ -1614,6 +1618,10 @@ export default function VideoExplorer() {
     try {
       if (player.isMuted?.()) {
         player.unMute?.();
+        if (playerVolume <= 0) {
+          player.setVolume?.(50);
+          setPlayerVolume(50);
+        }
         setPlayerMuted(false);
       } else {
         player.mute?.();
@@ -1718,16 +1726,22 @@ export default function VideoExplorer() {
         await document.exitFullscreen();
         return;
       }
-      // iPhone Safari has no element fullscreen for divs/iframes, so
-      // fall back to an in-app fullscreen overlay that always works.
-      const iframe = viewport.querySelector("iframe");
-      const target = (iframe ?? viewport) as HTMLElement & {
+      // True fullscreen on the whole player section (video + tools),
+      // so volume/mute/exit stay visible. iPhone Safari has no element
+      // fullscreen, so fall back to a full-viewport in-app overlay.
+      const section = viewport.closest(".vePlayerSection") as HTMLElement | null;
+      const iframe = viewport.querySelector("iframe") as (HTMLIFrameElement & {
+        webkitEnterFullscreen?: () => void;
+      }) | null;
+      const target = (section ?? viewport) as HTMLElement & {
         webkitRequestFullscreen?: () => Promise<void> | void;
       };
       if (target.requestFullscreen) {
         await target.requestFullscreen();
       } else if (target.webkitRequestFullscreen) {
         await target.webkitRequestFullscreen();
+      } else if (iframe?.webkitEnterFullscreen) {
+        iframe.webkitEnterFullscreen();
       } else {
         setPlayerPseudoFullscreen(true);
       }
@@ -2947,7 +2961,7 @@ export default function VideoExplorer() {
               borderRadius: "20px",
               border:
                 "1px solid rgba(255,255,255,0.20)",
-              background: "#ffffff",
+              background: "var(--surface)",
               boxShadow:
                 "0 30px 90px rgba(15,23,42,0.38)",
             }}
@@ -3000,7 +3014,7 @@ export default function VideoExplorer() {
                   id="save-library-title"
                   style={{
                     margin: "3px 0 0",
-                    color: "#0f172a",
+                    color: "var(--text)",
                     fontSize: "18px",
                   }}
                 >
@@ -3025,7 +3039,7 @@ export default function VideoExplorer() {
                     "1px solid rgba(148,163,184,0.20)",
                   color: "#64748b",
                   background:
-                    "rgba(255,255,255,0.72)",
+                    "var(--surface-raised)",
                   cursor: "pointer",
                 }}
               >
@@ -3047,7 +3061,7 @@ export default function VideoExplorer() {
                   borderRadius: "13px",
                   border:
                     "1px solid rgba(148,163,184,0.16)",
-                  background: "#f8fafc",
+                  background: "var(--surface)",
                 }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
@@ -3079,7 +3093,7 @@ export default function VideoExplorer() {
                       WebkitLineClamp: 2,
                       WebkitBoxOrient:
                         "vertical",
-                      color: "#0f172a",
+                      color: "var(--text)",
                       fontSize: "13px",
                       lineHeight: 1.4,
                     }}
@@ -3136,7 +3150,7 @@ export default function VideoExplorer() {
                       saveNameMode ===
                       "original"
                         ? "rgba(37,99,235,0.08)"
-                        : "#ffffff",
+                        : "var(--surface)",
                     fontWeight: 800,
                     cursor: "pointer",
                   }}
@@ -3168,7 +3182,7 @@ export default function VideoExplorer() {
                       saveNameMode ===
                       "custom"
                         ? "rgba(124,58,237,0.08)"
-                        : "#ffffff",
+                        : "var(--surface)",
                     fontWeight: 800,
                     cursor: "pointer",
                   }}
@@ -3242,7 +3256,7 @@ export default function VideoExplorer() {
                 borderTop:
                   "1px solid rgba(148,163,184,0.12)",
                 background:
-                  "rgba(248,250,252,0.72)",
+                  "var(--surface-raised)",
               }}
             >
               <button
@@ -3353,7 +3367,7 @@ export default function VideoExplorer() {
               borderRadius: "13px",
               border:
                 "1px solid rgba(148,163,184,0.28)",
-              background: "#ffffff",
+              background: "var(--surface)",
               fontSize: "15px",
               outline: "none",
             }}
@@ -3434,7 +3448,7 @@ export default function VideoExplorer() {
             borderRadius: "20px",
             border:
               "1px solid rgba(15,23,42,0.10)",
-            background: "#ffffff",
+            background: "var(--surface)",
             boxShadow:
               "0 18px 50px rgba(15,23,42,0.08)",
             position: "relative",
@@ -3595,7 +3609,7 @@ export default function VideoExplorer() {
               padding: "9px 10px",
               border: "1px solid rgba(148,163,184,0.16)",
               borderRadius: "12px",
-              background: "rgba(248,250,252,0.94)",
+              background: "var(--surface-raised)",
               flexWrap: "wrap",
               position: "relative",
               overflow: "visible",
@@ -3634,10 +3648,18 @@ export default function VideoExplorer() {
                 onChange={(event) =>
                   updateExplorerVolume(Number(event.target.value))
                 }
+                onInput={(event) =>
+                  updateExplorerVolume(
+                    Number((event.target as HTMLInputElement).value)
+                  )
+                }
                 aria-label="Player volume"
                 title={`Volume ${playerMuted ? 0 : playerVolume}%`}
-                style={{ width: "clamp(82px, 11vw, 130px)", accentColor: "#dc2626" }}
+                style={{ width: "clamp(82px, 11vw, 130px)", accentColor: "#dc2626", minHeight: "32px", touchAction: "pan-x" }}
               />
+              <span aria-hidden="true" style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted)", minWidth: "36px" }}>
+                {playerMuted ? 0 : playerVolume}%
+              </span>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
@@ -3698,8 +3720,8 @@ export default function VideoExplorer() {
                       padding: "13px",
                       border: "1px solid rgba(15,23,42,0.13)",
                       borderRadius: "14px",
-                      color: "#0f172a",
-                      background: "rgba(255,255,255,0.98)",
+                      color: "var(--text)",
+                      background: "var(--surface-raised)",
                       boxShadow: "0 18px 48px rgba(15,23,42,0.2)",
                     }}
                   >
@@ -3715,7 +3737,7 @@ export default function VideoExplorer() {
                         onChange={(event) =>
                           updateExplorerPlaybackRate(Number(event.target.value))
                         }
-                        style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(148,163,184,0.3)", background: "#fff" }}
+                        style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(148,163,184,0.3)", background: "var(--surface)" }}
                       >
                         {availablePlaybackRates.map((rate) => (
                           <option value={rate} key={rate}>
@@ -3732,7 +3754,7 @@ export default function VideoExplorer() {
                         onChange={(event) =>
                           updateExplorerSleepTimer(Number(event.target.value))
                         }
-                        style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(148,163,184,0.3)", background: "#fff" }}
+                        style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(148,163,184,0.3)", background: "var(--surface)" }}
                       >
                         <option value={0}>Off</option>
                         <option value={15}>15 minutes</option>
@@ -3751,8 +3773,8 @@ export default function VideoExplorer() {
                         padding: "10px 11px",
                         border: "1px solid rgba(148,163,184,0.28)",
                         borderRadius: "9px",
-                        color: "#0f172a",
-                        background: "#ffffff",
+                        color: "var(--text)",
+                        background: "var(--surface)",
                         textAlign: "left",
                         fontWeight: 850,
                         cursor: "pointer",
@@ -3794,7 +3816,7 @@ export default function VideoExplorer() {
                   display: "block",
                   marginBottom: "6px",
                   color:
-                    "rgba(71,85,105,0.72)",
+                    "var(--muted)",
                 }}
               >
                 NOW PLAYING
@@ -3812,7 +3834,7 @@ export default function VideoExplorer() {
                   WebkitLineClamp: 2,
                   WebkitBoxOrient:
                     "vertical",
-                  color: "#0f172a",
+                  color: "var(--text)",
                   fontSize:
                     "clamp(17px, 2vw, 22px)",
                   lineHeight: 1.35,
@@ -3971,7 +3993,7 @@ export default function VideoExplorer() {
                       borderRadius: "14px",
                       border:
                         "1px solid rgba(15,23,42,0.12)",
-                      background: "#ffffff",
+                      background: "var(--surface)",
                       boxShadow:
                         "0 18px 45px rgba(15,23,42,0.18)",
                     }}
@@ -3992,7 +4014,7 @@ export default function VideoExplorer() {
                         borderRadius: "10px",
                         textAlign: "left",
                         background:
-                          "rgba(248,250,252,0.96)",
+                          "var(--surface-raised)",
                         cursor: "pointer",
                         fontWeight: 750,
                       }}
@@ -4264,7 +4286,7 @@ export default function VideoExplorer() {
                 borderRadius: "22px",
                 border:
                   "1px solid rgba(148,163,184,0.18)",
-                background: "#ffffff",
+                background: "var(--surface)",
               }}
             >
               <div
@@ -4303,7 +4325,7 @@ export default function VideoExplorer() {
                     borderRadius: "999px",
                     border:
                       "5px solid #ffffff",
-                    background: "#ffffff",
+                    background: "var(--surface)",
                   }}
                 />
 
@@ -4445,7 +4467,7 @@ export default function VideoExplorer() {
                           border:
                             "1px solid rgba(148,163,184,0.20)",
                           background:
-                            "#ffffff",
+                            "var(--surface)",
                           cursor:
                             "pointer",
                         }}
@@ -4745,7 +4767,7 @@ export default function VideoExplorer() {
                   borderRadius: "16px",
                   border:
                     "1px solid rgba(37,99,235,0.16)",
-                  background: "#ffffff",
+                  background: "var(--surface)",
                   boxShadow:
                     "0 14px 36px rgba(15,23,42,0.07)",
                 }}
@@ -4788,7 +4810,7 @@ export default function VideoExplorer() {
                       border:
                         "1px solid rgba(148,163,184,0.22)",
                       borderRadius: "999px",
-                      background: "#ffffff",
+                      background: "var(--surface)",
                       cursor: "pointer",
                       fontWeight: 900,
                     }}
@@ -5136,7 +5158,7 @@ export default function VideoExplorer() {
                   <small
                     style={{
                       color:
-                        "rgba(71,85,105,0.62)",
+                        "var(--muted)",
                     }}
                   >
                     Filters use official YouTube search options.
@@ -5217,7 +5239,7 @@ export default function VideoExplorer() {
                       border:
                         "1px solid rgba(148,163,184,0.20)",
                       background:
-                        "#ffffff",
+                        "var(--surface)",
                       cursor:
                         "pointer",
                       boxShadow:
@@ -5515,7 +5537,7 @@ export default function VideoExplorer() {
                       border:
                         "1px solid rgba(148,163,184,0.20)",
                       background:
-                        "#ffffff",
+                        "var(--surface)",
                       cursor:
                         "pointer",
                     }}
@@ -5704,7 +5726,7 @@ export default function VideoExplorer() {
                     border:
                       "1px solid rgba(148,163,184,0.18)",
                     background:
-                      "#ffffff",
+                      "var(--surface)",
                     cursor:
                       "pointer",
                     textAlign:

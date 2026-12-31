@@ -747,7 +747,7 @@ export default function VideoExplorerHome({
                       WebkitBoxOrient:
                         "vertical",
                       color:
-                        "#0f172a",
+                        "var(--text)",
                       fontSize:
                         "14px",
                       lineHeight:
@@ -1213,7 +1213,7 @@ export default function VideoExplorerHome({
                         WebkitBoxOrient:
                           "vertical",
                         color:
-                          "#0f172a",
+                          "var(--text)",
                         fontSize:
                           "14px",
                         lineHeight:
@@ -1358,7 +1358,7 @@ export default function VideoExplorerHome({
                       WebkitBoxOrient:
                         "vertical",
                       color:
-                        "#0f172a",
+                        "var(--text)",
                       fontSize:
                         "15px",
                       lineHeight:

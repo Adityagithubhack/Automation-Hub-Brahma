@@ -1159,3 +1159,81 @@ html body .mainContent .growthViewTabs {
   }
   html body .mainContent :where(div)[style*="font-size: 34px"] { font-size: 22px !important; }
 }
+
+/* ===== Theme surfaces: no white cards / invisible text (all widths) =====
+   Root cause of recurring white-on-white: light CSS gradients and inline
+   #ffffff backgrounds sitting over the dark background-color override.
+   Kill the light gradient image on card/panel surfaces in dark theme and
+   force readable text colours. Heroes keep their brand gradient. */
+html[data-brahma-theme="dark"] body .mainContent :where(
+  .statCard, .contentSection, .postCard, .draftCard, .settingsCard,
+  .commentBox, .emptyState, .pcCard, .phCard, .phRouting, .phSwitchRow,
+  .phRoutingRow, .growthPerformanceMetrics .statCard,
+  .growthDistributionPanel, .growthDistributionPanel .statCard,
+  .learningHealthPanel .statCard, .learningProfilePanel .statCard,
+  .recentLearningPanel .statCard, .ca-metric-card, .ca-shell,
+  [class*="panel"], [class*="Panel"], [class*="card"], [class*="Card"]
+):not([class*="hero"]):not([class*="Hero"]):not(.brahmaPageHero) {
+  background-color: var(--surface) !important;
+  background-image: none !important;
+  border-color: var(--border) !important;
+  color: var(--text);
+}
+html[data-brahma-theme="dark"] body .mainContent :where(
+  .statCard, .pcCard, .phCard, .ca-metric-card
+) :where(span, small, p) { color: var(--muted) !important; }
+html[data-brahma-theme="dark"] body .mainContent :where(
+  .statCard, .pcCard, .phCard, .ca-metric-card
+) :where(strong, h2, h3, h4) { color: var(--text) !important; }
+html[data-brahma-theme="dark"] body .mainContent .growthDistributionPanel .statCard:nth-child(1) :where(span, strong) { color: #34d399 !important; }
+html[data-brahma-theme="dark"] body .mainContent .growthDistributionPanel .statCard:nth-child(2) :where(span, strong) { color: #60a5fa !important; }
+html[data-brahma-theme="dark"] body .mainContent .growthDistributionPanel .statCard:nth-child(3) :where(span, strong) { color: #fbbf24 !important; }
+/* Any remaining inline near-white background (serialised by the browser) */
+html[data-brahma-theme="dark"] body .mainContent :where(div, section, article, aside, button, a, span, li, td, th)[style*="rgb(255, 255, 255)"],
+html[data-brahma-theme="dark"] body .mainContent :where(div, section, article, aside, button, a, span, li, td, th)[style*="rgba(255, 255, 255, 0.9"],
+html[data-brahma-theme="dark"] body .mainContent :where(div, section, article, aside, button, a, span, li, td, th)[style*="rgba(255, 255, 255, 0.8"],
+html[data-brahma-theme="dark"] body .mainContent :where(div, section, article, aside, button, a, span, li, td, th)[style*="rgba(248, 250, 252"] {
+  background-color: var(--surface) !important;
+  background-image: none !important;
+  color: var(--text);
+}
+html[data-brahma-theme="dark"] body .mainContent :where(.phError, .pcError, [class*="errorBox"], [class*="ErrorBox"]) {
+  background: rgba(220, 38, 38, 0.14) !important; color: #fca5a5 !important;
+}
+/* Light theme: card text must stay dark on light surfaces */
+html:not([data-brahma-theme="dark"]) body .mainContent :where(.statCard, .pcCard, .phCard) :where(strong, h2, h3, h4) {
+  color: var(--text);
+}
+
+/* ===== Explorer player fullscreen (true + iOS pseudo fallback) ===== */
+.vePlayerSection:fullscreen { background: #000 !important; padding: 0 !important; display: flex; flex-direction: column; }
+.vePlayerSection:fullscreen .veViewport { flex: 1; height: auto !important; aspect-ratio: auto !important; border-radius: 0 !important; }
+.vePlayerSection:fullscreen .vePlayerTools { margin: 0 !important; border-radius: 0 !important; }
+body.vePseudoActive .mobileTopBar,
+body.vePseudoActive .mobileTabBar { display: none !important; }
+body.vePseudoActive { overflow: hidden !important; }
+html body .mainContent .vePseudoFullscreen {
+  position: fixed !important; inset: 0 !important; z-index: 9990 !important;
+  width: 100dvw !important; height: 100dvh !important; aspect-ratio: auto !important;
+  border-radius: 0 !important; background: #000 !important;
+  display: grid; place-items: center;
+}
+html body .mainContent .vePseudoFullscreen > div:first-child {
+  width: 100%; aspect-ratio: 16 / 9; height: auto !important; max-height: 100dvh;
+}
+html body .mainContent .vePseudoFullscreen .veExitFullscreen {
+  display: inline-flex; position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  max-width: calc(100dvw - 24px); z-index: 9995;
+  align-items: center; min-height: 40px; padding: 8px 14px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.35); color: #fff; background: rgba(15,23,42,.88);
+  font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+/* Tools (volume/mute/play) stay reachable over pseudo fullscreen */
+body.vePseudoActive .vePlayerTools {
+  position: fixed !important; left: 8px; right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 9994 !important;
+  background: rgba(15,23,42,.92) !important; color: #fff;
+}
+body.vePseudoActive .vePlayerTools button { color: #fff !important; }

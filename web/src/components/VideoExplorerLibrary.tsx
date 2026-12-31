@@ -565,7 +565,7 @@ export default function VideoExplorerLibrary({
             borderRadius: "12px",
             border:
               "1px solid rgba(148,163,184,0.28)",
-            background: "#ffffff",
+            background: "var(--surface)",
             fontSize: "14px",
             outline: "none",
             boxSizing:
@@ -709,7 +709,7 @@ export default function VideoExplorerLibrary({
                   border:
                     "1px solid rgba(148,163,184,0.18)",
                   background:
-                    "#ffffff",
+                    "var(--surface)",
                   boxShadow:
                     "0 10px 28px rgba(15,23,42,0.05)",
                 }}
@@ -953,7 +953,7 @@ export default function VideoExplorerLibrary({
                         borderTop:
                           "1px solid rgba(148,163,184,0.14)",
                         background:
-                          "rgba(248,250,252,0.92)",
+                          "var(--surface-raised)",
                       }}
                     >
                       <label
@@ -1232,7 +1232,7 @@ export default function VideoExplorerLibrary({
               borderRadius: "20px",
               border:
                 "1px solid rgba(255,255,255,0.20)",
-              background: "#ffffff",
+              background: "var(--surface)",
               boxShadow:
                 "0 30px 90px rgba(15,23,42,0.38)",
             }}
@@ -1289,7 +1289,7 @@ export default function VideoExplorerLibrary({
                   id="library-warning-title"
                   style={{
                     margin: "3px 0 0",
-                    color: "#0f172a",
+                    color: "var(--text)",
                     fontSize: "18px",
                     lineHeight: 1.3,
                   }}
@@ -1326,7 +1326,7 @@ export default function VideoExplorerLibrary({
                     "1px solid rgba(148,163,184,0.20)",
                   color: "#64748b",
                   background:
-                    "rgba(255,255,255,0.72)",
+                    "var(--surface-raised)",
                   fontSize: "16px",
                   cursor: "pointer",
                 }}
@@ -1351,7 +1351,7 @@ export default function VideoExplorerLibrary({
                     border:
                       "1px solid rgba(148,163,184,0.16)",
                     background:
-                      "#f8fafc",
+                      "var(--surface)",
                   }}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
@@ -1385,7 +1385,7 @@ export default function VideoExplorerLibrary({
                         WebkitLineClamp: 2,
                         WebkitBoxOrient:
                           "vertical",
-                        color: "#0f172a",
+                        color: "var(--text)",
                         fontSize: "13px",
                         lineHeight: 1.4,
                       }}
@@ -1463,7 +1463,7 @@ export default function VideoExplorerLibrary({
                 padding:
                   "14px 20px 18px",
                 background:
-                  "rgba(248,250,252,0.72)",
+                  "var(--surface-raised)",
                 borderTop:
                   "1px solid rgba(148,163,184,0.12)",
               }}

@@ -6469,7 +6469,7 @@ export default function Home() {
                             fontSize: "11px",
                             fontWeight: 800,
                             letterSpacing: "0.12em",
-                            color: "rgba(71,85,105,0.72)",
+                            color: "var(--muted)",
                             marginBottom: "5px",
                           }}
                         >
@@ -6480,7 +6480,7 @@ export default function Home() {
                           style={{
                             display: "block",
                             fontSize: "18px",
-                            color: "rgba(15,23,42,0.94)",
+                            color: "var(--text)",
                           }}
                         >
                           Current growth position
@@ -6542,7 +6542,7 @@ export default function Home() {
                           style={{
                             padding: "16px 17px",
                             borderRadius: "14px",
-                            background: "rgba(255,255,255,0.94)",
+                            background: "var(--surface-raised)",
                             border:
                               "1px solid rgba(148,163,184,0.16)",
                             boxShadow:
@@ -6554,7 +6554,7 @@ export default function Home() {
                               display: "block",
                               fontSize: "11px",
                               fontWeight: 750,
-                              color: "rgba(71,85,105,0.72)",
+                              color: "var(--muted)",
                               marginBottom: "7px",
                             }}
                           >
@@ -6566,7 +6566,7 @@ export default function Home() {
                               display: "block",
                               fontSize: "22px",
                               lineHeight: 1.1,
-                              color: "rgba(15,23,42,0.96)",
+                              color: "var(--text)",
                             }}
                           >
                             {metric.value}
@@ -6576,7 +6576,7 @@ export default function Home() {
                             style={{
                               display: "block",
                               marginTop: "6px",
-                              color: "rgba(71,85,105,0.58)",
+                              color: "var(--muted)",
                               fontWeight: 600,
                             }}
                           >
@@ -6800,7 +6800,7 @@ export default function Home() {
                                   display: "block",
                                   fontSize: "19px",
                                   lineHeight: 1.4,
-                                  color: "rgba(15,23,42,0.95)",
+                                  color: "var(--text)",
                                   marginBottom: "8px",
                                 }}
                               >
@@ -6867,7 +6867,7 @@ export default function Home() {
                               <p
                                 style={{
                                   margin: 0,
-                                  color: "rgba(51,65,85,0.74)",
+                                  color: "var(--text-soft)",
                                   fontSize: "13px",
                                   lineHeight: 1.6,
                                 }}
@@ -6884,7 +6884,7 @@ export default function Home() {
                                 style={{
                                   display: "block",
                                   fontSize: "17px",
-                                  color: "rgba(15,23,42,0.92)",
+                                  color: "var(--text)",
                                   marginBottom: "7px",
                                 }}
                               >
@@ -6894,7 +6894,7 @@ export default function Home() {
                               <p
                                 style={{
                                   margin: 0,
-                                  color: "rgba(51,65,85,0.72)",
+                                  color: "var(--text-soft)",
                                   fontSize: "13px",
                                   lineHeight: 1.6,
                                 }}
@@ -7328,7 +7328,7 @@ export default function Home() {
                       border:
                         "1px solid rgba(148,163,184,0.16)",
                       background:
-                        "linear-gradient(180deg, rgba(255,255,255,0.98), rgba(248,250,252,0.94))",
+                        "var(--surface)",
                       boxShadow:
                         "0 18px 55px rgba(15,23,42,0.055)",
                     }}
@@ -7361,7 +7361,7 @@ export default function Home() {
                           style={{
                             marginTop: "8px",
                             marginBottom: 0,
-                            color: "rgba(71,85,105,0.82)",
+                            color: "var(--muted)",
                             lineHeight: 1.55,
                             fontSize: "14px",
                           }}
@@ -7462,7 +7462,7 @@ export default function Home() {
                         <span>＋ Add a published video</span>
                         <span
                           style={{
-                            color: "rgba(71,85,105,0.65)",
+                            color: "var(--muted)",
                             fontSize: "12px",
                             fontWeight: 650,
                           }}
@@ -7517,7 +7517,7 @@ export default function Home() {
                             borderRadius: "10px",
                             border:
                               "1px solid rgba(148,163,184,0.28)",
-                            background: "#ffffff",
+                            background: "var(--surface)",
                             fontSize: "13px",
                             fontWeight: 650,
                             outline: "none",
@@ -7591,7 +7591,7 @@ export default function Home() {
                             borderRadius: "10px",
                             border:
                               "1px solid rgba(148,163,184,0.28)",
-                            background: "#ffffff",
+                            background: "var(--surface)",
                             fontSize: "13px",
                             outline: "none",
                           }}
@@ -7668,14 +7668,14 @@ export default function Home() {
                                 borderRadius: "11px",
                                 border:
                                   "1px solid rgba(148,163,184,0.24)",
-                                background: "#ffffff",
+                                background: "var(--surface)",
                                 outline: "none",
                               }}
                             />
                           ) : (
                             <span
                               style={{
-                                color: "rgba(71,85,105,0.72)",
+                                color: "var(--muted)",
                                 fontSize: "12px",
                                 fontWeight: 650,
                               }}
@@ -7781,7 +7781,7 @@ export default function Home() {
                                 gap: "16px",
                                 padding: "14px",
                                 borderRadius: "16px",
-                                background: "#ffffff",
+                                background: "var(--surface)",
                                 border: learned
                                   ? "1px solid rgba(16,185,129,0.17)"
                                   : "1px solid rgba(148,163,184,0.17)",
@@ -7915,7 +7915,7 @@ export default function Home() {
                                       style={{
                                         display: "block",
                                         marginTop: "8px",
-                                        color: "#0f172a",
+                                        color: "var(--text)",
                                         fontSize: "15px",
                                         lineHeight: 1.35,
                                         letterSpacing: "-0.012em",
@@ -7935,7 +7935,7 @@ export default function Home() {
                                     <div
                                       style={{
                                         marginTop: "4px",
-                                        color: "rgba(71,85,105,0.72)",
+                                        color: "var(--muted)",
                                         fontSize: "11px",
                                         fontWeight: 600,
                                         whiteSpace: "nowrap",
@@ -7957,7 +7957,7 @@ export default function Home() {
                                   <span
                                     style={{
                                       flexShrink: 0,
-                                      color: "rgba(71,85,105,0.62)",
+                                      color: "var(--muted)",
                                       fontSize: "10px",
                                       fontWeight: 700,
                                     }}
@@ -8011,7 +8011,7 @@ export default function Home() {
                                             : "95px",
                                         padding: "8px 10px",
                                         borderRadius: "10px",
-                                        background: "rgba(248,250,252,0.95)",
+                                        background: "var(--surface-raised)",
                                         border:
                                           "1px solid rgba(148,163,184,0.14)",
                                       }}
@@ -8019,7 +8019,7 @@ export default function Home() {
                                       <span
                                         style={{
                                           display: "block",
-                                          color: "rgba(71,85,105,0.66)",
+                                          color: "var(--muted)",
                                           fontSize: "9px",
                                           fontWeight: 800,
                                           textTransform: "uppercase",
@@ -8033,7 +8033,7 @@ export default function Home() {
                                         style={{
                                           display: "block",
                                           marginTop: "3px",
-                                          color: "#0f172a",
+                                          color: "var(--text)",
                                           fontSize:
                                             metric.label === "Views"
                                               ? "14px"
@@ -8344,7 +8344,7 @@ export default function Home() {
                         marginTop: "6px",
                         padding: "18px",
                         borderRadius: "14px",
-                        background: "rgba(255,255,255,0.72)",
+                        background: "var(--surface-raised)",
                         border:
                           "1px solid rgba(148,163,184,0.14)",
                       }}
@@ -8353,7 +8353,7 @@ export default function Home() {
                         style={{
                           display: "block",
                           fontSize: "14px",
-                          color: "rgba(15,23,42,0.90)",
+                          color: "var(--text)",
                           marginBottom: "6px",
                         }}
                       >
@@ -8363,7 +8363,7 @@ export default function Home() {
                       <p
                         style={{
                           margin: 0,
-                          color: "rgba(51,65,85,0.72)",
+                          color: "var(--text-soft)",
                           fontSize: "13px",
                           lineHeight: 1.65,
                         }}
@@ -8436,7 +8436,7 @@ export default function Home() {
                         style={{
                           marginTop: "16px",
                           marginBottom: 0,
-                          color: "rgba(51,65,85,0.72)",
+                          color: "var(--text-soft)",
                           fontSize: "13px",
                           lineHeight: 1.65,
                         }}
@@ -8499,14 +8499,14 @@ export default function Home() {
                               borderRadius: "11px",
                               border:
                                 "1px solid rgba(148,163,184,0.24)",
-                              background: "#ffffff",
+                              background: "var(--surface)",
                               outline: "none",
                             }}
                           />
                         ) : (
                           <span
                             style={{
-                              color: "rgba(71,85,105,0.72)",
+                              color: "var(--muted)",
                               fontSize: "12px",
                               fontWeight: 650,
                             }}
@@ -8562,7 +8562,7 @@ export default function Home() {
                           style={{
                             padding: "18px",
                             borderRadius: "16px",
-                            background: "rgba(255,255,255,0.96)",
+                            background: "var(--surface-raised)",
                             border:
                               "1px solid rgba(148,163,184,0.16)",
                             boxShadow:
@@ -8574,7 +8574,7 @@ export default function Home() {
                               display: "block",
                               fontSize: "16px",
                               lineHeight: 1.4,
-                              color: "rgba(15,23,42,0.94)",
+                              color: "var(--text)",
                               letterSpacing: "-0.01em",
                             }}
                           >
@@ -8659,7 +8659,7 @@ export default function Home() {
                                     borderRadius: "999px",
                                     background:
                                       "rgba(148,163,184,0.10)",
-                                    color: "rgba(51,65,85,0.86)",
+                                    color: "var(--text-soft)",
                                     border:
                                       "1px solid rgba(148,163,184,0.12)",
                                     fontSize: "11px",
@@ -8780,7 +8780,7 @@ export default function Home() {
                               style={{
                                 marginTop: "14px",
                                 marginBottom: 0,
-                                color: "rgba(51,65,85,0.74)",
+                                color: "var(--text-soft)",
                                 fontSize: "13px",
                                 lineHeight: 1.65,
                               }}
@@ -8794,7 +8794,7 @@ export default function Home() {
                               style={{
                                 display: "block",
                                 marginTop: "12px",
-                                color: "rgba(71,85,105,0.58)",
+                                color: "var(--muted)",
                                 fontSize: "11px",
                                 fontWeight: 600,
                               }}
@@ -8957,8 +8957,8 @@ export default function Home() {
                             borderRadius: "10px",
                             border:
                               "1px solid rgba(148,163,184,0.30)",
-                            background: "rgba(255,255,255,0.96)",
-                            color: "rgba(15,23,42,0.90)",
+                            background: "var(--surface-raised)",
+                            color: "var(--text)",
                             fontSize: "13px",
                             fontWeight: 650,
                             outline: "none",
@@ -9642,7 +9642,7 @@ export default function Home() {
                         style={{
                           marginTop: "6px",
                           marginBottom: 0,
-                          color: "rgba(71,85,105,0.70)",
+                          color: "var(--muted)",
                           fontSize: "13px",
                           lineHeight: 1.55,
                         }}
@@ -9724,7 +9724,7 @@ export default function Home() {
                               borderRadius: "9px",
                               border:
                                 "1px solid rgba(148,163,184,0.28)",
-                              background: "rgba(255,255,255,0.96)",
+                              background: "var(--surface-raised)",
                               fontSize: "13px",
                               fontWeight: 700,
                               outline: "none",
@@ -10380,7 +10380,7 @@ export default function Home() {
                         style={{
                           marginTop: "6px",
                           marginBottom: 0,
-                          color: "rgba(51,65,85,0.70)",
+                          color: "var(--text-soft)",
                           fontSize: "13px",
                           lineHeight: 1.6,
                         }}
@@ -10412,7 +10412,7 @@ export default function Home() {
                             style={{
                               padding: "18px",
                               borderRadius: "16px",
-                              background: "rgba(255,255,255,0.96)",
+                              background: "var(--surface-raised)",
                               border:
                                 "1px solid rgba(148,163,184,0.16)",
                               boxShadow:
@@ -10437,7 +10437,7 @@ export default function Home() {
                                 display: "block",
                                 fontSize: "15px",
                                 lineHeight: 1.45,
-                                color: "rgba(15,23,42,0.94)",
+                                color: "var(--text)",
                               }}
                             >
                               {video.title}
@@ -10466,7 +10466,7 @@ export default function Home() {
                               <span
                                 style={{
                                   fontSize: "12px",
-                                  color: "rgba(71,85,105,0.68)",
+                                  color: "var(--muted)",
                                   fontWeight: 600,
                                 }}
                               >
@@ -10485,7 +10485,7 @@ export default function Home() {
                                 gap: "12px",
                                 flexWrap: "wrap",
                                 fontSize: "12px",
-                                color: "rgba(71,85,105,0.70)",
+                                color: "var(--muted)",
                                 fontWeight: 600,
                               }}
                             >
@@ -10532,7 +10532,7 @@ export default function Home() {
                             style={{
                               display: "block",
                               fontSize: "15px",
-                              color: "rgba(15,23,42,0.92)",
+                              color: "var(--text)",
                               marginBottom: "6px",
                             }}
                           >
@@ -10542,7 +10542,7 @@ export default function Home() {
                           <p
                             style={{
                               margin: 0,
-                              color: "rgba(51,65,85,0.72)",
+                              color: "var(--text-soft)",
                               fontSize: "13px",
                               lineHeight: 1.65,
                             }}
@@ -10560,7 +10560,7 @@ export default function Home() {
                             background: "rgba(148,163,184,0.10)",
                             border:
                               "1px solid rgba(148,163,184,0.12)",
-                            color: "rgba(71,85,105,0.78)",
+                            color: "var(--muted)",
                             fontSize: "11px",
                             fontWeight: 800,
                             whiteSpace: "nowrap",
@@ -13355,7 +13355,7 @@ export default function Home() {
                                         )
                                           ? "#047857"
                                           : "#2563eb",
-                                      background: "#ffffff",
+                                      background: "var(--surface)",
                                       fontSize: "11px",
                                     }}
                                   >
@@ -13919,7 +13919,7 @@ export default function Home() {
                     borderRadius: "12px",
                     border:
                       "1px solid rgba(148,163,184,0.26)",
-                    background: "#ffffff",
+                    background: "var(--surface)",
                     fontSize: "14px",
                     outline: "none",
                   }}
@@ -13979,7 +13979,7 @@ export default function Home() {
                     border:
                       "1px solid rgba(37,99,235,0.14)",
                     background:
-                      "rgba(255,255,255,0.76)",
+                      "var(--surface-raised)",
                     flexWrap: "wrap",
                   }}
                 >
@@ -14214,7 +14214,7 @@ export default function Home() {
                         borderRadius: "13px",
                         border:
                           "1px solid rgba(15,23,42,0.12)",
-                        background: "#ffffff",
+                        background: "var(--surface)",
                         boxShadow:
                           "0 18px 42px rgba(15,23,42,0.16)",
                       }}
@@ -14239,9 +14239,9 @@ export default function Home() {
                           "1px solid rgba(148,163,184,0.18)",
                           borderRadius: "9px",
                           textAlign: "left",
-                          color: "#334155",
+                          color: "var(--text-soft)",
                           background:
-                            "rgba(248,250,252,0.96)",
+                            "var(--surface-raised)",
                           cursor: "pointer",
                           fontSize: "13px",
                           fontWeight: 700,
@@ -14394,7 +14394,7 @@ export default function Home() {
                       boxSizing: "border-box",
                       borderRadius: "12px",
                       border: "1px solid rgba(37,99,235,0.28)",
-                      background: "rgba(255,255,255,0.82)",
+                      background: "var(--surface-raised)",
                       color: "inherit",
                       padding: "0 14px 0 36px",
                       outline: "none",
@@ -14659,7 +14659,7 @@ export default function Home() {
                                   placeItems: "center",
                                   borderRadius: "999px",
                                   color: "#047857",
-                                  background: "#ffffff",
+                                  background: "var(--surface)",
                                   fontSize: "12px",
                                   fontWeight: 900,
                                 }}

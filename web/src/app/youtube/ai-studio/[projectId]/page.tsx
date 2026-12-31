@@ -4052,7 +4052,7 @@ export default function YouTubeAIStudioProjectPage() {
                     borderRadius: "14px",
                     border:
                       "1px solid rgba(15,23,42,0.1)",
-                    background: "rgba(255,255,255,0.72)",
+                    background: "var(--surface-raised)",
                   }}
                 >
                   <span
@@ -4125,7 +4125,7 @@ export default function YouTubeAIStudioProjectPage() {
                 ? "1px solid rgba(16,185,129,0.28)"
                 : "1px solid rgba(59,130,246,0.24)",
               background: learningMemorySaved
-                ? "linear-gradient(135deg, rgba(16,185,129,0.1), rgba(255,255,255,0.7))"
+                ? "linear-gradient(135deg, rgba(16,185,129,0.12), transparent)"
                 : "linear-gradient(135deg, rgba(59,130,246,0.09), rgba(124,58,237,0.045))",
             }}
           >
@@ -4635,7 +4635,7 @@ export default function YouTubeAIStudioProjectPage() {
                   color: "#047857",
                   fontWeight: 700,
                   background:
-                    "rgba(255,255,255,0.72)",
+                    "var(--surface-raised)",
                 }}
               >
                 View on YouTube ↗
@@ -5252,7 +5252,7 @@ export default function YouTubeAIStudioProjectPage() {
                     style={{
                       display: "block",
                       marginTop: "5px",
-                      color: "#0f172a",
+                      color: "var(--text)",
                       fontSize: "21px",
                     }}
                   >
@@ -5283,7 +5283,7 @@ export default function YouTubeAIStudioProjectPage() {
                       "1px solid rgba(37,99,235,0.18)",
                     color: "#2563eb",
                     background:
-                      "rgba(255,255,255,0.76)",
+                      "var(--surface-raised)",
                     fontSize: "12px",
                     fontWeight: 850,
                   }}
@@ -5319,13 +5319,13 @@ export default function YouTubeAIStudioProjectPage() {
                   border:
                     "1px solid rgba(148,163,184,0.16)",
                   background:
-                    "rgba(255,255,255,0.70)",
+                    "var(--surface-raised)",
                 }}
               >
                 <summary
                   style={{
                     padding: "11px 12px",
-                    color: "#334155",
+                    color: "var(--text-soft)",
                     fontSize: "12px",
                     fontWeight: 850,
                     cursor: "pointer",
@@ -5368,7 +5368,7 @@ export default function YouTubeAIStudioProjectPage() {
 
                     <strong
                       style={{
-                        color: "#0f172a",
+                        color: "var(--text)",
                         fontSize: "14px",
                       }}
                     >
@@ -5417,7 +5417,7 @@ export default function YouTubeAIStudioProjectPage() {
                             borderRadius:
                               "9px",
                             background:
-                              "#f8fafc",
+                              "var(--surface)",
                           }}
                         >
                           <span
@@ -5446,7 +5446,7 @@ export default function YouTubeAIStudioProjectPage() {
                               marginTop:
                                 "3px",
                               color:
-                                "#0f172a",
+                                "var(--text)",
                               fontSize:
                                 "12px",
                             }}
@@ -8018,7 +8018,7 @@ export default function YouTubeAIStudioProjectPage() {
                           padding: "16px",
                           borderRadius: "14px",
                           background:
-                            "rgba(255,255,255,0.76)",
+                            "var(--surface-raised)",
                           border:
                             "1px solid rgba(37,99,235,0.12)",
                         }}
@@ -8085,7 +8085,7 @@ export default function YouTubeAIStudioProjectPage() {
                           padding: "16px",
                           borderRadius: "14px",
                           background:
-                            "rgba(255,255,255,0.76)",
+                            "var(--surface-raised)",
                           border:
                             "1px solid rgba(124,58,237,0.12)",
                           opacity:
@@ -8809,7 +8809,7 @@ export default function YouTubeAIStudioProjectPage() {
                   border:
                     "1px solid rgba(34,197,94,0.3)",
                   background:
-                    "linear-gradient(135deg, rgba(240,253,244,0.98), rgba(236,253,245,0.9) 55%, rgba(255,255,255,0.98))",
+                    "linear-gradient(135deg, rgba(16,185,129,0.10), transparent 55%)",
                   boxShadow:
                     "0 18px 50px rgba(22,163,74,0.1)",
                 }}
@@ -8929,7 +8929,7 @@ export default function YouTubeAIStudioProjectPage() {
                         border:
                           "1px solid rgba(34,197,94,0.2)",
                         background:
-                          "rgba(255,255,255,0.72)",
+                          "var(--surface-raised)",
                       }}
                     >
                       <div>
@@ -9018,8 +9018,8 @@ export default function YouTubeAIStudioProjectPage() {
                         : "1px solid rgba(59,130,246,0.2)",
                     background:
                       learningMemorySaved
-                        ? "linear-gradient(135deg, rgba(240,253,244,0.92), rgba(255,255,255,0.98))"
-                        : "linear-gradient(135deg, rgba(239,246,255,0.96), rgba(255,255,255,0.98))",
+                        ? "linear-gradient(135deg, rgba(16,185,129,0.10), transparent)"
+                        : "linear-gradient(135deg, rgba(59,130,246,0.10), transparent)",
                   }}
                 >
                   <div
