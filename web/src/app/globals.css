@@ -6749,14 +6749,14 @@ html[data-brahma-theme="dark"] .mainContent { background: var(--bg); }
 
 /* Surfaces: cards / panels / sections (incl. CSS-module hashed names) */
 html[data-brahma-theme="dark"] :where(
-  .contentSection, .statCard, .postCard, .draftCard, .networkCard,
+  .statCard, .postCard, .draftCard, .networkCard,
   .settingsCard, .emptyState, .comingSoon, .logoutModal, .loginCard,
   .pcCard, .growthDistributionPanel, .learningHealthHeroCard,
   .learningCoverageCard, .learningStatusCard, .growthPerformerCard,
   .growthOpportunityCard, .channelMenuCard, .accountMenu,
   .vePlayerSection, .vePlayerTools, .veSettingsPanel
 ),
-html[data-brahma-theme="dark"] :where([class*="panel"], [class*="Panel"], [class*="card"], [class*="Card"]):not([class*="hero"]):not([class*="Hero"]):not(.brahmaPageHero) {
+html[data-brahma-theme="dark"] :where([class*="panel"], [class*="Panel"], [class*="card"], [class*="Card"]):not([class*="hero"]):not([class*="Hero"]):not(.brahmaPageHero):not(.contentSection):not(.platformWorkspace):not(.ca-shell):not(.trendScopePanel):not(.mFlatSection):not(.mSettingsPanel):not(.mDangerPanel):not(.mLegalPanel):not(.mProjectsBox):not(.mSettings) {
   background-color: var(--surface) !important;
   border-color: var(--border) !important;
   color: var(--text);

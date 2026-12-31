@@ -1166,14 +1166,17 @@ html body .mainContent .growthViewTabs {
    Kill the light gradient image on card/panel surfaces in dark theme and
    force readable text colours. Heroes keep their brand gradient. */
 html[data-brahma-theme="dark"] body .mainContent :where(
-  .statCard, .contentSection, .postCard, .draftCard, .settingsCard,
+  .statCard, .postCard, .draftCard, .settingsCard,
   .commentBox, .emptyState, .pcCard, .phCard, .phRouting, .phSwitchRow,
   .phRoutingRow, .growthPerformanceMetrics .statCard,
   .growthDistributionPanel, .growthDistributionPanel .statCard,
   .learningHealthPanel .statCard, .learningProfilePanel .statCard,
-  .recentLearningPanel .statCard, .ca-metric-card, .ca-shell,
+  .recentLearningPanel .statCard, .ca-metric-card,
   [class*="panel"], [class*="Panel"], [class*="card"], [class*="Card"]
-):not([class*="hero"]):not([class*="Hero"]):not(.brahmaPageHero) {
+):not([class*="hero"]):not([class*="Hero"]):not(.brahmaPageHero)
+:not(.contentSection):not(.platformWorkspace):not(.ca-shell)
+:not(.trendScopePanel):not(.mFlatSection):not(.mSettingsPanel)
+:not(.mDangerPanel):not(.mLegalPanel):not(.mProjectsBox):not(.mSettings) {
   background-color: var(--surface) !important;
   background-image: none !important;
   border-color: var(--border) !important;
@@ -1366,12 +1369,8 @@ body.vePseudoActive .vePlayerTools button { color: #fff !important; }
     letter-spacing: -.02em;
     color: #4338ca !important;
     margin: 0 0 6px !important;
-    padding-bottom: 9px;
-    background-image: linear-gradient(90deg, #6366f1, #8b5cf6);
-    background-repeat: no-repeat;
-    background-size: 30px 3px;
-    background-position: 0 100%;
-    border-radius: 2px;
+    padding-bottom: 0;
+    background-image: none;
   }
   html[data-brahma-theme="dark"] body .mainContent :where(
     .brahmaPageHero, .pageIntro, .platformHero, .phHero, .pcHero,
@@ -1547,11 +1546,8 @@ body.vePseudoActive .vePlayerTools button { color: #fff !important; }
     letter-spacing: -.02em !important;
     color: #4338ca !important;
     margin: 0 0 6px !important;
-    padding-bottom: 9px;
-    background-image: linear-gradient(90deg, #6366f1, #8b5cf6);
-    background-repeat: no-repeat;
-    background-size: 30px 3px;
-    background-position: 0 100%;
+    padding-bottom: 0;
+    background-image: none;
   }
   html[data-brahma-theme="dark"] body .mainContent .brahmaPageHero.brahmaPageHero h1,
   html[data-brahma-theme="dark"] body .mainContent .brahmaPageHero.brahmaPageHero h2,
@@ -1595,4 +1591,92 @@ body.vePseudoActive .vePlayerTools button { color: #fff !important; }
     max-width: 100%;
   }
   html body .mainContent :where(img, video, iframe) { max-width: 100%; }
+}
+
+/* =========================================================
+   Mobile v10 (31 Dec 20:45 screenshots): square panel root
+   cause was the dark safety net above — its three :not()
+   arguments gave it specificity (0,5,2), beating every
+   flatten rule, so .contentSection/.trendScopePanel kept
+   the surface colour. Safety net now excludes page
+   wrappers at the source. Headings: clean, no underline.
+   Greeting: premium indigo-violet gradient name line.
+   Create link block: real rounded inset card.
+========================================================= */
+@media (max-width: 820px) {
+  /* Greeting: distinct premium colour, clean (no underline) */
+  html body .mainContent .topbar .greetingText h1,
+  html body .mainContent .topbar .greetingMobile {
+    font-size: 17px !important;
+    font-weight: 800 !important;
+    letter-spacing: -.02em;
+    color: #4338ca !important;
+    background-image: linear-gradient(92deg, #4f46e5, #7c3aed);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  html[data-brahma-theme="dark"] body .mainContent .topbar .greetingText h1,
+  html[data-brahma-theme="dark"] body .mainContent .topbar .greetingMobile {
+    color: #a5b4fc !important;
+    background-image: linear-gradient(92deg, #a5b4fc, #c4b5fd);
+  }
+  html body .mainContent .topbar .activePlatformContext {
+    color: var(--muted) !important;
+    font-size: 12.5px;
+    margin-top: 2px;
+  }
+
+  /* Main heading clean: coloured, no underline, aligned to page pad */
+  html body .mainContent .brahmaPageHero.brahmaPageHero.brahmaPageHero {
+    padding: 2px 0 8px !important;
+    margin-bottom: 12px !important;
+  }
+  html body .mainContent .brahmaPageHero.brahmaPageHero h1,
+  html body .mainContent .brahmaPageHero.brahmaPageHero h2,
+  html body .mainContent .pageIntro.pageIntro h1,
+  html body .mainContent .pageIntro.pageIntro h2 {
+    background-image: none !important;
+    padding-bottom: 0 !important;
+  }
+  /* Eyebrow + description clutter off on mobile heroes */
+  html body .mainContent .brahmaPageHero .cardEyebrow,
+  html body .mainContent .brahmaPageHero p { display: none !important; }
+
+  /* Trends scope: flat, chips aligned with heading, summary is the card */
+  html body .mainContent .trendScopePanel.trendScopePanel.trendScopePanel {
+    padding: 0 0 14px !important;
+    margin-bottom: 14px !important;
+  }
+  html body .mainContent .trendScopeButtons { padding-inline: 0 !important; margin-inline: 0 !important; }
+  html body .mainContent .trendScopeSummary {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 18px !important;
+    padding: 16px !important;
+    margin-top: 12px;
+    box-sizing: border-box;
+  }
+
+  /* Create: link block is a proper rounded card, heading distinct */
+  html body .mainContent .mCreateLink.mCreateLink.mCreateLink {
+    background: var(--surface) !important;
+    background-image: none !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 20px !important;
+    box-shadow: 0 2px 14px rgba(0, 0, 0, .18) !important;
+    padding: 18px 16px !important;
+    margin-bottom: 18px !important;
+    box-sizing: border-box;
+  }
+  html body .mainContent .mCreateLink h3 {
+    font-size: 17px !important;
+    font-weight: 800 !important;
+    letter-spacing: -.02em;
+    color: #4338ca !important;
+    margin: 0 0 4px !important;
+  }
+  html[data-brahma-theme="dark"] body .mainContent .mCreateLink h3 { color: #818cf8 !important; }
+  html body .mainContent .mCreateLink .cardEyebrow { display: none !important; }
+  html body .mainContent .mCreateHint { display: block !important; color: var(--muted); font-size: 12.5px; }
 }
