@@ -1280,6 +1280,12 @@ export default function Home() {
 
   // brahma-workspace-preferences-integration
   const [activeTab, setActiveTab] = useState("overview");
+  // Video Explorer stays mounted after its first visit so playback
+  // continues as a miniplayer while moving around Brahma.
+  const [explorerMounted, setExplorerMounted] = useState(false);
+  useEffect(() => {
+    if (activeTab === "comments") setExplorerMounted(true);
+  }, [activeTab]);
   const tabStackRef = useRef<string[]>([]);
   const lastTabRef = useRef("overview");
   const suppressTabHistoryRef = useRef(false);
@@ -14882,8 +14888,11 @@ export default function Home() {
           </section>
         )}
 
-        {activeTab === "comments" && (
-          <VideoExplorer />
+        {explorerMounted && (
+          <VideoExplorer
+            active={activeTab === "comments"}
+            onOpenPlayer={() => setActiveTab("comments")}
+          />
         )}
 
         {activeTab === "analytics" && (

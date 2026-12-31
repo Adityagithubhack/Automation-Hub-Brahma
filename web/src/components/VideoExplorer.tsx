@@ -560,7 +560,16 @@ function resultTypeLabel(
   return "VIDEO";
 }
 
-export default function VideoExplorer() {
+export default function VideoExplorer({
+  active = true,
+  onOpenPlayer,
+}: {
+  /** False when another Brahma tab is showing: the player then
+   *  shrinks to a miniplayer instead of unmounting, so playback
+   *  continues while moving around Brahma. */
+  active?: boolean;
+  onOpenPlayer?: () => void;
+} = {}) {
   const [query, setQuery] =
     useState("");
 
@@ -1116,6 +1125,54 @@ export default function VideoExplorer() {
 
   const [playerIsPlaying, setPlayerIsPlaying] =
     useState(false);
+
+  // Media Session: lock-screen / notification title + play-pause
+  // where the browser supports it. Honest limit: iOS Safari pauses
+  // embedded YouTube playback when the tab/app goes to background;
+  // no web API can override that. Inside Brahma, the miniplayer
+  // keeps playback going across tabs.
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    const session = navigator.mediaSession;
+    if (!selectedVideo) {
+      session.metadata = null;
+      session.playbackState = "none";
+      return;
+    }
+    try {
+      session.metadata = new MediaMetadata({
+        title: selectedVideo.title,
+        artist: selectedVideo.channelTitle,
+        album: "Brahma Video Explorer",
+        artwork: selectedVideo.thumbnail
+          ? [{ src: selectedVideo.thumbnail, sizes: "480x360", type: "image/jpeg" }]
+          : [],
+      });
+      session.playbackState = playerIsPlaying ? "playing" : "paused";
+      session.setActionHandler("play", () => youtubePlayerRef.current?.playVideo());
+      session.setActionHandler("pause", () => youtubePlayerRef.current?.pauseVideo?.());
+      session.setActionHandler("seekbackward", (details) => {
+        const player = youtubePlayerRef.current;
+        const now = Number(player?.getCurrentTime?.() ?? 0);
+        player?.seekTo(Math.max(0, now - (details.seekOffset || 10)), true);
+      });
+      session.setActionHandler("seekforward", (details) => {
+        const player = youtubePlayerRef.current;
+        const now = Number(player?.getCurrentTime?.() ?? 0);
+        player?.seekTo(now + (details.seekOffset || 10), true);
+      });
+      session.setActionHandler("stop", () => youtubePlayerRef.current?.pauseVideo?.());
+    } catch { /* Media Session unsupported in this browser */ }
+    return () => {
+      try {
+        session.setActionHandler("play", null);
+        session.setActionHandler("pause", null);
+        session.setActionHandler("seekbackward", null);
+        session.setActionHandler("seekforward", null);
+        session.setActionHandler("stop", null);
+      } catch { /* ignore */ }
+    };
+  }, [selectedVideo, playerIsPlaying]);
   const [playerMuted, setPlayerMuted] =
     useState(false);
   const [playerVolume, setPlayerVolume] =
@@ -1744,6 +1801,15 @@ export default function VideoExplorer() {
     try {
       youtubePlayerRef.current?.setPlaybackRate?.(rate);
       setPlayerRate(rate);
+      // Read back the rate YouTube actually applied (it rounds
+      // unsupported rates down, max 2x) so the highlighted button
+      // always shows the real speed, never a faked one.
+      window.setTimeout(() => {
+        try {
+          const actual = Number(youtubePlayerRef.current?.getPlaybackRate?.());
+          if (Number.isFinite(actual) && actual > 0) setPlayerRate(actual);
+        } catch { /* player transitioning */ }
+      }, 400);
     } catch {
       // Unsupported rates are ignored by YouTube.
     }
@@ -2979,6 +3045,13 @@ export default function VideoExplorer() {
     channelPage?.videos ??
     [];
 
+  // Another Brahma tab is showing and nothing is playing (or the
+  // library view is open, where the player is not mounted): render
+  // nothing but stay mounted so Explorer state survives tab switches.
+  if (!active && (libraryView !== "home" || !selectedVideo)) {
+    return null;
+  }
+
   if (libraryView !== "home") {
     return (
       <VideoExplorerLibrary
@@ -3110,10 +3183,17 @@ export default function VideoExplorer() {
   function renderPlayerSettingsControls(dark: boolean) {
     const chip = (active: boolean) => ({
       padding: "7px 11px", borderRadius: "999px", cursor: "pointer",
-      fontSize: "12px", fontWeight: 800,
-      border: dark ? "1px solid rgba(255,255,255,0.3)" : "1px solid rgba(148,163,184,0.35)",
-      background: active ? "#6d28d9" : dark ? "rgba(255,255,255,0.08)" : "var(--surface)",
+      fontSize: "12px", fontWeight: active ? 900 : 800,
+      border: active
+        ? dark ? "2px solid #ffffff" : "2px solid #6d28d9"
+        : dark ? "1px solid rgba(255,255,255,0.3)" : "1px solid rgba(148,163,184,0.35)",
+      background: active
+        ? "linear-gradient(135deg, #7c3aed, #4f46e5)"
+        : dark ? "rgba(255,255,255,0.08)" : "var(--surface)",
       color: active || dark ? "#ffffff" : "var(--text)",
+      boxShadow: active ? "0 0 0 2px rgba(124,58,237,0.45), 0 4px 14px rgba(79,70,229,0.45)" : "none",
+      transform: active ? "scale(1.07)" : "scale(1)",
+      transition: "transform 140ms ease, box-shadow 140ms ease, background 140ms ease",
     } as const);
     const labelStyle = { display: "grid", gap: "7px", marginTop: "12px", fontSize: "12px", fontWeight: 800 } as const;
     return (
@@ -3124,10 +3204,13 @@ export default function VideoExplorer() {
             {availablePlaybackRates.map((rate) => (
               <button type="button" key={rate} aria-pressed={playerRate === rate}
                 onClick={() => updateExplorerPlaybackRate(rate)} style={chip(playerRate === rate)}>
-                {rate === 1 ? "Normal" : `${rate}×`}
+                {playerRate === rate ? "✓ " : ""}{rate === 1 ? "Normal" : `${rate}×`}
               </button>
             ))}
           </div>
+          <span style={{ fontSize: "11px", fontWeight: 600, opacity: 0.75 }}>
+            YouTube&apos;s embedded player supports up to {Math.max(...availablePlaybackRates)}× speed.
+          </span>
         </div>
         <div style={labelStyle}>
           <span>Quality</span>
@@ -3135,7 +3218,7 @@ export default function VideoExplorer() {
             {["auto", ...availableQualities].map((quality) => (
               <button type="button" key={quality} aria-pressed={playerQuality === quality}
                 onClick={() => updateExplorerQuality(quality)} style={chip(playerQuality === quality)}>
-                {quality === "auto" ? "Auto" : qualityLabels[quality] ?? quality}
+                {playerQuality === quality ? "✓ " : ""}{quality === "auto" ? "Auto" : qualityLabels[quality] ?? quality}
               </button>
             ))}
           </div>
@@ -3148,8 +3231,8 @@ export default function VideoExplorer() {
         <div style={labelStyle}>
           <span>Captions</span>
           <div style={{ display: "flex", gap: "6px" }}>
-            <button type="button" aria-pressed={captionsOn} onClick={() => { if (!captionsOn) toggleExplorerCaptions(); }} style={chip(captionsOn)}>On</button>
-            <button type="button" aria-pressed={!captionsOn} onClick={() => { if (captionsOn) toggleExplorerCaptions(); }} style={chip(!captionsOn)}>Off</button>
+            <button type="button" aria-pressed={captionsOn} onClick={() => { if (!captionsOn) toggleExplorerCaptions(); }} style={chip(captionsOn)}>{captionsOn ? "✓ On" : "On"}</button>
+            <button type="button" aria-pressed={!captionsOn} onClick={() => { if (captionsOn) toggleExplorerCaptions(); }} style={chip(!captionsOn)}>{!captionsOn ? "✓ Off" : "Off"}</button>
           </div>
           {captionTrackCount === 0 && (
             <span style={{ fontSize: "11px", fontWeight: 600, opacity: 0.75 }}>
@@ -3163,7 +3246,7 @@ export default function VideoExplorer() {
 
 
   return (
-    <section className="contentSection">
+    <section className={active ? "contentSection" : "contentSection veMiniMode"}>
       {pendingSaveItem &&
         createPortal((
         <div
@@ -3722,7 +3805,9 @@ export default function VideoExplorer() {
             }}
             style={{
               position: "absolute",
-              top: "27px",
+              /* Below YouTube's top-right icon row so volume /
+                 captions / settings inside the iframe stay clickable. */
+              top: "84px",
               right: "27px",
               zIndex: 10,
               opacity: playerTheater && !playerChromeVisible && !playerToolsOpen ? 0 : 1,
@@ -3776,21 +3861,9 @@ export default function VideoExplorer() {
               }}
             />
 
-            {(playerPseudoFullscreen || playerNativeFullscreen) && !playerControlsLocked && (
-              <button
-                type="button"
-                className="veExitFullscreen"
-                onClick={() => void exitExplorerFullscreen()}
-                style={{
-                  opacity: playerChromeVisible || playerToolsOpen ? 1 : 0,
-                  pointerEvents: playerChromeVisible || playerToolsOpen ? "auto" : "none",
-                  transition: "opacity 300ms ease",
-                }}
-              >
-                ✕ Exit fullscreen
-              </button>
-            )}
-
+            {/* Exit lives in the top-left chrome row, never top-right:
+                YouTube's own volume / captions / settings icons sit
+                top-right inside the iframe and must stay clickable. */}
             {playerImmersive && !playerControlsLocked && (
               <div
                 style={{
@@ -3836,6 +3909,23 @@ export default function VideoExplorer() {
                 >
                   🔒 Lock
                 </button>
+                {(playerPseudoFullscreen || playerNativeFullscreen) && (
+                  <button
+                    type="button"
+                    aria-label="Exit fullscreen"
+                    title="Exit fullscreen"
+                    onClick={() => void exitExplorerFullscreen()}
+                    style={{
+                      display: "inline-flex", alignItems: "center", minHeight: "40px",
+                      padding: "8px 14px", borderRadius: "999px",
+                      border: "1px solid rgba(255,255,255,0.35)", color: "#ffffff",
+                      background: "rgba(15,23,42,0.88)", fontSize: "13px",
+                      fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer",
+                    }}
+                  >
+                    ✕ Exit
+                  </button>
+                )}
               </div>
             )}
 
@@ -3890,7 +3980,10 @@ export default function VideoExplorer() {
                     showPlayerChrome();
                   }
                 }}
-                style={{ position: "absolute", inset: 0, zIndex: 55, background: "transparent", cursor: "default" }}
+                /* Middle band only: the top strip (YouTube volume /
+                   captions / settings) and bottom strip (progress bar /
+                   fullscreen) must reach the iframe, not this layer. */
+                style={{ position: "absolute", top: "76px", bottom: "76px", left: 0, right: 0, zIndex: 55, background: "transparent", cursor: "default" }}
               />
             )}
 
@@ -3945,6 +4038,55 @@ export default function VideoExplorer() {
               </div>
             )}
           </div>
+
+          {!active && (
+            <div className="veMiniBar">
+              <button
+                type="button"
+                aria-label={playerIsPlaying ? "Pause video" : "Play video"}
+                onClick={toggleExplorerPlayback}
+                className="veMiniBarButton"
+              >
+                {playerIsPlaying ? "⏸" : "▶"}
+              </button>
+              <button
+                type="button"
+                className="veMiniBarTitle"
+                title={selectedVideo.title}
+                onClick={() => onOpenPlayer?.()}
+              >
+                {selectedVideo.title}
+              </button>
+              <button
+                type="button"
+                aria-label="Open player"
+                title="Open player"
+                onClick={() => onOpenPlayer?.()}
+                className="veMiniBarButton"
+              >
+                ⛶
+              </button>
+              <button
+                type="button"
+                aria-label="Close miniplayer"
+                title="Close miniplayer"
+                onClick={() => {
+                  discardPlaybackRef.current = selectedVideo.id;
+                  clearPlaybackProgress(selectedVideo.id);
+                  updateExplorerSleepTimer(0);
+                  setPlayerToolsOpen(false);
+                  setPlayerTheater(false);
+                  setPlayerPseudoFullscreen(false);
+                  unlockExplorerControls();
+                  setSelectedVideo(null);
+                  setCopied(false);
+                }}
+                className="veMiniBarButton"
+              >
+                ✕
+              </button>
+            </div>
+          )}
 
           <div
             className="vePlayerTools"
