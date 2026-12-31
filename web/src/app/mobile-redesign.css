@@ -1319,3 +1319,141 @@ body.vePseudoActive .vePlayerTools button { color: #fff !important; }
   html body .mainContent .mSettings [class*="storageSummary"] { padding: 14px !important; box-sizing: border-box; }
   html body .mainContent .mSettings [class*="saveBar"] { padding: 14px !important; box-sizing: border-box; }
 }
+
+/* =========================================================
+   Mobile v8 (31 Dec 20:27 screenshots): square panel edges.
+   Root cause: the dark-theme safety net paints every
+   .contentSection / [class*="Panel"] with the surface colour,
+   while mobile flattened those wrappers (padding 0, radius 0)
+   — so each page sat in a sharp-cornered rectangle whose edge
+   lined up with the heading text. Fix: page wrappers are truly
+   flat/transparent in both themes; only real inner cards get a
+   surface, with smooth rounded corners and inset padding.
+   Main page heading is distinct from section headings: larger,
+   heavier, theme-matching indigo with a short accent underline.
+========================================================= */
+@media (max-width: 820px) {
+  /* Page wrappers: flat, no square panel behind the whole page */
+  html body .mainContent :where(
+    .contentSection, .platformWorkspace, .ca-shell, .mSettings,
+    .brahmaPageHero, .pageIntro, .platformHero, .trendScopePanel,
+    .mFlatSection, .mSettingsPanel, .mDangerPanel, .mLegalPanel
+  ) {
+    background: transparent !important;
+    background-image: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  html body .mainContent :where(.contentSection, .platformWorkspace) {
+    padding: 0 !important;
+  }
+  /* Flat sections keep only their soft divider */
+  html body .mainContent .mFlatSection,
+  html body .mainContent .trendScopePanel {
+    border-bottom: 1px solid var(--border) !important;
+  }
+
+  /* Main page heading: distinct size, weight, colour, accent rule */
+  html body .mainContent :where(
+    .brahmaPageHero, .pageIntro, .platformHero, .phHero, .pcHero,
+    .ca-hero, .veHero, .videoAnalyticsHero
+  ) :where(h1, h2),
+  html body .mainContent .mSettings .brahmaPageHero h1 {
+    font-size: 20px !important;
+    font-weight: 800 !important;
+    line-height: 1.28;
+    letter-spacing: -.02em;
+    color: #4338ca !important;
+    margin: 0 0 6px !important;
+    padding-bottom: 9px;
+    background-image: linear-gradient(90deg, #6366f1, #8b5cf6);
+    background-repeat: no-repeat;
+    background-size: 30px 3px;
+    background-position: 0 100%;
+    border-radius: 2px;
+  }
+  html[data-brahma-theme="dark"] body .mainContent :where(
+    .brahmaPageHero, .pageIntro, .platformHero, .phHero, .pcHero,
+    .ca-hero, .veHero, .videoAnalyticsHero
+  ) :where(h1, h2),
+  html[data-brahma-theme="dark"] body .mainContent .mSettings .brahmaPageHero h1 {
+    color: #a5b4fc !important;
+  }
+  /* Explorer hero is a real search card: heading inset inside it */
+  html body .mainContent .veHero {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 20px !important;
+    padding: 16px !important;
+    box-shadow: 0 2px 14px rgba(15, 23, 42, .06);
+  }
+  html[data-brahma-theme="dark"] body .mainContent .veHero {
+    box-shadow: 0 2px 14px rgba(0, 0, 0, .35);
+  }
+
+  /* Section headings: plain text colour, clearly smaller than main */
+  html body .mainContent h2 { font-size: 15.5px !important; font-weight: 700; color: var(--text); }
+  html body .mainContent h3 { font-size: 15px !important; font-weight: 700; color: var(--text); }
+  html body .mainContent .mSettingsPanel > h2 {
+    font-size: 12.5px !important; font-weight: 800; color: var(--muted) !important;
+  }
+
+  /* Real cards/panels: smooth rounded corners everywhere */
+  html body .mainContent :where(
+    .statCard, .postCard, .commentBox, .emptyState, .youtubeComingSoon,
+    .networkCard, .settingsCard, .mPanel, .mStat, .mActionCard, .mNotice,
+    .mSettingList, .mIdentityCard, .mAccountSettings, .phCard, .pcCard,
+    .phRouting, .ca-panel, .ca-metric-card, .ca-toolbar, .veHome,
+    .veLibraryCard, .vePlayerSection, .veSettingsPanel, .studioProjectCard,
+    .trendScopeSummary, .providerGateNotice, .mProjectsBox
+  ) {
+    border-radius: 18px !important;
+    box-sizing: border-box;
+  }
+  /* Hashed CSS-module panels/cards (Settings, Account, Help, Overview) */
+  html body .mainContent :where(
+    [class*="Panel__"], [class*="panel__"], [class*="Card__"], [class*="card__"],
+    [class*="shell__"], [class*="Shell__"]
+  ):not([class*="hero"]):not([class*="Hero"]) {
+    border-radius: 18px !important;
+    box-sizing: border-box;
+  }
+
+  /* Inset padding: text never sits on a card edge */
+  html body .mainContent :where(
+    .mPanel, .mNotice, .phCard, .pcCard, .ca-panel, .veHome,
+    .mAccountSettings, .settingsCard, .networkCard
+  ) { padding: 16px !important; }
+  html body .mainContent :where(.statCard, .mStat, .ca-metric-card, .trendScopeSummary) {
+    padding: 13px 14px !important;
+  }
+  html body .mainContent .mIdentityCard { padding: 16px !important; }
+  html body .mainContent .mAccountSettings {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    box-shadow: 0 2px 14px rgba(15, 23, 42, .05);
+  }
+  html[data-brahma-theme="dark"] body .mainContent .mAccountSettings {
+    box-shadow: 0 2px 14px rgba(0, 0, 0, .35);
+  }
+  /* Account heading row wraps inside the card, Refresh stays inside */
+  html body .mainContent .mAccountSettings > [class*="heading"] {
+    padding-inline: 0 !important;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  html body .mainContent .mAccountSettings > [class*="heading"] > div { min-width: 0; flex: 1 1 180px; }
+
+  /* Help & Support module cards: rounded + inset (hashed classes) */
+  html body .mainContent :where([class*="formCard__"], [class*="infoCard__"], [class*="notice__"]) {
+    padding: 16px !important;
+    border-radius: 18px !important;
+  }
+  html body .mainContent [class*="page__"] { padding-inline: 0 !important; }
+
+  /* Video thumbnails/cards keep smooth corners, feed stays flat */
+  html body .mainContent .draftCard img,
+  html body .mainContent .veVideoGrid img,
+  html body .mainContent .studioProjectCard img { border-radius: 14px !important; }
+}
