@@ -4131,7 +4131,7 @@ export default function VideoExplorer({
             {searchHistory.map((term) => (
               <button key={term} type="button" style={{ padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => { setQuery(term); void searchVideos(term); }}>{term}</button>
             ))}
-            <button type="button" style={{ padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => { setSearchHistory([]); try { window.localStorage.removeItem(SEARCH_HISTORY_KEY); } catch {} }}>Clear</button>
+            <button type="button" aria-label="Clear all recent searches" style={{ padding: "6px 4px", border: 0, background: "transparent", color: "#f87171", fontSize: "12.5px", fontWeight: 800, cursor: "pointer", textDecoration: "underline", textUnderlineOffset: "3px", whiteSpace: "nowrap" }} onClick={() => { setSearchHistory([]); try { window.localStorage.removeItem(SEARCH_HISTORY_KEY); } catch {} }}>🗑 Clear all</button>
           </div>
         )}
 

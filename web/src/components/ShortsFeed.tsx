@@ -35,6 +35,13 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const [muted, setMuted] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [autoScroll, setAutoScroll] = useState(() => {
+    try { return window.localStorage.getItem("brahma-shorts-autoscroll") !== "off"; } catch { return true; }
+  });
+  const autoScrollRef = useRef(autoScroll);
+  autoScrollRef.current = autoScroll;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [quality, setQuality] = useState("large");
   const loadMoreBusy = useRef(false);
   const exhaustedRef = useRef(false);
@@ -86,6 +93,31 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     return () => connection?.removeEventListener?.("change", pick);
   }, []);
 
+  // When a Short ends: auto-scroll ON moves to the next one by itself,
+  // OFF loops the same Short. No click needed either way.
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      if (typeof event.data !== "string") return;
+      let data: { event?: string; info?: { playerState?: number } };
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (data.event !== "onStateChange" || data.info?.playerState !== 0) return;
+      let endedIndex = -1;
+      frameRefs.current.forEach((frame, index) => {
+        if (frame.contentWindow === event.source) endedIndex = index;
+      });
+      if (endedIndex !== activeRef.current) return;
+      if (autoScrollRef.current) {
+        goToRef.current(activeRef.current + 1);
+      } else {
+        command(endedIndex, "seekTo", [0, true]);
+        command(endedIndex, "playVideo");
+      }
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Warm the connection so the first/next Short starts faster.
   useEffect(() => {
     ["https://www.youtube-nocookie.com", "https://i.ytimg.com"].forEach((href) => {
@@ -102,7 +134,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     const timers: number[] = [];
     [0, 350, 900, 1800].forEach((delay) => {
       timers.push(window.setTimeout(() => {
-        frameRefs.current.forEach((_frame, index) => {
+        frameRefs.current.forEach((frame, index) => {
+          frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: index }), "*");
           if (index === active) {
             command(index, "setPlaybackQuality", [quality]);
             command(index, muted ? "mute" : "unMute");
@@ -146,12 +179,14 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const goToRef = useRef<(index: number) => void>(() => {});
   function goTo(index: number) {
     const el = scrollRef.current;
     if (!el) return;
     const next = Math.min(Math.max(index, 0), videos.length - 1);
     el.scrollTo({ top: next * el.clientHeight, behavior: "smooth" });
   }
+  goToRef.current = goTo;
 
   function handleScroll() {
     const el = scrollRef.current;
@@ -229,7 +264,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                 <iframe
                   ref={(el) => { if (el) frameRefs.current.set(index, el); else frameRefs.current.delete(index); }}
                   className="shortsFeedFrame"
-                  src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&loop=1&playlist=${video.id}&enablejsapi=1&controls=0&modestbranding=1`}
+                  src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&controls=0&modestbranding=1`}
                   title={video.title}
                   allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
@@ -250,6 +285,16 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                 <span>{video.title}</span>
               </div>
               <div className="shortsFeedActions">
+                <button
+                  type="button"
+                  aria-pressed={autoScroll}
+                  aria-label={autoScroll ? "Auto-scroll on. Tap to loop this Short instead" : "Auto-scroll off. Tap to auto-scroll to the next Short"}
+                  style={autoScroll ? { background: "linear-gradient(135deg,#2563eb,#7c3aed)", outline: "2px solid rgba(255,255,255,.85)" } : undefined}
+                  onClick={() => setAutoScroll((v) => {
+                    try { window.localStorage.setItem("brahma-shorts-autoscroll", v ? "off" : "on"); } catch { /* optional */ }
+                    return !v;
+                  })}
+                >{autoScroll ? "⇣" : "↺"}<small>{autoScroll ? "Auto ✓" : "Loop"}</small></button>
                 <button type="button" onClick={() => setMuted((v) => !v)} aria-label={muted ? "Unmute Short" : "Mute Short"}>{muted ? "🔇" : "🔊"}<small>{muted ? "Unmute" : "Mute"}</small></button>
                 <button type="button" onClick={() => onSave(video)} aria-label="Save Short">{savedIds.has(video.id) ? "★" : "☆"}<small>Save</small></button>
                 <button type="button" onClick={() => void share(video)} aria-label="Share Short">↗<small>Share</small></button>
