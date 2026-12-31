@@ -36,6 +36,14 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const [toast, setToast] = useState("");
   const [pillVisible, setPillVisible] = useState(true);
   const [soundBlocked, setSoundBlocked] = useState(false);
+  const [labelsVisible, setLabelsVisible] = useState(true);
+  const labelTimer = useRef<number | null>(null);
+  function showLabels() {
+    setLabelsVisible(true);
+    if (labelTimer.current) window.clearTimeout(labelTimer.current);
+    labelTimer.current = window.setTimeout(() => setLabelsVisible(false), 2000);
+  }
+  useEffect(() => { showLabels(); }, [active]);
   const actualMutedRef = useRef(true);
 
   // "My feed" pill: show briefly, then get out of the way.
@@ -407,12 +415,12 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
 
   return createPortal(
     <div className="shortsFeedOverlay" role="dialog" aria-label="Shorts feed">
-      <div className="shortsFeedTop">
-        <button type="button" className="shortsFeedIconButton" onClick={onClose} aria-label="Close Shorts">✕</button>
+      <div className={`shortsFeedTop${labelsVisible || searchOpen || promptOpen ? " labelsOn" : ""}`}>
+        <button type="button" className="shortsFeedIconButton" onClick={onClose} aria-label="Close Shorts">✕<span className="shortsFeedTopLabel">Close</span></button>
         <strong>Shorts</strong>
         <span style={{ display: "flex", gap: "8px" }}>
-          <button type="button" className="shortsFeedIconButton" onClick={() => { setPromptDraft(feedPrompt); setPromptOpen((v) => !v); setSearchOpen(false); }} aria-label="Customise my Shorts feed">✦</button>
-          <button type="button" className="shortsFeedIconButton" onClick={() => { setSearchOpen((v) => !v); setPromptOpen(false); }} aria-label="Search Shorts">⌕</button>
+          <button type="button" className="shortsFeedIconButton" onClick={() => { setPromptDraft(feedPrompt); setPromptOpen((v) => !v); setSearchOpen(false); }} aria-label="Make your feed">✦<span className="shortsFeedTopLabel">Make your feed</span></button>
+          <button type="button" className="shortsFeedIconButton" onClick={() => { setSearchOpen((v) => !v); setPromptOpen(false); }} aria-label="Search Shorts">⌕<span className="shortsFeedTopLabel">Search</span></button>
         </span>
       </div>
       {searchOpen && (
@@ -494,12 +502,14 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                   className="shortsFeedTapLayer"
                   aria-label={paused ? "Play Short" : "Pause Short"}
                   onClick={() => {
-                    if (!playingRef.current.has(active)) {
-                      setPaused(false);
-                      command(active, "mute");
-                      command(active, "playVideo");
+                    showLabels();
+                    const next = !paused;
+                    setPaused(next);
+                    if (next) {
+                      command(active, "pauseVideo");
                     } else {
-                      setPaused((v) => !v);
+                      command(active, "playVideo");
+                      if (!muted) { command(active, "unMute"); command(active, "setVolume", [100]); }
                     }
                   }}
                 >
@@ -520,7 +530,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                     try { window.localStorage.setItem("brahma-shorts-autoscroll", v ? "off" : "on"); } catch { /* optional */ }
                     return !v;
                   })}
-                >{autoScroll ? "⇣" : "↺"}<small>{autoScroll ? "Auto next ✓" : "Loop"}</small></button>
+                >{autoScroll ? "⇣" : "↺"}<small>{autoScroll ? "Auto ✓" : "Loop"}</small></button>
                 <button type="button" onClick={() => {
                   if (soundBlocked && !muted) {
                     command(active, "unMute");
