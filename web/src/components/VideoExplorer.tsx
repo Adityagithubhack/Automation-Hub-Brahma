@@ -2628,9 +2628,16 @@ export default function VideoExplorer() {
       return;
     }
 
-    await navigator.clipboard.writeText(
-      `https://www.youtube.com/watch?v=${selectedVideo.id}`
-    );
+    const url = `https://www.youtube.com/watch?v=${selectedVideo.id}`;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: selectedVideo.title, text: selectedVideo.title, url });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+    await navigator.clipboard.writeText(url);
 
     setCopied(true);
 
