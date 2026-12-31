@@ -938,7 +938,7 @@ export default function VideoExplorer({
     setLibraryView,
   ] =
     useState<
-      "home" | "saved" | "history" | "notes"
+      "home" | "saved" | "history" | "notes" | "channels"
     >("home");
 
   useEffect(() => {
@@ -1113,7 +1113,9 @@ export default function VideoExplorer({
           saved.libraryView ===
             "history" ||
           saved.libraryView ===
-            "notes"
+            "notes" ||
+          saved.libraryView ===
+            "channels"
         ) {
           setLibraryView(
             saved.libraryView
@@ -3378,6 +3380,10 @@ export default function VideoExplorer({
         noteGroups={noteGroups}
         onOpenNote={(video, at) => openNoteAt(video as ExplorerVideo, at)}
         onDeleteNote={deleteNoteForVideo}
+        favouriteChannels={favouriteChannels}
+        favouriteVideos={favouriteVideos}
+        onToggleFavouriteChannel={toggleFavouriteChannel}
+        onOpenChannel={(channelId) => { setLibraryView("home"); void openChannel(channelId); }}
         onNavigate={(view) => {
           if (view === "home") {
             openHome();
@@ -3951,6 +3957,7 @@ export default function VideoExplorer({
               ["saved", "Saved"],
               ["history", "History"],
               ["notes", "Notes"],
+              ["channels", "Channels"],
             ] as const
           ).map(([id, label]) => (
             <button

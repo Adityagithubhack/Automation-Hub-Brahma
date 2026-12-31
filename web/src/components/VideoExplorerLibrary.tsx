@@ -41,7 +41,10 @@ type LibraryItem =
 type LibraryView =
   | "saved"
   | "history"
-  | "notes";
+  | "notes"
+  | "channels";
+
+type FavouriteChannel = { id: string; title: string; thumbnail: string };
 
 type NoteGroup = {
   video: LibraryVideo;
@@ -84,6 +87,10 @@ type Props = {
   noteGroups?: NoteGroup[];
   onOpenNote?: (video: LibraryVideo, at: number) => void;
   onDeleteNote?: (videoId: string, index: number) => void;
+  favouriteChannels?: FavouriteChannel[];
+  favouriteVideos?: LibraryVideo[];
+  onToggleFavouriteChannel?: (channel: FavouriteChannel) => void;
+  onOpenChannel?: (channelId: string) => void;
 };
 
 function durationSeconds(
@@ -138,6 +145,10 @@ export default function VideoExplorerLibrary({
   noteGroups = [],
   onOpenNote,
   onDeleteNote,
+  favouriteChannels = [],
+  favouriteVideos = [],
+  onToggleFavouriteChannel,
+  onOpenChannel,
 }: Props) {
   const [draggingSavedKey, setDraggingSavedKey] = useState<string | null>(null);
   function moveSavedItem(item: LibraryItem, direction: -1 | 1) {
@@ -396,6 +407,16 @@ export default function VideoExplorerLibrary({
       .filter((group) => group.notes.length > 0);
   }, [noteGroups, search]);
   const filteredNoteCount = filteredNoteGroups.reduce((sum, group) => sum + group.notes.length, 0);
+  const filteredChannels = useMemo(() => {
+    const normalized = search.trim().toLowerCase();
+    if (!normalized) return favouriteChannels;
+    return favouriteChannels.filter((c) => c.title.toLowerCase().includes(normalized));
+  }, [favouriteChannels, search]);
+  const filteredFavouriteVideos = useMemo(() => {
+    const normalized = search.trim().toLowerCase();
+    if (!normalized) return favouriteVideos;
+    return favouriteVideos.filter((v) => [v.title, v.channelTitle].join(" ").toLowerCase().includes(normalized));
+  }, [favouriteVideos, search]);
 
   function itemKey(
     item: LibraryItem
@@ -484,30 +505,15 @@ export default function VideoExplorerLibrary({
 
   return (
     <section className="contentSection">
-      <div
-        style={{
-          display: "flex",
-          justifyContent:
-            "space-between",
-          alignItems: "center",
-          gap: "14px",
-          flexWrap: "wrap",
-          marginBottom: "20px",
-        }}
-      >
+      <div className="pageIntro brahmaPageHero veHero">
         <div
           style={{
             display: "flex",
             flexWrap: "wrap",
             maxWidth: "100%",
             boxSizing: "border-box",
-            gap: "7px",
-            padding: "5px",
-            borderRadius: "14px",
-            background:
-              "rgba(148,163,184,0.10)",
-            border:
-              "1px solid rgba(148,163,184,0.12)",
+            gap: "10px",
+            alignItems: "center",
           }}
         >
           {(
@@ -516,6 +522,7 @@ export default function VideoExplorerLibrary({
               ["saved", "Saved"],
               ["history", "History"],
               ["notes", "Notes"],
+              ["channels", "Channels"],
             ] as const
           ).map(([id, label]) => {
             const active =
@@ -525,25 +532,19 @@ export default function VideoExplorerLibrary({
               <button
                 key={id}
                 type="button"
-                className={`explorerViewTab ${active ? "active" : ""}`}
+                className={`secondaryButton explorerViewTab ${active ? "active" : ""}`}
                 onClick={() =>
                   onNavigate(id)
                 }
                 style={{
-                  padding:
-                    "9px 15px",
-                  border: 0,
-                  borderRadius:
-                    "10px",
+                  flex: "0 0 auto",
+                  padding: "12px 15px",
                   color: active
                     ? "#ffffff"
-                    : "#475569",
+                    : undefined,
                   background: active
                     ? "linear-gradient(135deg, #2563eb, #7c3aed)"
-                    : "transparent",
-                  fontSize: "12px",
-                  fontWeight: 900,
-                  cursor: "pointer",
+                    : undefined,
                 }}
               >
                 {label}
@@ -566,50 +567,35 @@ export default function VideoExplorerLibrary({
               Clear history
             </button>
           )}
-      </div>
 
-      <div
-        style={{
-          padding: "24px",
-          borderRadius: "22px",
-          background:
-            "linear-gradient(135deg, rgba(37,99,235,0.09), rgba(124,58,237,0.07))",
-          border:
-            "1px solid rgba(37,99,235,0.13)",
-        }}
-      >
-        <span className="cardEyebrow">
+        <span className="cardEyebrow" style={{ display: "block", marginTop: "20px" }}>
           {view === "saved"
             ? "YOUR LIBRARY"
             : view === "notes"
               ? "YOUR NOTES"
-              : "WATCH ACTIVITY"}
+              : view === "channels"
+                ? "YOUR CHANNELS"
+                : "WATCH ACTIVITY"}
         </span>
 
-        <h2
-          style={{
-            margin:
-              "8px 0 6px",
-          }}
-        >
+        <h2>
           {view === "saved"
             ? "Saved items"
             : view === "notes"
               ? "Video notes"
-              : "Watch history"}
+              : view === "channels"
+                ? "Favourite channels"
+                : "Watch history"}
         </h2>
 
-        <p
-          style={{
-            margin: 0,
-            opacity: 0.7,
-          }}
-        >
+        <p>
           {view === "saved"
             ? "Find and manage your saved videos, Shorts and playlists."
             : view === "notes"
               ? "Every timestamp note you saved, grouped by video. Tap a time to play from there."
-              : "Videos you recently watched inside Brahma."}
+              : view === "channels"
+                ? "Channels you marked as favourite, with their latest videos."
+                : "Videos you recently watched inside Brahma."}
         </p>
 
         <input
@@ -625,25 +611,28 @@ export default function VideoExplorerLibrary({
               ? "Search saved items"
               : view === "notes"
                 ? "Search notes"
-                : "Search watch history"
+                : view === "channels"
+                  ? "Search favourite channels"
+                  : "Search watch history"
           }
           style={{
             width: "100%",
-            marginTop: "18px",
-            padding: "13px 15px",
-            borderRadius: "12px",
+            marginTop: "20px",
+            padding: "14px 16px",
+            borderRadius: "13px",
             border:
               "1px solid rgba(148,163,184,0.28)",
             background: "var(--surface)",
-            fontSize: "14px",
+            fontSize: "15px",
             outline: "none",
             boxSizing:
               "border-box",
+            minWidth: 0,
           }}
         />
       </div>
 
-      {view !== "notes" && (
+      {view !== "notes" && view !== "channels" && (
       <div
         className="veLibraryChips"
         style={{
@@ -715,12 +704,58 @@ export default function VideoExplorerLibrary({
       >
         {view === "notes" ? (
           <>{filteredNoteCount} {filteredNoteCount === 1 ? "note" : "notes"}</>
+        ) : view === "channels" ? (
+          <>{filteredChannels.length} {filteredChannels.length === 1 ? "channel" : "channels"}</>
         ) : (
           <>{filteredItems.length}{" "}{filteredItems.length === 1 ? "item" : "items"}</>
         )}
       </div>
 
-      {view === "notes" ? (
+      {view === "channels" ? (
+        filteredChannels.length === 0 ? (
+          <div className="youtubeComingSoon">
+            <h3>{search ? "No matching channels found." : "No favourite channels yet."}</h3>
+            <p>{search ? "Try another channel name." : "Open a video or channel and tap Favourite channel. It will appear here with its latest videos."}</p>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: "18px", minWidth: 0 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "12px", minWidth: 0 }}>
+              {filteredChannels.map((channel) => (
+                <article key={channel.id} style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap", minWidth: 0, overflow: "hidden", borderRadius: "16px", border: "1px solid rgba(148,163,184,0.18)", background: "var(--surface)", padding: "14px", boxSizing: "border-box" }}>
+                  {channel.thumbnail ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN), CSS-sized
+                    <img src={channel.thumbnail} alt="" loading="lazy" style={{ width: "52px", height: "52px", borderRadius: "50%", objectFit: "cover", flex: "0 0 auto" }} />
+                  ) : (
+                    <span aria-hidden="true" style={{ width: "52px", height: "52px", borderRadius: "50%", flex: "0 0 auto", display: "grid", placeItems: "center", background: "linear-gradient(135deg, #2563eb, #7c3aed)", color: "#ffffff", fontWeight: 900, fontSize: "20px" }}>{channel.title.trim().charAt(0).toUpperCase() || "★"}</span>
+                  )}
+                  <strong style={{ flex: "1 1 160px", minWidth: 0, color: "var(--text)", fontSize: "15px", lineHeight: 1.4, overflowWrap: "anywhere" }}>{channel.title}</strong>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", minWidth: 0 }}>
+                    <button type="button" onClick={() => onOpenChannel?.(channel.id)} style={{ padding: "9px 14px", borderRadius: "999px", border: 0, background: "linear-gradient(135deg, #2563eb, #7c3aed)", color: "#ffffff", fontSize: "12.5px", fontWeight: 900, cursor: "pointer" }}>Open channel</button>
+                    <button type="button" aria-label={`Remove ${channel.title} from favourites`} onClick={() => onToggleFavouriteChannel?.(channel)} style={{ padding: "9px 14px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 800, cursor: "pointer" }}>★ Remove</button>
+                  </div>
+                </article>
+              ))}
+            </div>
+            {filteredFavouriteVideos.length > 0 && (
+              <section style={{ minWidth: 0 }}>
+                <h3 style={{ margin: "0 0 10px", fontSize: "16px", color: "var(--text)" }}>Latest from favourite channels</h3>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(230px, 100%), 1fr))", gap: "14px", minWidth: 0 }}>
+                  {filteredFavouriteVideos.map((video) => (
+                    <button key={video.id} type="button" onClick={() => onOpen(video)} style={{ minWidth: 0, textAlign: "left", padding: 0, border: "1px solid rgba(148,163,184,0.25)", borderRadius: "14px", overflow: "hidden", background: "var(--surface)", color: "var(--text)", cursor: "pointer" }}>
+                      {video.thumbnail ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN), CSS-sized
+                        <img src={video.thumbnail} alt="" loading="lazy" style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", display: "block" }} />
+                      ) : null}
+                      <span style={{ display: "block", padding: "9px 10px", fontSize: "12.5px", fontWeight: 750, lineHeight: 1.35, overflowWrap: "anywhere" }}>{video.title}</span>
+                      <span style={{ display: "block", padding: "0 10px 10px", fontSize: "11.5px", color: "var(--muted)", overflowWrap: "anywhere" }}>{video.channelTitle}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )
+      ) : view === "notes" ? (
         filteredNoteGroups.length === 0 ? (
           <div className="youtubeComingSoon">
             <h3>{search ? "No matching notes found." : "No notes yet."}</h3>
