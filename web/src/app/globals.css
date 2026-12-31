@@ -7126,3 +7126,11 @@ html body .explorerTabsStrip .explorerViewTab.active {
   box-shadow: 0 4px 14px rgba(30, 27, 75, 0.35) !important;
   font-weight: 900;
 }
+
+.shortsFeedPromptPanel { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 64px); left: 16px; right: 16px; z-index: 5; display: flex; flex-direction: column; gap: 9px; padding: 16px; border-radius: 18px; background: rgba(10,10,24,.92); border: 1px solid rgba(255,255,255,.22); box-sizing: border-box; }
+.shortsFeedPromptPanel strong { font-size: 16px; }
+.shortsFeedPromptPanel span { font-size: 13px; line-height: 1.45; opacity: .82; }
+.shortsFeedPromptPanel input { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; font-size: 15px; outline: none; }
+.shortsFeedPromptPanel button[type="submit"] { padding: 11px 16px; border-radius: 999px; border: 0; background: linear-gradient(135deg,#2563eb,#7c3aed); color: #fff; font-weight: 800; cursor: pointer; }
+.shortsFeedPromptClear { padding: 11px 8px; border: 0; background: transparent; color: #f87171; font-weight: 800; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.shortsFeedPromptPill { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 64px); left: 50%; transform: translateX(-50%); z-index: 3; max-width: calc(100vw - 32px); padding: 7px 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.55); color: #fff; font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }

@@ -2187,7 +2187,9 @@ export default function VideoExplorer({
     if (list.length === 0) return;
     const start = Math.max(0, list.findIndex((v) => v.id === videos[index]?.id));
     // More Shorts keep loading from trending as the user scrolls.
-    shortsPagingRef.current = { query: "trending", token: null, seen: new Set(list.map((v) => v.id)) };
+    let savedPrompt = "";
+    try { savedPrompt = window.localStorage.getItem("brahma-shorts-feed-prompt-v1") ?? ""; } catch { /* optional */ }
+    shortsPagingRef.current = { query: savedPrompt || "trending", token: null, seen: new Set(list.map((v) => v.id)) };
     list.forEach((v) => shortsCacheRef.current.set(v.id, v));
     setShortsFeed({ videos: list, index: start });
   }
@@ -2233,7 +2235,9 @@ export default function VideoExplorer({
   async function openTrendingShorts() {
     try {
       setError("");
-      const found = await searchShortsFeed("trending");
+      let savedPrompt = "";
+      try { savedPrompt = window.localStorage.getItem("brahma-shorts-feed-prompt-v1") ?? ""; } catch { /* optional */ }
+      const found = await searchShortsFeed(savedPrompt || "trending");
       if (found.length === 0) { setError("No Shorts found right now."); return; }
       setShortsFeed({ videos: found, index: 0 });
     } catch (e) {

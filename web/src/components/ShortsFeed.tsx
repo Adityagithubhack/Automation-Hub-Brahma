@@ -25,6 +25,11 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const [videos, setVideos] = useState(initialVideos);
   const [active, setActive] = useState(Math.min(Math.max(initialIndex, 0), Math.max(initialVideos.length - 1, 0)));
   const [searchOpen, setSearchOpen] = useState(false);
+  const [feedPrompt, setFeedPrompt] = useState(() => {
+    try { return window.localStorage.getItem("brahma-shorts-feed-prompt-v1") ?? ""; } catch { return ""; }
+  });
+  const [promptDraft, setPromptDraft] = useState("");
+  const [promptOpen, setPromptOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [message, setMessage] = useState("");
@@ -225,6 +230,40 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     }
   }
 
+  async function applyFeedPrompt(event: React.FormEvent) {
+    event.preventDefault();
+    const value = promptDraft.trim();
+    if (!value || searching) return;
+    setSearching(true);
+    setMessage("");
+    try {
+      const found = await onSearch(value);
+      if (found.length === 0) {
+        setMessage("No Shorts found for that type. Try different words.");
+        return;
+      }
+      try { window.localStorage.setItem("brahma-shorts-feed-prompt-v1", value); } catch { /* optional */ }
+      setFeedPrompt(value);
+      exhaustedRef.current = false;
+      setVideos(found);
+      setActive(0);
+      setPromptOpen(false);
+      requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; });
+    } catch {
+      setMessage("Could not build your feed. Try again.");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function clearFeedPrompt() {
+    try { window.localStorage.removeItem("brahma-shorts-feed-prompt-v1"); } catch { /* optional */ }
+    setFeedPrompt("");
+    setPromptDraft("");
+    setPromptOpen(false);
+    setMessage("Your custom feed is cleared. Trending Shorts will show next time.");
+  }
+
   async function share(video: ShortsFeedVideo) {
     const url = `https://www.youtube.com/shorts/${video.id}`;
     try {
@@ -238,13 +277,32 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       <div className="shortsFeedTop">
         <button type="button" className="shortsFeedIconButton" onClick={onClose} aria-label="Close Shorts">✕</button>
         <strong>Shorts</strong>
-        <button type="button" className="shortsFeedIconButton" onClick={() => setSearchOpen((v) => !v)} aria-label="Search Shorts">⌕</button>
+        <span style={{ display: "flex", gap: "8px" }}>
+          <button type="button" className="shortsFeedIconButton" onClick={() => { setPromptDraft(feedPrompt); setPromptOpen((v) => !v); setSearchOpen(false); }} aria-label="Customise my Shorts feed">✦</button>
+          <button type="button" className="shortsFeedIconButton" onClick={() => { setSearchOpen((v) => !v); setPromptOpen(false); }} aria-label="Search Shorts">⌕</button>
+        </span>
       </div>
       {searchOpen && (
         <form className="shortsFeedSearch" onSubmit={submitSearch}>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search Shorts" aria-label="Search Shorts" autoFocus />
           <button type="submit" disabled={searching || !query.trim()}>{searching ? "Searching…" : "Search"}</button>
         </form>
+      )}
+      {promptOpen && (
+        <form className="shortsFeedPromptPanel" onSubmit={applyFeedPrompt}>
+          <strong>My Shorts feed</strong>
+          <span>Write the type of Shorts you want. Your feed will change to match, and it stays saved for you.</span>
+          <input value={promptDraft} onChange={(e) => setPromptDraft(e.target.value)} placeholder="e.g. funny cricket moments, cooking hacks" aria-label="Type of Shorts you want" autoFocus />
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button type="submit" disabled={searching || !promptDraft.trim()}>{searching ? "Building your feed…" : "Apply to my feed"}</button>
+            {feedPrompt && <button type="button" className="shortsFeedPromptClear" onClick={clearFeedPrompt}>Clear my feed</button>}
+          </div>
+        </form>
+      )}
+      {feedPrompt && !promptOpen && (
+        <button type="button" className="shortsFeedPromptPill" onClick={() => { setPromptDraft(feedPrompt); setPromptOpen(true); }}>
+          ✦ My feed: {feedPrompt}
+        </button>
       )}
       {message && <div className="shortsFeedMessage">{message}</div>}
       <div className="shortsFeedScroll" ref={scrollRef} onScroll={handleScroll}>
