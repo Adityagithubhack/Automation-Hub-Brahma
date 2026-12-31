@@ -5,7 +5,9 @@ import { BRAHMA_MEDIA_RETENTION_MS } from "@/lib/youtube/media-retention";
 
 // Daily Vercel cron: delete finished production media from private
 // storage once its newest file is older than the 48-hour retention
-// window promised in Settings. Objects live at <userId>/<jobId>/<file>.
+// window promised in Settings. Objects live at <userId>/<jobId>/<file>;
+// collectFiles recurses, so thumbnails (<jobId>/thumbnail/thumbnail.jpg)
+// are deleted with the rest of the job. Database project records stay.
 const BUCKET = process.env.BRAHMA_MEDIA_BUCKET?.trim() || "brahma-private-media";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FINISHED = new Set([
@@ -60,6 +62,7 @@ export async function GET(request: Request) {
   const now = Date.now();
   let deletedJobs = 0;
   let deletedObjects = 0;
+  let deletedThumbnails = 0;
   let skipped = 0;
 
   for (const user of await listAll(storage, "")) {
@@ -89,6 +92,9 @@ export async function GET(request: Request) {
           const { error: removeError } = await storage.from(BUCKET).remove(keys);
           if (removeError) throw new Error(removeError.message);
           deletedObjects += keys.length;
+          deletedThumbnails += keys.filter((k) =>
+            k.includes("/thumbnail/")
+          ).length;
         }
         deletedJobs++;
       } catch (error) {
@@ -98,5 +104,5 @@ export async function GET(request: Request) {
     }
   }
 
-  return NextResponse.json({ ok: true, deletedJobs, deletedObjects, skipped });
+  return NextResponse.json({ ok: true, deletedJobs, deletedObjects, deletedThumbnails, skipped });
 }

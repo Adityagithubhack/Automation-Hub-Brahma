@@ -2,6 +2,8 @@
 // 48-hour retention window. Objects live at <userId>/<jobId>/<file>.
 // A job is eligible only when its newest object is older than 48h
 // and its manifest shows a finished status, so active work is safe.
+// Recursion includes thumbnails (<jobId>/thumbnail/thumbnail.jpg);
+// database project records are not touched.
 // Dry run by default; pass --delete to remove.
 import { createClient } from "@supabase/supabase-js";
 
