@@ -29,6 +29,13 @@ type YouTubePlayer = {
   getPlaybackRate?: () => number;
   setPlaybackRate?: (rate: number) => void;
   getAvailablePlaybackRates?: () => number[];
+  getAvailableQualityLevels?: () => string[];
+  getPlaybackQuality?: () => string;
+  setPlaybackQuality?: (quality: string) => void;
+  getOption?: (module: string, option: string) => unknown;
+  setOption?: (module: string, option: string, value: unknown) => void;
+  loadModule?: (module: string) => void;
+  unloadModule?: (module: string) => void;
   destroy?: () => void;
 };
 
@@ -1202,7 +1209,11 @@ export default function VideoExplorer() {
   const [playerSleepMinutes, setPlayerSleepMinutes] =
     useState(0);
   const [availablePlaybackRates, setAvailablePlaybackRates] =
-    useState<number[]>([0.5, 1, 1.25, 1.5, 2]);
+    useState<number[]>([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
+  const [playerQuality, setPlayerQuality] = useState("auto");
+  const [availableQualities, setAvailableQualities] = useState<string[]>([]);
+  const [captionsOn, setCaptionsOn] = useState(false);
+  const [captionTrackCount, setCaptionTrackCount] = useState<number | null>(null);
 
   const discardPlaybackRef =
     useRef<string | null>(null);
@@ -1223,6 +1234,10 @@ export default function VideoExplorer() {
       sleepTimerRef.current = null;
     }
     setPlayerSleepMinutes(0);
+    setPlayerQuality("auto");
+    setAvailableQualities([]);
+    setCaptionsOn(false);
+    setCaptionTrackCount(null);
     setPlayerToolsOpen(false);
     setPlayerControlsLocked(false);
     setPlayerLockPromptVisible(false);
@@ -1308,6 +1323,7 @@ export default function VideoExplorer() {
                   );
                 }
 
+                refreshPlayerOptions(event.target);
                 const savedSeconds =
                   readPlaybackProgress(
                     videoId
@@ -1335,6 +1351,9 @@ export default function VideoExplorer() {
                 setPlayerIsPlaying(
                   event.data === YT.PlayerState.PLAYING
                 );
+                if (event.data === YT.PlayerState.PLAYING) {
+                  refreshPlayerOptions(event.target);
+                }
 
                 if (
                   event.data ===
@@ -1350,6 +1369,12 @@ export default function VideoExplorer() {
               },
               onPlaybackRateChange: (event: YouTubePlayerEvent) => {
                 setPlayerRate(Number(event.data ?? 1));
+              },
+              onPlaybackQualityChange: () => {
+                refreshPlayerOptions(youtubePlayerRef.current);
+              },
+              onApiChange: () => {
+                refreshPlayerOptions(youtubePlayerRef.current);
               },
             },
           }
@@ -1722,6 +1747,49 @@ export default function VideoExplorer() {
     } catch {
       // Unsupported rates are ignored by YouTube.
     }
+  }
+
+  function refreshPlayerOptions(player?: YouTubePlayer | null) {
+    const target = player ?? youtubePlayerRef.current;
+    if (!target) return;
+    try {
+      const levels = target.getAvailableQualityLevels?.();
+      if (Array.isArray(levels)) {
+        setAvailableQualities(levels.filter((q) => typeof q === "string" && q !== "auto"));
+      }
+      const tracklist = target.getOption?.("captions", "tracklist");
+      if (Array.isArray(tracklist)) setCaptionTrackCount(tracklist.length);
+      const track = target.getOption?.("captions", "track") as { languageCode?: string } | null;
+      setCaptionsOn(Boolean(track?.languageCode));
+    } catch { /* module not loaded yet */ }
+  }
+
+  function updateExplorerQuality(quality: string) {
+    setPlayerQuality(quality);
+    try {
+      // YouTube may keep Auto when the network cannot sustain a level.
+      youtubePlayerRef.current?.setPlaybackQuality?.(quality);
+    } catch { /* ignored by player */ }
+  }
+
+  function toggleExplorerCaptions() {
+    const player = youtubePlayerRef.current;
+    if (!player) return;
+    try {
+      if (captionsOn) {
+        player.setOption?.("captions", "track", {});
+        player.unloadModule?.("captions");
+        setCaptionsOn(false);
+      } else {
+        player.loadModule?.("captions");
+        const tracklist = player.getOption?.("captions", "tracklist") as Array<{ languageCode?: string }> | undefined;
+        const first = Array.isArray(tracklist) ? tracklist[0] : undefined;
+        if (Array.isArray(tracklist)) setCaptionTrackCount(tracklist.length);
+        player.setOption?.("captions", "track", first?.languageCode ? { languageCode: first.languageCode } : {});
+        setCaptionsOn(true);
+        window.setTimeout(() => refreshPlayerOptions(player), 600);
+      }
+    } catch { /* captions module unavailable */ }
   }
 
   function toggleExplorerLoop() {
@@ -3034,6 +3102,66 @@ export default function VideoExplorer() {
     );
   }
 
+  const qualityLabels: Record<string, string> = {
+    highres: "2160p", hd2160: "2160p", hd1440: "1440p", hd1080: "1080p",
+    hd720: "720p", large: "480p", medium: "360p", small: "240p", tiny: "144p",
+  };
+
+  function renderPlayerSettingsControls(dark: boolean) {
+    const chip = (active: boolean) => ({
+      padding: "7px 11px", borderRadius: "999px", cursor: "pointer",
+      fontSize: "12px", fontWeight: 800,
+      border: dark ? "1px solid rgba(255,255,255,0.3)" : "1px solid rgba(148,163,184,0.35)",
+      background: active ? "#6d28d9" : dark ? "rgba(255,255,255,0.08)" : "var(--surface)",
+      color: active || dark ? "#ffffff" : "var(--text)",
+    } as const);
+    const labelStyle = { display: "grid", gap: "7px", marginTop: "12px", fontSize: "12px", fontWeight: 800 } as const;
+    return (
+      <>
+        <div style={labelStyle}>
+          <span>Playback speed</span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            {availablePlaybackRates.map((rate) => (
+              <button type="button" key={rate} aria-pressed={playerRate === rate}
+                onClick={() => updateExplorerPlaybackRate(rate)} style={chip(playerRate === rate)}>
+                {rate === 1 ? "Normal" : `${rate}×`}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={labelStyle}>
+          <span>Quality</span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            {["auto", ...availableQualities].map((quality) => (
+              <button type="button" key={quality} aria-pressed={playerQuality === quality}
+                onClick={() => updateExplorerQuality(quality)} style={chip(playerQuality === quality)}>
+                {quality === "auto" ? "Auto" : qualityLabels[quality] ?? quality}
+              </button>
+            ))}
+          </div>
+          {availableQualities.length === 0 && (
+            <span style={{ fontSize: "11px", fontWeight: 600, opacity: 0.75 }}>
+              Quality levels appear once the video starts playing.
+            </span>
+          )}
+        </div>
+        <div style={labelStyle}>
+          <span>Captions</span>
+          <div style={{ display: "flex", gap: "6px" }}>
+            <button type="button" aria-pressed={captionsOn} onClick={() => { if (!captionsOn) toggleExplorerCaptions(); }} style={chip(captionsOn)}>On</button>
+            <button type="button" aria-pressed={!captionsOn} onClick={() => { if (captionsOn) toggleExplorerCaptions(); }} style={chip(!captionsOn)}>Off</button>
+          </div>
+          {captionTrackCount === 0 && (
+            <span style={{ fontSize: "11px", fontWeight: 600, opacity: 0.75 }}>
+              This video has no caption track.
+            </span>
+          )}
+        </div>
+      </>
+    );
+  }
+
+
   return (
     <section className="contentSection">
       {pendingSaveItem &&
@@ -3733,14 +3861,7 @@ export default function VideoExplorer() {
                   <span style={{ fontSize: "13px", fontWeight: 900 }}>Player settings</span>
                   <button type="button" aria-label="Close player settings" onClick={() => setPlayerToolsOpen(false)} style={{ width: "32px", height: "32px", borderRadius: "999px", border: "1px solid rgba(255,255,255,0.3)", background: "transparent", color: "#ffffff", fontWeight: 900, cursor: "pointer", lineHeight: 1 }}>✕</button>
                 </div>
-                <label style={{ display: "grid", gap: "6px", marginTop: "12px", fontSize: "12px", fontWeight: 800 }}>
-                  Playback speed
-                  <select value={playerRate} onChange={(event) => updateExplorerPlaybackRate(Number(event.target.value))} style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(255,255,255,0.3)", background: "#1e293b", color: "#ffffff" }}>
-                    {availablePlaybackRates.map((rate) => (
-                      <option value={rate} key={rate}>{rate === 1 ? "Normal" : `${rate}×`}</option>
-                    ))}
-                  </select>
-                </label>
+                {renderPlayerSettingsControls(true)}
                 <label style={{ display: "grid", gap: "6px", marginTop: "12px", fontSize: "12px", fontWeight: 800 }}>
                   Sleep timer
                   <select value={playerSleepMinutes} onChange={(event) => updateExplorerSleepTimer(Number(event.target.value))} style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(255,255,255,0.3)", background: "#1e293b", color: "#ffffff" }}>
@@ -3951,22 +4072,7 @@ export default function VideoExplorer() {
                       <button type="button" aria-label="Close player settings" onClick={() => setPlayerToolsOpen(false)} style={{ width: "32px", height: "32px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.3)", background: "var(--surface)", color: "var(--text)", fontWeight: 900, cursor: "pointer", lineHeight: 1 }}>✕</button>
                     </div>
 
-                    <label style={{ display: "grid", gap: "6px", marginTop: "12px", fontSize: "12px", fontWeight: 800 }}>
-                      Playback speed
-                      <select
-                        value={playerRate}
-                        onChange={(event) =>
-                          updateExplorerPlaybackRate(Number(event.target.value))
-                        }
-                        style={{ padding: "9px 10px", borderRadius: "9px", border: "1px solid rgba(148,163,184,0.3)", background: "var(--surface)" }}
-                      >
-                        {availablePlaybackRates.map((rate) => (
-                          <option value={rate} key={rate}>
-                            {rate === 1 ? "Normal" : `${rate}×`}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {renderPlayerSettingsControls(false)}
 
                     <label style={{ display: "grid", gap: "6px", marginTop: "12px", fontSize: "12px", fontWeight: 800 }}>
                       Sleep timer
@@ -4004,9 +4110,6 @@ export default function VideoExplorer() {
                       🔒 Lock player controls
                     </button>
 
-                    <p style={{ margin: "12px 0 0", color: "#64748b", fontSize: "11px", lineHeight: 1.5 }}>
-                      Captions and automatic quality remain available in YouTube&apos;s controls inside the video.
-                    </p>
                   </div>
                 )}
               </div>
