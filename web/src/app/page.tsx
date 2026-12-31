@@ -4,7 +4,7 @@ import "./public-home.css";
 export const metadata = {
   title: "Brahma — YouTube Creation & Growth Workspace",
   description:
-    "Brahma brings YouTube trend research, content planning, AI-assisted production, thumbnails, and channel growth tools into one workspace.",
+    "Brahma is a YouTube creation and growth workspace with an ad-free Video Explorer, a custom Shorts feed you describe in your own words, trend research, AI-assisted production, and channel analytics.",
   alternates: {
     canonical: "/",
   },
@@ -12,28 +12,34 @@ export const metadata = {
 
 const features = [
   {
-    number: "01",
+    title: "Video Explorer, with no ads",
+    description:
+      "Watch YouTube inside Brahma without ads interrupting you. Search videos, channels, and playlists, refresh for a fresh feed, and scroll endlessly. Videos you have seen do not repeat again and again.",
+  },
+  {
+    title: "A Shorts feed you describe",
+    description:
+      "Write the type of Shorts you want, like funny cricket moments, and your feed becomes exactly that. Full-screen swipe, instant autoplay with sound, auto-next, and new Shorts that never run out.",
+  },
+  {
     title: "Find your next idea",
     description:
-      "Explore YouTube trends and emerging video opportunities to plan content with a clearer direction.",
+      "Explore trends made for your channel's country and topic, plus global and regional charts, to plan content with a clearer direction.",
   },
   {
-    number: "02",
     title: "Build content in one workspace",
     description:
-      "Organize video projects and use AI-assisted workflows for scripts, voiceovers, and visual assets.",
+      "Go from idea to script, voiceover, visuals, thumbnail, and rendered video in AI Studio. You review everything before anything is published to your channel.",
   },
   {
-    number: "03",
+    title: "Saved, notes, and favourite channels",
+    description:
+      "Save videos and playlists, rename and reorder them, take notes at exact moments in a video, resume half-watched videos, and follow favourite channels for their latest uploads.",
+  },
+  {
     title: "Learn from channel performance",
     description:
-      "Review channel analytics and performance signals to make more informed decisions about what to publish next.",
-  },
-  {
-    number: "04",
-    title: "Connect the tools you choose",
-    description:
-      "Manage supported AI providers and connected YouTube services from a single workspace.",
+      "Growth and Analytics turn your channel numbers into a clear next step, so every upload teaches you what to make next.",
   },
 ];
 
@@ -51,6 +57,7 @@ export default function PublicHomePage() {
         </Link>
         <nav className="publicNavLinks" aria-label="Main navigation">
           <a href="#features">Features</a>
+          <a href="#explorer">Video Explorer</a>
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
           <Link className="publicNavCta" href="/login">Sign in <span aria-hidden="true">↗</span></Link>
@@ -64,14 +71,14 @@ export default function PublicHomePage() {
           <div className="publicEyebrow"><span className="publicStatusDot" /> YOUR YOUTUBE WORKSPACE</div>
           <h1>From video idea<br />to <span>smarter growth.</span></h1>
           <p className="publicHeroText">
-            Brahma brings trend discovery, content production, and channel insights together
-            so creators can plan their next move with more clarity.
+            Watch YouTube with no ads, build a Shorts feed in your own words, spot trends,
+            and create your next video — all in one workspace made for creators.
           </p>
           <div className="publicHeroActions">
             <Link className="publicButton publicButtonPrimary" href="/login">Open Brahma <span aria-hidden="true">→</span></Link>
             <a className="publicButton publicButtonSecondary" href="#features">Explore features</a>
           </div>
-          <p className="publicHeroNote">One workspace for your YouTube workflow.</p>
+          <p className="publicHeroNote">No ads in the Video Explorer. Your feed, your words.</p>
         </div>
         <div className="publicProductPreview" aria-label="Illustration of the Brahma workspace">
           <div className="publicPreviewTop">
@@ -84,7 +91,8 @@ export default function PublicHomePage() {
               <div className="publicPreviewMiniBrand"><span className="publicMiniMark">B</span><span>BRAHMA</span></div>
               <div className="publicPreviewNavItem active"><span>⌂</span> Overview</div>
               <div className="publicPreviewNavItem"><span>◈</span> AI Providers</div>
-              <div className="publicPreviewNavItem"><span>▤</span> Video Studio</div>
+              <div className="publicPreviewNavItem"><span>▤</span> Video Explorer</div>
+              <div className="publicPreviewNavItem"><span>✦</span> Shorts Feed</div>
               <div className="publicPreviewNavItem"><span>↗</span> Growth</div>
             </aside>
             <div className="publicPreviewMain">
@@ -92,8 +100,8 @@ export default function PublicHomePage() {
               <h2>Make your next video count.</h2>
               <p>Research, create, and learn from every upload.</p>
               <div className="publicPreviewCards">
-                <div className="publicPreviewCard"><span className="previewIcon violet">✦</span><small>IDEA DISCOVERY</small><strong>Find new angles</strong><div className="previewLine long" /><div className="previewLine short" /></div>
-                <div className="publicPreviewCard"><span className="previewIcon blue">▣</span><small>CONTENT STUDIO</small><strong>Build a project</strong><div className="previewLine long" /><div className="previewLine medium" /></div>
+                <div className="publicPreviewCard"><span className="previewIcon violet">✦</span><small>CUSTOM SHORTS FEED</small><strong>Describe it, watch it</strong><div className="previewLine long" /><div className="previewLine short" /></div>
+                <div className="publicPreviewCard"><span className="previewIcon blue">▣</span><small>VIDEO EXPLORER</small><strong>No ads, endless feed</strong><div className="previewLine long" /><div className="previewLine medium" /></div>
                 <div className="publicPreviewCard publicPreviewWide"><span className="previewIcon green">↗</span><small>CHANNEL INSIGHTS</small><strong>Turn signals into your next step</strong><div className="previewChart"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></div>
               </div>
             </div>
@@ -110,13 +118,51 @@ export default function PublicHomePage() {
         </div>
         <div className="publicFeatureGrid">
           {features.map((feature) => (
-            <article className="publicFeatureCard" key={feature.number}>
-              <div className="publicFeatureNumber">{feature.number}</div>
+            <article className="publicFeatureCard" key={feature.title}>
               <h3>{feature.title}</h3>
               <p>{feature.description}</p>
               <span className="publicFeatureArrow" aria-hidden="true">↗</span>
             </article>
           ))}
+        </div>
+      </section>
+
+
+      <section className="publicExplorer" id="explorer">
+        <div className="publicSectionIntro">
+          <span className="publicSectionKicker">VIDEO EXPLORER</span>
+          <h2>Watch without ads.<br /><span>Scroll without repeats.</span></h2>
+          <p>
+            The Explorer is a complete watching space inside Brahma. No ads
+            interrupt your videos, the feed never runs out, and what you have
+            already seen stays out of your way.
+          </p>
+        </div>
+        <div className="publicExplorerGrid">
+          <article>
+            <h3>No ads, ever</h3>
+            <p>Videos and Shorts play clean, start to finish. Nothing interrupts you in the middle of watching.</p>
+          </article>
+          <article>
+            <h3>Your custom Shorts feed</h3>
+            <p>Tap Make your feed, write what you want to watch in plain words, and the Shorts feed rebuilds around it — saved for you, every time you return.</p>
+          </article>
+          <article>
+            <h3>Fresh, not repeated</h3>
+            <p>Refresh brings new videos, scrolling loads more, and seen videos and Shorts are remembered so your feed always feels new.</p>
+          </article>
+          <article>
+            <h3>A player that keeps up</h3>
+            <p>Fullscreen, theater mode, speed and quality controls, lock, share to any app, and a floating mini player while you move around Brahma.</p>
+          </article>
+          <article>
+            <h3>Notes at exact moments</h3>
+            <p>Save a note at any second of a video and jump straight back to it later from your Notes tab.</p>
+          </article>
+          <article>
+            <h3>Works on every phone</h3>
+            <p>Install Brahma on your home screen on iPhone or Android for a full-screen, app-like experience.</p>
+          </article>
         </div>
       </section>
 

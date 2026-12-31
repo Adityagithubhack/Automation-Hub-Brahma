@@ -6,6 +6,7 @@ import BrahmaOverview from "@/components/BrahmaOverview";
 import BrahmaMark from "@/components/BrahmaMark";
 import WorkspaceSettings from "@/components/WorkspaceSettings";
 import HelpSupport from "@/components/HelpSupport";
+import HowToUse from "@/components/HowToUse";
 import ThemeToggle from "@/components/ThemeToggle";
 
 
@@ -6099,6 +6100,13 @@ export default function Home() {
             Settings
           </button>
           <button
+            className={`navItem ${activeTab === "how-to-use" ? "active" : ""}`}
+            onClick={() => setActiveTab("how-to-use")}
+          >
+            <span aria-hidden="true">☰</span>
+            How to use
+          </button>
+          <button
             className={`navItem ${activeTab === "help-support" ? "active" : ""}`}
             onClick={() => setActiveTab("help-support")}
           >
@@ -6186,7 +6194,7 @@ export default function Home() {
       )}
       {/* Mobile app chrome: compact top bar + bottom tabs (CSS shows <=820px) */}
       <header className="mobileTopBar">
-        {["videos", "providers", "growth", "analytics", "provider-controls", "settings", "help-support"].includes(activeTab) && (
+        {["videos", "providers", "growth", "analytics", "provider-controls", "settings", "help-support", "how-to-use"].includes(activeTab) && (
           <button type="button" className="mobileBackButton" aria-label="Go back" onClick={goBackTab}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
             <span>Back</span>
@@ -6205,7 +6213,7 @@ export default function Home() {
         <button type="button" className={activeTab === "trends" || lockedTab === "trends" ? "active" : ""} aria-current={activeTab === "trends" || lockedTab === "trends" ? "page" : undefined} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("trends"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span>Trends</button>
         <button type="button" className={`mobileCreateTab ${activeTab === "ai-studio" || lockedTab === "ai-studio" ? "active" : ""}`} aria-label="Create in Studio" aria-current={activeTab === "ai-studio" || lockedTab === "ai-studio" ? "page" : undefined} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("ai-studio"); }}><span className="mobileCreateButton" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg></span>Create</button>
         <button type="button" className={activeTab === "comments" && !lockedTab ? "active" : ""} aria-current={activeTab === "comments" && !lockedTab ? "page" : undefined} onClick={() => { setShowMobileMore(false); setLockedTab(null); setActiveTab("comments"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>Explorer</button>
-        <button type="button" className={showMobileMore || ["videos", "providers", "growth", "analytics", "provider-controls", "settings", "help-support"].includes(activeTab) || lockedTab === "growth" ? "active" : ""} aria-haspopup="dialog" aria-expanded={showMobileMore} onClick={() => setShowMobileMore(!showMobileMore)}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></span>More</button>
+        <button type="button" className={showMobileMore || ["videos", "providers", "growth", "analytics", "provider-controls", "settings", "help-support", "how-to-use"].includes(activeTab) || lockedTab === "growth" ? "active" : ""} aria-haspopup="dialog" aria-expanded={showMobileMore} onClick={() => setShowMobileMore(!showMobileMore)}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></span>More</button>
       </nav>
       {showMobileMore && (
         <div className="mobileMoreSheet" role="dialog" aria-label="More features menu" onClick={(event) => { if (event.target === event.currentTarget) setShowMobileMore(false); }}>
@@ -6226,6 +6234,7 @@ export default function Home() {
             <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("analytics"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4v16h16"/><path d="M8 15l3.5-4 3 2.5L19 8"/></svg></span><span className="mobileMoreLabel">Analytics</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
             <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("provider-controls"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></span><span className="mobileMoreLabel">AI Controls</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
             <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("settings"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></span><span className="mobileMoreLabel">Settings</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("how-to-use"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span><span className="mobileMoreLabel">How to use</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
             <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("help-support"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 1 1 12 12.5V14"/><circle cx="12" cy="17" r=".5" fill="currentColor"/></svg></span><span className="mobileMoreLabel">Help &amp; Support</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
             <div className="mobileMoreDivider" aria-hidden="true" />
             <YouTubeChannelMenu />
@@ -14919,6 +14928,7 @@ export default function Home() {
           <WorkspaceSettings onNavigate={setActiveTab} />
         )}
 
+        {activeTab === "how-to-use" && <HowToUse />}
         {activeTab === "help-support" && <HelpSupport />}
 
       </main>
