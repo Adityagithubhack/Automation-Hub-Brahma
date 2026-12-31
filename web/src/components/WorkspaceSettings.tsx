@@ -292,13 +292,13 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           <p className={styles.description}>Where Brahma opens.</p>
           <div className={`${styles.settingList} mSettingList`}>
             <label className={`${styles.setting} mSettingRow`}>
-              <div><strong>Default start page</strong><span>Used when no remembered tab is available.</span></div>
+              <div><strong>Default start page</strong><span>First page you see</span></div>
               <select className={styles.select} value={draft.startTab} disabled={loading} onChange={(event) => setDraft((current) => ({ ...current, startTab: event.target.value as WorkspaceTab }))}>
                 {START_TABS.map((tab) => <option value={tab.value} key={tab.value}>{tab.label}</option>)}
               </select>
             </label>
             <div className={`${styles.setting} mSettingRow`}>
-              <div><strong>Remember the last open tab</strong><span>Restore it after refresh; closing the browser clears the temporary position.</span></div>
+              <div><strong>Remember the last open tab</strong><span>Restore after refresh</span></div>
               <button type="button" className={`${styles.toggle} ${draft.rememberLastTab ? styles.toggleOn : ""}`} role="switch" aria-checked={draft.rememberLastTab} aria-label="Remember the last open tab" disabled={loading} onClick={() => setDraft((current) => ({ ...current, rememberLastTab: !current.rememberLastTab }))} />
             </div>
           </div>
@@ -310,18 +310,18 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           <p className={styles.description}>Saved to your account.</p>
           <div className={`${styles.settingList} mSettingList`}>
             <div className={`${styles.setting} mSettingRow`}>
-              <div><strong>Theme</strong><span>Light or dark appearance. Applies instantly on this device.</span></div>
+              <div><strong>Theme</strong><span>Applies instantly</span></div>
               <ThemeToggle />
             </div>
             <label className={`${styles.setting} mSettingRow`}>
-              <div><strong>Content density</strong><span>Compact mode reduces spacing without removing information.</span></div>
+              <div><strong>Content density</strong><span>Spacing size</span></div>
               <select className={styles.select} value={draft.density} disabled={loading} onChange={(event) => setDraft((current) => ({ ...current, density: event.target.value === "compact" ? "compact" : "comfortable" }))}>
                 <option value="comfortable">Comfortable</option>
                 <option value="compact">Compact</option>
               </select>
             </label>
             <div className={`${styles.setting} mSettingRow`}>
-              <div><strong>Reduce motion</strong><span>Minimizes interface animation and smooth scrolling.</span></div>
+              <div><strong>Reduce motion</strong><span>Less animation</span></div>
               <button type="button" className={`${styles.toggle} ${draft.reduceMotion ? styles.toggleOn : ""}`} role="switch" aria-checked={draft.reduceMotion} aria-label="Reduce interface motion" disabled={loading} onClick={() => setDraft((current) => ({ ...current, reduceMotion: !current.reduceMotion }))} />
             </div>
           </div>
@@ -332,9 +332,9 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           <h2>Protected actions</h2>
           <p className={styles.description}>Safety checks. Always on.</p>
           <div className={`${styles.settingList} mSettingList`}>
-            <div className={`${styles.setting} mSettingRow`}><div><strong>Human publishing approval</strong><span>Every YouTube publish action requires explicit confirmation.</span></div><span className={styles.locked}>Always required</span></div>
-            <div className={`${styles.setting} mSettingRow`}><div><strong>Automatic publishing</strong><span>Brahma never publishes generated work silently.</span></div><span className={styles.locked}>Disabled</span></div>
-            <div className={`${styles.setting} mSettingRow`}><div><strong>Temporary production media</strong><span>Generated voice, visuals and render files follow the existing 48-hour cleanup policy.</span></div><span className={styles.locked}>48-hour retention</span></div>
+            <div className={`${styles.setting} mSettingRow`}><div><strong>Human publishing approval</strong><span>You confirm every publish</span></div><span className={styles.locked}>Always required</span></div>
+            <div className={`${styles.setting} mSettingRow`}><div><strong>Automatic publishing</strong><span>Never publishes on its own</span></div><span className={styles.locked}>Disabled</span></div>
+            <div className={`${styles.setting} mSettingRow`}><div><strong>Temporary production media</strong><span>Render files clear after 48 hours</span></div><span className={styles.locked}>48-hour retention</span></div>
           </div>
         </div>
 
@@ -343,9 +343,9 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           <h2>Manage dedicated controls</h2>
           <p className={styles.description}>Keys live in AI Providers.</p>
           <div className={`${styles.settingList} mSettingList`}>
-            <div className={`${styles.setting} mSettingRow`}><div><strong>AI providers</strong><span>Keys, connection status, usage and fallback controls.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("providers")}>Open Providers →</button></div>
-            <div className={`${styles.setting} mSettingRow`}><div><strong>AI Controls</strong><span>Choose which provider handles each task.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("provider-controls")}>Open AI Controls →</button></div>
-            <div className={`${styles.setting} mSettingRow`}><div><strong>YouTube reporting</strong><span>Connection health and channel reports are available in Analytics.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("analytics")}>Open Analytics →</button></div>
+            <button type="button" className={styles.navRow} onClick={() => navigate("providers")}><span className={styles.navIcon} aria-hidden="true">◈</span><span className={styles.navText}><strong>AI Providers</strong><span>Keys and connection status</span></span><span className={styles.chevron} aria-hidden="true">›</span></button>
+            <button type="button" className={styles.navRow} onClick={() => navigate("provider-controls")}><span className={styles.navIcon} aria-hidden="true">⚙</span><span className={styles.navText}><strong>AI Controls</strong><span>Which provider handles each task</span></span><span className={styles.chevron} aria-hidden="true">›</span></button>
+            <button type="button" className={styles.navRow} onClick={() => navigate("analytics")}><span className={styles.navIcon} aria-hidden="true">▥</span><span className={styles.navText}><strong>Analytics</strong><span>Channel health and reports</span></span><span className={styles.chevron} aria-hidden="true">›</span></button>
           </div>
         </div>
       </div>
@@ -370,22 +370,24 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           </div>
         </div>
 
+        <div className={`${styles.settingList} ${styles.dangerList}`}>
         <div className={`${styles.dangerRow} mSettingRow mDangerRow`}>
-          <div><strong>Temporary app cache</strong><p className={styles.note}>Removes temporary app files from this device. Your account, saved items and projects remain safe.</p></div>
+          <div><strong>Temporary app cache</strong><p className={styles.note}>Temporary files only. Projects stay safe.</p></div>
           {confirmAction === "cache" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearTemporaryCache()}>{storageBusy ? "Clearing…" : "Confirm clear"}</button></div> : <button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction("cache")}>Clear cache</button>}
         </div>
 
         <div className={`${styles.dangerRow} mSettingRow mDangerRow`}>
-          <div><strong>Explorer saved items and watch history</strong><p className={styles.note}>Removes locally saved videos, playlists, custom names and watch history.</p></div>
+          <div><strong>Explorer saved items and watch history</strong><p className={styles.note}>Saved videos and watch history on this device.</p></div>
           {confirmAction === "explorer" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearExplorerData()}>Confirm clear</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("explorer")}>Clear Explorer data</button>}
         </div>
         <div className={`${styles.dangerRow} mSettingRow mDangerRow`}>
-          <div><strong>Temporary session state</strong><p className={styles.note}>Clears current searches, open panels and temporary playback positions.</p></div>
+          <div><strong>Temporary session state</strong><p className={styles.note}>Searches and playback positions.</p></div>
           {confirmAction === "session" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearSessionData()}>Confirm clear</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("session")}>Clear session</button>}
         </div>
         <div className={styles.dangerRow + " " + styles.criticalRow}>
-          <div><strong>Current workspace data</strong><p className={styles.note}>Removes saved items, watch history, playback positions, temporary files and interface state for this signed-in workspace. Other accounts on this device remain separate and safe.</p></div>
+          <div><strong>Current workspace data</strong><p className={styles.note}>Local data for this account only.</p></div>
           {confirmAction === "all-local" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearAllLocalData()}>{storageBusy ? "Clearing…" : "Yes, clear local data"}</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("all-local")}>Clear all local data</button>}
+        </div>
         </div>
       </div>
 
