@@ -6201,7 +6201,7 @@ export default function Home() {
             <span className="eyebrow">Automation workspace</span>
             <h1>
               <span className="greetingDesktop">{profileName ? `Ready when you are, ${profileName}.` : "Ready when you are."}</span>
-              <span className="greetingMobile">{profileName ? `Hi, ${profileName.split(" ")[0]}` : "Hi there"}</span>
+              <span className="greetingMobile">{profileName ? `Hi, ${profileName}` : "Hi there"}</span>
             </h1>
 
             <p className="activePlatformContext">
