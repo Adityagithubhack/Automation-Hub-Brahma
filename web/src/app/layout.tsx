@@ -5,6 +5,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import "./globals.css";
 import "./public-home-dark.css";
 import "./layout-refresh.css";
+import "./mobile-redesign.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
