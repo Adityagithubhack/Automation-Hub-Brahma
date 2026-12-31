@@ -1269,18 +1269,7 @@ export default function VideoExplorer({
     useState<number[]>([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
   const [playerQuality, setPlayerQuality] = useState("auto");
   const [availableQualities, setAvailableQualities] = useState<string[]>([]);
-  const [captionsOn, setCaptionsOn] = useState(false);
   const [pipNotice, setPipNotice] = useState("");
-  const [captionTrackCount, setCaptionTrackCount] = useState<number | null>(null);
-  // The user's chosen captions state. YouTube applies track changes
-  // asynchronously and getOption("captions","track") lags behind, so
-  // reading it back immediately flips the toggle to the old state.
-  // While a choice is pending we keep showing it and reconcile the
-  // player towards it; once the player matches, the choice is cleared
-  // so YouTube's own CC button is followed again.
-  const captionsDesiredRef = useRef<boolean | null>(null);
-  const captionsToggleGenRef = useRef(0);
-  const captionsReconcileAtRef = useRef(0);
 
   const discardPlaybackRef =
     useRef<string | null>(null);
@@ -1303,10 +1292,6 @@ export default function VideoExplorer({
     setPlayerSleepMinutes(0);
     setPlayerQuality("auto");
     setAvailableQualities([]);
-    setCaptionsOn(false);
-    captionsDesiredRef.current = null;
-    captionsToggleGenRef.current += 1;
-    setCaptionTrackCount(null);
     setPlayerToolsOpen(false);
     setPlayerControlsLocked(false);
     setPlayerLockPromptVisible(false);
@@ -1835,45 +1820,6 @@ export default function VideoExplorer({
       if (Array.isArray(levels)) {
         setAvailableQualities(levels.filter((q) => typeof q === "string" && q !== "auto"));
       }
-      const tracklist = target.getOption?.("captions", "tracklist") as
-        | Array<{ languageCode?: string }>
-        | undefined;
-      if (Array.isArray(tracklist)) setCaptionTrackCount(tracklist.length);
-      const track = target.getOption?.("captions", "track") as { languageCode?: string } | null;
-      const actualOn = Boolean(track?.languageCode);
-      const desired = captionsDesiredRef.current;
-      if (desired === null) {
-        setCaptionsOn(actualOn);
-      } else if (actualOn === desired) {
-        // Player caught up with the user's choice: follow it again.
-        captionsDesiredRef.current = null;
-        setCaptionsOn(actualOn);
-      } else if (desired && Array.isArray(tracklist) && tracklist.length === 0) {
-        // No caption track exists, so On can never apply.
-        captionsDesiredRef.current = null;
-        setCaptionsOn(false);
-      } else {
-        // Player still reports the old state. Keep showing the user's
-        // choice and nudge the player towards it (throttled, so
-        // onApiChange cannot loop).
-        setCaptionsOn(desired);
-        const now = Date.now();
-        if (now - captionsReconcileAtRef.current > 700) {
-          captionsReconcileAtRef.current = now;
-          if (desired) {
-            const first = Array.isArray(tracklist)
-              ? tracklist.find((t) => t.languageCode)
-              : undefined;
-            if (first?.languageCode) {
-              target.setOption?.("captions", "track", { languageCode: first.languageCode });
-            } else {
-              target.loadModule?.("captions");
-            }
-          } else {
-            target.setOption?.("captions", "track", {});
-          }
-        }
-      }
     } catch { /* module not loaded yet */ }
   }
 
@@ -1883,56 +1829,6 @@ export default function VideoExplorer({
       // YouTube may keep Auto when the network cannot sustain a level.
       youtubePlayerRef.current?.setPlaybackQuality?.(quality);
     } catch { /* ignored by player */ }
-  }
-
-  function toggleExplorerCaptions(next: boolean) {
-    const player = youtubePlayerRef.current;
-    if (!player) return;
-    // Record the choice first: every later read-back reconciles
-    // towards it instead of flipping the button to the stale state.
-    // The generation cancels any still-pending poll from an earlier
-    // tap, which used to turn captions back on after Off (and the
-    // reverse read-back flipped On back to Off).
-    const generation = ++captionsToggleGenRef.current;
-    captionsDesiredRef.current = next;
-    captionsReconcileAtRef.current = Date.now();
-    setCaptionsOn(next);
-    try {
-      if (!next) {
-        player.setOption?.("captions", "track", {});
-        window.setTimeout(() => refreshPlayerOptions(player), 500);
-        window.setTimeout(() => refreshPlayerOptions(player), 1400);
-      } else {
-        // The captions module loads asynchronously: setting the track
-        // immediately (before the tracklist exists) silently does
-        // nothing. Load it, then poll until tracks arrive.
-        player.loadModule?.("captions");
-        let attempts = 0;
-        const applyTrack = () => {
-          if (captionsToggleGenRef.current !== generation) return;
-          attempts += 1;
-          try {
-            const tracklist = player.getOption?.("captions", "tracklist") as Array<{ languageCode?: string }> | undefined;
-            if (Array.isArray(tracklist)) setCaptionTrackCount(tracklist.length);
-            const first = Array.isArray(tracklist) ? tracklist.find((t) => t.languageCode) : undefined;
-            if (first?.languageCode) {
-              player.setOption?.("captions", "track", { languageCode: first.languageCode });
-              window.setTimeout(() => refreshPlayerOptions(player), 500);
-              window.setTimeout(() => refreshPlayerOptions(player), 1400);
-              return;
-            }
-            if (Array.isArray(tracklist) && tracklist.length === 0) {
-              captionsDesiredRef.current = null;
-              setCaptionsOn(false);
-              return;
-            }
-          } catch { /* module still loading */ }
-          if (attempts < 12) window.setTimeout(applyTrack, 300);
-          else refreshPlayerOptions(player);
-        };
-        window.setTimeout(applyTrack, 250);
-      }
-    } catch { /* captions module unavailable */ }
   }
 
   function toggleExplorerLoop() {
@@ -3337,18 +3233,6 @@ export default function VideoExplorer({
           {availableQualities.length === 0 && (
             <span style={{ fontSize: "11px", fontWeight: 600, opacity: 0.75 }}>
               Quality levels appear once the video starts playing.
-            </span>
-          )}
-        </div>
-        <div style={labelStyle}>
-          <span>Captions</span>
-          <div style={{ display: "flex", gap: "6px" }}>
-            <button type="button" aria-pressed={captionsOn} onClick={() => { if (!captionsOn) toggleExplorerCaptions(true); }} style={chip(captionsOn)}>{captionsOn ? "✓ On" : "On"}</button>
-            <button type="button" aria-pressed={!captionsOn} onClick={() => { if (captionsOn) toggleExplorerCaptions(false); }} style={chip(!captionsOn)}>{!captionsOn ? "✓ Off" : "Off"}</button>
-          </div>
-          {captionTrackCount === 0 && (
-            <span style={{ fontSize: "11px", fontWeight: 600, opacity: 0.75 }}>
-              This video has no caption track.
             </span>
           )}
         </div>
