@@ -31,6 +31,27 @@
   .mainContent .postCard { animation: none; }
 }
 
+/* Social sign-in glyphs: fixed chip colours so G/f stay readable in
+   both themes (dark button text on the pale chip washed them out) */
+.loginPage .socialButton span {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+}
+.loginPage .socialLoginGrid .socialButton:first-child span {
+  background: #ffffff;
+  border: 1px solid #d7dde8;
+  color: #d93025;
+}
+.loginPage .socialLoginGrid .socialButton:last-child span {
+  background: #1877f2;
+  border: 1px solid #1877f2;
+  color: #ffffff;
+}
+
 /* ---------- Desktop workspace (>=821px) ---------- */
 @media (min-width: 821px) {
   /* Sticky glass header instead of a title that scrolls away */
@@ -141,10 +162,13 @@
     text-align: left;
   }
   .loginPage .loginBrand {
-    grid-row: 1 / -1;
+    /* 1 / -1 only spans explicit rows (none here), so span every form row */
+    grid-row: 1 / span 9;
+    align-self: stretch;
+    min-height: 100%;
     flex-direction: column;
     align-items: flex-start;
-    justify-content: flex-end;
+    justify-content: space-between;
     gap: 14px;
     margin: 0;
     padding: 38px 30px;
