@@ -1274,7 +1274,6 @@ export default function VideoExplorer({
     useState<number[]>([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
   const [playerQuality, setPlayerQuality] = useState("auto");
   const [availableQualities, setAvailableQualities] = useState<string[]>([]);
-  const [pipNotice, setPipNotice] = useState("");
 
   const discardPlaybackRef =
     useRef<string | null>(null);
@@ -1953,37 +1952,6 @@ export default function VideoExplorer({
     }, minutes * 60_000);
   }
 
-  async function openExplorerPictureInPicture() {
-    // Document PiP can float the whole player (Chrome/desktop and
-    // some Android). iPhone Safari does not offer it for embedded
-    // YouTube iframes, so there we say so honestly instead of faking.
-    const docPip = (window as unknown as { documentPictureInPicture?: { requestWindow: (opts: { width: number; height: number }) => Promise<Window> } }).documentPictureInPicture;
-    const viewport = playerViewportRef.current;
-    if (!docPip || !viewport) {
-      setPipNotice("Picture-in-picture is not available for embedded YouTube video on this device. The miniplayer keeps playing inside Brahma.");
-      window.setTimeout(() => setPipNotice(""), 5000);
-      return;
-    }
-    try {
-      const pipWindow = await docPip.requestWindow({ width: 480, height: 270 });
-      const placeholder = document.createElement("div");
-      viewport.parentNode?.insertBefore(placeholder, viewport);
-      pipWindow.document.body.style.margin = "0";
-      pipWindow.document.body.style.background = "#000";
-      viewport.style.width = "100%";
-      viewport.style.height = "100%";
-      pipWindow.document.body.append(viewport);
-      pipWindow.addEventListener("pagehide", () => {
-        placeholder.parentNode?.insertBefore(viewport, placeholder);
-        placeholder.remove();
-        viewport.style.width = "";
-        viewport.style.height = "";
-      });
-    } catch {
-      setPipNotice("Picture-in-picture could not start on this device. The miniplayer keeps playing inside Brahma.");
-      window.setTimeout(() => setPipNotice(""), 5000);
-    }
-  }
 
   async function openExplorerFullscreen() {
     const viewport = playerViewportRef.current;
@@ -4230,14 +4198,6 @@ export default function VideoExplorer({
                 ⛶ {playerPseudoFullscreen ? "Exit fullscreen" : "Fullscreen"}
               </button>
 
-              <button
-                type="button"
-                className="secondaryButton"
-                onClick={() => void openExplorerPictureInPicture()}
-                style={{ padding: "8px 14px", borderRadius: "999px" }}
-              >
-                ▣ Mini window
-              </button>
 
               <div className="veSettingsWrap" style={{ position: "relative" }}>
                 <button
@@ -4333,7 +4293,6 @@ export default function VideoExplorer({
                 minWidth: 0,
               }}
             >
-              {pipNotice && <p role="status" style={{ margin: "0 0 8px", fontSize: "12.5px", color: "var(--muted)" }}>{pipNotice}</p>}
               <span
                 className="cardEyebrow"
                 style={{
