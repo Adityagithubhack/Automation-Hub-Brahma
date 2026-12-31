@@ -509,11 +509,15 @@ export default function VideoExplorerLibrary({
         <div
           style={{
             display: "flex",
-            flexWrap: "wrap",
+            flexWrap: "nowrap",
+            overflowX: "auto",
+            scrollbarWidth: "none",
+            WebkitOverflowScrolling: "touch",
             maxWidth: "100%",
             boxSizing: "border-box",
             gap: "10px",
             alignItems: "center",
+            paddingBottom: "2px",
           }}
         >
           {(

@@ -3951,6 +3951,20 @@ export default function VideoExplorer({
             flexWrap: "wrap",
           }}
         >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "nowrap",
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              WebkitOverflowScrolling: "touch",
+              gap: "10px",
+              width: "100%",
+              maxWidth: "100%",
+              boxSizing: "border-box",
+              paddingBottom: "2px",
+            }}
+          >
           {(
             [
               ["home", "Home"],
@@ -3988,6 +4002,7 @@ export default function VideoExplorer({
               {label}
             </button>
           ))}
+          </div>
 
           <input
             value={query}
