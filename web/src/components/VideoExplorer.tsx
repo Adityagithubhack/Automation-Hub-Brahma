@@ -1844,16 +1844,32 @@ export default function VideoExplorer({
     try {
       if (captionsOn) {
         player.setOption?.("captions", "track", {});
-        player.unloadModule?.("captions");
         setCaptionsOn(false);
+        window.setTimeout(() => refreshPlayerOptions(player), 400);
       } else {
+        // The captions module loads asynchronously: setting the track
+        // immediately (before the tracklist exists) silently does
+        // nothing. Load it, then poll until tracks arrive and only
+        // then set the track, verifying what actually applied.
         player.loadModule?.("captions");
-        const tracklist = player.getOption?.("captions", "tracklist") as Array<{ languageCode?: string }> | undefined;
-        const first = Array.isArray(tracklist) ? tracklist[0] : undefined;
-        if (Array.isArray(tracklist)) setCaptionTrackCount(tracklist.length);
-        player.setOption?.("captions", "track", first?.languageCode ? { languageCode: first.languageCode } : {});
         setCaptionsOn(true);
-        window.setTimeout(() => refreshPlayerOptions(player), 600);
+        let attempts = 0;
+        const applyTrack = () => {
+          attempts += 1;
+          try {
+            const tracklist = player.getOption?.("captions", "tracklist") as Array<{ languageCode?: string }> | undefined;
+            if (Array.isArray(tracklist)) setCaptionTrackCount(tracklist.length);
+            const first = Array.isArray(tracklist) ? tracklist.find((t) => t.languageCode) : undefined;
+            if (first?.languageCode) {
+              player.setOption?.("captions", "track", { languageCode: first.languageCode });
+              window.setTimeout(() => refreshPlayerOptions(player), 400);
+              return;
+            }
+          } catch { /* module still loading */ }
+          if (attempts < 12) window.setTimeout(applyTrack, 300);
+          else refreshPlayerOptions(player);
+        };
+        window.setTimeout(applyTrack, 250);
       }
     } catch { /* captions module unavailable */ }
   }
@@ -3771,6 +3787,7 @@ export default function VideoExplorer({
           }}
         >
           {!playerControlsLocked && (
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "10px" }}>
           <button
             type="button"
             className="veClosePlayer"
@@ -3804,12 +3821,9 @@ export default function VideoExplorer({
               }, 60);
             }}
             style={{
-              position: "absolute",
-              /* Below YouTube's top-right icon row so volume /
-                 captions / settings inside the iframe stay clickable. */
-              top: "84px",
-              right: "27px",
-              zIndex: 10,
+              /* In its own row above the video: never overlaps the
+                 video or YouTube's CC / settings icons. */
+              position: "static",
               opacity: playerTheater && !playerChromeVisible && !playerToolsOpen ? 0 : 1,
               pointerEvents: playerTheater && !playerChromeVisible && !playerToolsOpen ? "none" : "auto",
               transition: "opacity 300ms ease",
@@ -3833,7 +3847,7 @@ export default function VideoExplorer({
           >
             ✕ Close player
           </button>
-
+          </div>
           )}
 
           <div

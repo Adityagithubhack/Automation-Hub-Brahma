@@ -6662,7 +6662,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .primaryButton, .secondaryButton, .dangerButton { min-height: 40px; padding: 8px 13px; font-size: 13px; border-radius: 11px; }
   /* Video Explorer player: YouTube-app feel */
   .vePlayerSection { margin-top: 12px !important; padding: 10px !important; border-radius: 16px !important; }
-  .veClosePlayer { top: 76px !important; right: 18px !important; padding: 7px 10px !important; font-size: 11px !important; min-height: 36px; }
+  .veClosePlayer { padding: 7px 10px !important; font-size: 11px !important; min-height: 36px; }
   .veViewport { border-radius: 12px !important; }
   .vePlayerTools { margin-top: 8px !important; padding: 8px !important; gap: 6px !important; border-radius: 12px !important; }
   .vePlayerTools button { min-height: 38px !important; padding: 7px 10px !important; font-size: 12.5px !important; border-radius: 10px !important; }
