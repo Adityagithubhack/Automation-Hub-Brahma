@@ -3290,7 +3290,7 @@ export default function VideoExplorer() {
 
       {!fullResultsView && (
       <div
-        className="pageIntro brahmaPageHero"
+        className="pageIntro brahmaPageHero veHero"
       >
         <span className="cardEyebrow">
           BRAHMA VIDEO EXPLORER

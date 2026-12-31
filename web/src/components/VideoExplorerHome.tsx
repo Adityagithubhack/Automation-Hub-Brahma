@@ -809,12 +809,14 @@ export default function VideoExplorerHome({
 
   return (
     <section
+      className="veHome"
       aria-label="Video Explorer Home"
       style={{
         marginTop: "22px",
       }}
     >
       <div
+        className="veCategoryRail"
         style={{
           display: "flex",
           gap: "9px",
@@ -849,16 +851,16 @@ export default function VideoExplorerHome({
                     "10px",
                   border:
                     active
-                      ? "1px solid #0f172a"
-                      : "1px solid rgba(148,163,184,0.20)",
+                      ? "1px solid transparent"
+                      : "1px solid var(--border)",
                   color:
                     active
                       ? "#ffffff"
-                      : "#334155",
+                      : "var(--text)",
                   background:
                     active
-                      ? "#0f172a"
-                      : "rgba(241,245,249,0.92)",
+                      ? "linear-gradient(135deg, #2563eb, #7c3aed)"
+                      : "var(--surface)",
                   fontWeight: 800,
                   fontSize: "12px",
                   cursor: "pointer",
@@ -872,6 +874,7 @@ export default function VideoExplorerHome({
       </div>
 
       <div
+        className="veHomeHeader"
         style={{
           display: "flex",
           justifyContent:
@@ -880,6 +883,8 @@ export default function VideoExplorerHome({
           gap: "14px",
           marginTop: "12px",
           marginBottom: "16px",
+          flexWrap: "wrap",
+          minWidth: 0,
         }}
       >
         <div>
@@ -921,7 +926,7 @@ export default function VideoExplorerHome({
               style={{
                 fontSize: "12px",
                 opacity: 0.58,
-                whiteSpace: "nowrap",
+                whiteSpace: "normal",
               }}
             >
               Updated{" "}
@@ -980,7 +985,7 @@ export default function VideoExplorerHome({
                   borderRadius:
                     "14px",
                   background:
-                    "linear-gradient(110deg, #e2e8f0 8%, #f8fafc 18%, #e2e8f0 33%)",
+                    "var(--surface-raised)",
                 }}
               />
 
@@ -992,7 +997,7 @@ export default function VideoExplorerHome({
                   borderRadius:
                     "999px",
                   background:
-                    "#e2e8f0",
+                    "var(--surface-raised)",
                 }}
               />
             </div>
