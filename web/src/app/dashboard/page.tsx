@@ -1491,7 +1491,8 @@ export default function Home() {
           pexelsProvider?.connected))
   );
 
-  const [trendScope, setTrendScope] = useState<"global" | "region">("global");
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [trendScope, setTrendScope] = useState<"foryou" | "global" | "region">("foryou");
   const [trendDiscoveryMode, setTrendDiscoveryMode] = useState<
     "popular" | "niche"
   >("popular");
@@ -2732,6 +2733,24 @@ export default function Home() {
   ]);
 
   useEffect(() => {
+    let baseline = "";
+    let stopped = false;
+    async function checkVersion() {
+      try {
+        const r = await fetch("/api/version", { cache: "no-store" });
+        const d = await r.json();
+        if (!baseline) { baseline = d.version ?? ""; return; }
+        if (!stopped && d.version && d.version !== baseline) setUpdateAvailable(true);
+      } catch {}
+    }
+    void checkVersion();
+    const t = window.setInterval(checkVersion, 60000);
+    const onVis = () => { if (document.visibilityState === "visible") void checkVersion(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { stopped = true; window.clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
+  }, []);
+
+  useEffect(() => {
     if (
       activeTab !== "trends" ||
       trendScope !== "region" ||
@@ -2824,7 +2843,9 @@ export default function Home() {
 
       try {
         const trendsUrl =
-          trendScope === "global"
+          trendScope === "foryou"
+            ? `/api/youtube/trends?scope=foryou`
+            : trendScope === "global"
             ? `/api/youtube/trends?scope=global&category=${encodeURIComponent(
                 trendCategory
               )}`
@@ -6115,13 +6136,18 @@ export default function Home() {
       </aside>
 
 
+      {updateAvailable && (
+        <button type="button" className="updateAvailableBar" onClick={() => window.location.reload()}>
+          A new version of Brahma is available — tap to update
+        </button>
+      )}
       {/* Mobile app chrome: compact top bar + bottom tabs (CSS shows <=820px) */}
       <header className="mobileTopBar">
         <BrahmaMark />
         <strong>BRAHMA</strong>
         <button type="button" className="mobileAvatar" aria-label="Account menu"
           onClick={() => setShowMobileMore(true)}>
-          {profileName.charAt(0).toUpperCase() || "•"}
+          {profileAvatarUrl ? <img src={profileAvatarUrl} alt="" /> : (profileName.charAt(0).toUpperCase() || "•")}
         </button>
       </header>
       <nav className="mobileTabBar" aria-label="Mobile navigation">
@@ -6129,14 +6155,14 @@ export default function Home() {
         <button type="button" className={activeTab === "trends" || lockedTab === "trends" ? "active" : ""} aria-current={activeTab === "trends" || lockedTab === "trends" ? "page" : undefined} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("trends"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span>Trends</button>
         <button type="button" className={`mobileCreateTab ${activeTab === "ai-studio" || lockedTab === "ai-studio" ? "active" : ""}`} aria-label="Create in Studio" aria-current={activeTab === "ai-studio" || lockedTab === "ai-studio" ? "page" : undefined} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("ai-studio"); }}><span className="mobileCreateButton" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg></span>Create</button>
         <button type="button" className={activeTab === "comments" && !lockedTab ? "active" : ""} aria-current={activeTab === "comments" && !lockedTab ? "page" : undefined} onClick={() => { setShowMobileMore(false); setLockedTab(null); setActiveTab("comments"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>Explorer</button>
-        <button type="button" className={showMobileMore || ["videos", "providers", "growth", "analytics", "provider-controls", "settings", "help-support"].includes(activeTab) || lockedTab === "growth" ? "active" : ""} aria-haspopup="dialog" aria-expanded={showMobileMore} onClick={() => setShowMobileMore(!showMobileMore)}><span className="mobileTabAvatar" aria-hidden="true">{profileName.charAt(0).toUpperCase() || "•"}</span>Profile</button>
+        <button type="button" className={showMobileMore || ["videos", "providers", "growth", "analytics", "provider-controls", "settings", "help-support"].includes(activeTab) || lockedTab === "growth" ? "active" : ""} aria-haspopup="dialog" aria-expanded={showMobileMore} onClick={() => setShowMobileMore(!showMobileMore)}><span className="mobileTabAvatar" aria-hidden="true">{profileAvatarUrl ? <img src={profileAvatarUrl} alt="" /> : (profileName.charAt(0).toUpperCase() || "•")}</span>Profile</button>
       </nav>
       {showMobileMore && (
         <div className="mobileMoreSheet" role="dialog" aria-label="Profile menu" onClick={(event) => { if (event.target === event.currentTarget) setShowMobileMore(false); }}>
           <div className="mobileMoreCard">
             <div className="mobileMoreHandle" aria-hidden="true" />
             <div className="mobileMoreHeader">
-              <span className="mobileMoreAvatar" aria-hidden="true">{profileName.charAt(0).toUpperCase() || "•"}</span>
+              <span className="mobileMoreAvatar" aria-hidden="true">{profileAvatarUrl ? <img src={profileAvatarUrl} alt="" /> : (profileName.charAt(0).toUpperCase() || "•")}</span>
               <div className="mobileMoreProfile">
                 <strong>{profileName || "Your account"}</strong>
                 <span>{profileUsername ? `@${profileUsername}` : "Brahma account"}</span>
@@ -12856,6 +12882,14 @@ export default function Home() {
               <div className="trendScopeButtons">
                 <button
                   className={`secondaryButton ${
+                    trendScope === "foryou" ? "activeScopeButton" : ""
+                  }`}
+                  onClick={() => setTrendScope("foryou")}
+                >
+                  For you
+                </button>
+                <button
+                  className={`secondaryButton ${
                     trendScope === "global" ? "activeScopeButton" : ""
                   }`}
                   onClick={() => setTrendScope("global")}
@@ -13820,6 +13854,7 @@ export default function Home() {
             </div>
 
             <div
+              className="mFlatSection"
               style={{
                 padding: "24px",
                 marginBottom: "18px",
