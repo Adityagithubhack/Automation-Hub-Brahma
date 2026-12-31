@@ -216,3 +216,159 @@
   .publicHome .publicFeatureCard:first-child p { max-width: 460px; font-size: 13.5px; }
   .publicHome .publicFeatureNumber { display: none; }
 }
+
+/* ---------- Mobile app layouts (<=820px) ---------- */
+@media (max-width: 820px) {
+  /* Stat rail becomes a snap-scrolling row, like app home strips */
+  .mainContent .statsGrid,
+  .mainContent .mobileStatsGrid {
+    display: flex !important;
+    gap: 10px !important;
+    margin-inline: -12px;
+    padding: 2px 12px 8px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .mainContent .statsGrid::-webkit-scrollbar,
+  .mainContent .mobileStatsGrid::-webkit-scrollbar { display: none; }
+  .mainContent .statsGrid .statCard,
+  .mainContent .mobileStatsGrid .statCard {
+    flex: 0 0 62%;
+    scroll-snap-align: start;
+  }
+  .mainContent .statsGrid .statCard:last-child,
+  .mainContent .mobileStatsGrid .statCard:last-child { flex-basis: 56%; }
+
+  /* Chip/filter rows scroll sideways instead of wrapping tall */
+  .mainContent .trendScopeButtons,
+  .mainContent .phFilters,
+  .mainContent .sidebarSection {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-inline: -12px;
+    padding: 2px 12px 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .mainContent .trendScopeButtons::-webkit-scrollbar,
+  .mainContent .phFilters::-webkit-scrollbar { display: none; }
+  .mainContent .trendScopeButtons button,
+  .mainContent .phFilters button {
+    flex: 0 0 auto;
+    min-height: 40px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  /* Draft/post cards: two-up mini grid where they list together */
+  .mainContent .draftCard,
+  .mainContent .postCard { border-radius: 16px; }
+  .mainContent .draftActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .mainContent .draftActions > button { flex: 1 1 30%; min-height: 42px; }
+
+  /* Section heading stacks with a short accent rule */
+  .mainContent .sectionHeading { margin-bottom: 12px; }
+  .mainContent .sectionHeading h2::after {
+    content: "";
+    display: block;
+    width: 34px;
+    height: 3px;
+    margin-top: 7px;
+    border-radius: 99px;
+    background: var(--brand-gradient, #6366f1);
+  }
+
+  /* Empty states stay compact on phones */
+  .mainContent .emptyState,
+  .mainContent .youtubeComingSoon {
+    display: grid;
+    place-items: center;
+    gap: 6px;
+    padding: 28px 18px;
+    border: 1.5px dashed rgba(148, 163, 184, .4);
+    border-radius: 16px;
+    text-align: center;
+  }
+
+  /* Press feedback instead of hover on touch */
+  .mainContent .statCard:active,
+  .mainContent .draftCard:active,
+  .mainContent .postCard:active,
+  .mobileTabBar button:active { transform: scale(.98); }
+  .mobileTabBar button { transition: transform .12s ease, color .15s ease, background .15s ease; }
+  .mobileTabBar button.active .mobileTabIcon { transform: translateY(-1px); }
+  .mobileTabIcon { transition: transform .15s ease; }
+
+  /* Login becomes a bottom sheet over the brand backdrop */
+  .loginPage {
+    display: flex;
+    align-items: flex-end;
+    padding: 0;
+  }
+  .loginPage .loginCard {
+    width: 100%;
+    max-height: 92dvh;
+    overflow-y: auto;
+    border-radius: 26px 26px 0 0;
+    padding: 14px 20px calc(22px + env(safe-area-inset-bottom));
+    animation: brahmaSheetUp .3s ease both;
+  }
+  .loginPage .loginCard::before {
+    content: "";
+    display: block;
+    width: 42px;
+    height: 5px;
+    margin: 0 auto 16px;
+    border-radius: 99px;
+    background: rgba(100, 116, 139, .35);
+  }
+  .loginPage .socialLoginGrid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  @keyframes brahmaSheetUp {
+    from { transform: translateY(36px); opacity: .5; }
+    to { transform: none; opacity: 1; }
+  }
+
+  /* Homepage: feature cards as a snap row, hero left-aligned */
+  .publicHome .publicHeroContent { text-align: left; }
+  .publicHome .publicHeroText { margin: 0; }
+  .publicHome .publicHeroActions { flex-direction: row; flex-wrap: wrap; }
+  .publicHome .publicHeroActions .publicButton { width: auto; flex: 1 1 44%; }
+  .publicHome .publicFeatureGrid {
+    display: flex;
+    gap: 12px;
+    margin-inline: -18px;
+    padding: 4px 18px 14px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .publicHome .publicFeatureGrid::-webkit-scrollbar { display: none; }
+  .publicHome .publicFeatureCard {
+    flex: 0 0 78%;
+    min-height: 190px;
+    scroll-snap-align: start;
+  }
+  .publicHome .publicFeatureNumber { display: none; }
+  .publicHome .publicPreviewCards { grid-template-columns: 1fr 1fr; }
+  .publicHome .publicClosing { border-radius: 22px; }
+}
+@media (max-width: 820px) and (prefers-reduced-motion: reduce) {
+  .loginPage .loginCard { animation: none; }
+  .mainContent .statCard:active,
+  .mainContent .draftCard:active,
+  .mainContent .postCard:active,
+  .mobileTabBar button:active { transform: none; }
+}
