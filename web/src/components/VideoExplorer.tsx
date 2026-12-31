@@ -1208,36 +1208,78 @@ export default function VideoExplorer({
   const [playerNativeFullscreen, setPlayerNativeFullscreen] =
     useState(false);
   const [miniPos, setMiniPos] = useState<{x:number;y:number;w:number}|null>(null);
-  const miniDragRef = useRef<{mode:"move"|"resize";sx:number;sy:number;x:number;y:number;w:number}|null>(null);
+  const miniDragRef = useRef<{id:number;sx:number;sy:number;x:number;y:number;w:number;moved:boolean}|null>(null);
   const miniPinchRef = useRef<{d:number;w:number}|null>(null);
   const miniPointersRef = useRef(new Map<number,{x:number;y:number}>());
   const miniSectionRef = useRef<HTMLElement|null>(null);
+  const [miniBarVisible, setMiniBarVisible] = useState(true);
+  const miniBarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showMiniBar = () => {
+    setMiniBarVisible(true);
+    if (miniBarTimerRef.current) clearTimeout(miniBarTimerRef.current);
+    miniBarTimerRef.current = setTimeout(() => setMiniBarVisible(false), 1000);
+  };
+  useEffect(() => {
+    if (!active) showMiniBar();
+    return () => { if (miniBarTimerRef.current) clearTimeout(miniBarTimerRef.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
   const clampMini = (x:number,y:number,w:number) => {
     const cw = Math.max(180, Math.min(w, window.innerWidth - 16, 560));
-    const h = cw * 9 / 16 + 62;
+    const h = cw * 9 / 16 + 16;
     return { w: cw, x: Math.max(8, Math.min(x, window.innerWidth - cw - 8)), y: Math.max(8, Math.min(y, window.innerHeight - h - 8)) };
   };
-  const startMiniDrag = (mode:"move"|"resize") => (e: React.PointerEvent) => {
+  // Drag the miniplayer by holding the video/frame itself — no move
+  // or resize buttons. A tap (no drag) on the video toggles playback;
+  // two fingers pinch to resize.
+  const miniPointerDown = (e: React.PointerEvent) => {
+    showMiniBar();
+    miniPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const el = miniSectionRef.current; if (!el) return;
+    if (miniPointersRef.current.size === 2) {
+      miniDragRef.current = null;
+      const pts = [...miniPointersRef.current.values()];
+      miniPinchRef.current = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), w: el.getBoundingClientRect().width };
+      return;
+    }
+    if ((e.target as HTMLElement).closest("button")) return;
     const r = el.getBoundingClientRect();
-    miniDragRef.current = { mode, sx: e.clientX, sy: e.clientY, x: r.left, y: r.top, w: r.width };
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    miniDragRef.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: r.left, y: r.top, w: r.width, moved: false };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   };
-  const moveMiniDrag = (e: React.PointerEvent) => {
-    const d = miniDragRef.current; if (!d) return;
-    if (d.mode === "move") setMiniPos(clampMini(d.x + e.clientX - d.sx, d.y + e.clientY - d.sy, d.w));
-    else setMiniPos(clampMini(d.x, d.y, d.w + e.clientX - d.sx));
+  const miniPointerMove = (e: React.PointerEvent) => {
+    if (!miniPointersRef.current.has(e.pointerId)) return;
+    miniPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const el = miniSectionRef.current; if (!el) return;
+    if (miniPointersRef.current.size === 2 && miniPinchRef.current) {
+      const pts = [...miniPointersRef.current.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const r = el.getBoundingClientRect();
+      setMiniPos(clampMini(r.left, r.top, miniPinchRef.current.w * d / Math.max(1, miniPinchRef.current.d)));
+      return;
+    }
+    const drag = miniDragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6) return;
+    drag.moved = true;
+    setMiniPos(clampMini(drag.x + e.clientX - drag.sx, drag.y + e.clientY - drag.sy, drag.w));
   };
-  const endMiniDrag = () => {
-    const d = miniDragRef.current; miniDragRef.current = null;
-    if (!d || d.mode !== "move") return;
+  const miniPointerEnd = (e: React.PointerEvent) => {
+    const wasPinch = miniPointersRef.current.size >= 2;
+    miniPointersRef.current.delete(e.pointerId);
+    if (miniPointersRef.current.size < 2) miniPinchRef.current = null;
+    const drag = miniDragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    miniDragRef.current = null;
+    if (wasPinch) return;
+    if (!drag.moved) { toggleExplorerPlayback(); return; }
     setMiniPos((cur) => {
       if (!cur) return cur;
-      const h = cur.w * 9 / 16 + 62;
+      const h = cur.w * 9 / 16 + 16;
       const left = 12, right = window.innerWidth - cur.w - 12;
       const top = 12, bottom = window.innerHeight - h - 96;
-      return { ...cur, x: Math.abs(cur.x-left) < Math.abs(cur.x-right) ? left : right,
-        y: Math.abs(cur.y-top) < 90 ? top : Math.abs(cur.y-bottom) < 90 ? Math.max(8,bottom) : cur.y };
+      return { ...cur, x: Math.abs(cur.x - left) < Math.abs(cur.x - right) ? left : right,
+        y: Math.abs(cur.y - top) < 90 ? top : Math.abs(cur.y - bottom) < 90 ? Math.max(8, bottom) : cur.y };
     });
   };
   useEffect(() => {
@@ -3299,13 +3341,11 @@ export default function VideoExplorer({
 
   return (
     <section ref={miniSectionRef} className={active ? "contentSection" : "contentSection veMiniMode"}
-      style={!active && miniPos ? { left: miniPos.x, top: miniPos.y, right: "auto", bottom: "auto", width: miniPos.w, touchAction: "none" } : undefined}
-      onPointerDown={!active ? (e) => { miniPointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-        if (miniPointersRef.current.size===2 && miniSectionRef.current) { const pts=[...miniPointersRef.current.values()]; miniPinchRef.current={d:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y), w: miniSectionRef.current.getBoundingClientRect().width}; } } : undefined}
-      onPointerMove={!active ? (e) => { if (!miniPointersRef.current.has(e.pointerId)) return; miniPointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-        if (miniPointersRef.current.size===2 && miniPinchRef.current && miniSectionRef.current) { const pts=[...miniPointersRef.current.values()]; const d=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y); const r=miniSectionRef.current.getBoundingClientRect(); setMiniPos(clampMini(r.left,r.top, miniPinchRef.current.w * d / Math.max(1,miniPinchRef.current.d))); } } : undefined}
-      onPointerUp={!active ? (e) => { miniPointersRef.current.delete(e.pointerId); if (miniPointersRef.current.size<2) miniPinchRef.current=null; } : undefined}
-      onPointerCancel={!active ? (e) => { miniPointersRef.current.delete(e.pointerId); miniPinchRef.current=null; } : undefined}>
+      style={!active ? { ...(miniPos ? { left: miniPos.x, top: miniPos.y, right: "auto", bottom: "auto", width: miniPos.w } : {}), touchAction: "none", cursor: "grab" } : undefined}
+      onPointerDown={!active ? miniPointerDown : undefined}
+      onPointerMove={!active ? miniPointerMove : undefined}
+      onPointerUp={!active ? miniPointerEnd : undefined}
+      onPointerCancel={!active ? miniPointerEnd : undefined}>
       {pendingSaveItem &&
         createPortal((
         <div
@@ -3917,6 +3957,9 @@ export default function VideoExplorer({
                 height: "100%",
               }}
             />
+            {!active && (
+              <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: 5, cursor: "grab", touchAction: "none" }} />
+            )}
 
             {/* Exit lives in the top-left chrome row, never top-right:
                 YouTube's own volume / captions / settings icons sit
@@ -4097,9 +4140,7 @@ export default function VideoExplorer({
           </div>
 
           {!active && (
-            <div className="veMiniBar">
-              <button type="button" aria-label="Drag miniplayer" title="Drag to move" className="veMiniBarButton" style={{cursor:"grab",touchAction:"none"}}
-                onPointerDown={startMiniDrag("move")} onPointerMove={moveMiniDrag} onPointerUp={endMiniDrag} onPointerCancel={endMiniDrag}>⠿</button>
+            <div className="veMiniBar" style={{ position: "absolute", left: 8, right: 8, bottom: 8, zIndex: 10, padding: "4px 6px", borderRadius: 999, background: "rgba(10,14,28,0.78)", backdropFilter: "blur(10px)", opacity: miniBarVisible ? 1 : 0, pointerEvents: miniBarVisible ? "auto" : "none", transition: "opacity 300ms ease" }}>
               <button
                 type="button"
                 aria-label={playerIsPlaying ? "Pause video" : "Play video"}
@@ -4144,8 +4185,6 @@ export default function VideoExplorer({
               >
                 ✕
               </button>
-              <button type="button" aria-label="Resize miniplayer" title="Drag to resize" className="veMiniBarButton" style={{cursor:"nwse-resize",touchAction:"none"}}
-                onPointerDown={startMiniDrag("resize")} onPointerMove={moveMiniDrag} onPointerUp={endMiniDrag} onPointerCancel={endMiniDrag}>⤡</button>
             </div>
           )}
 
