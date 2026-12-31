@@ -1905,3 +1905,128 @@ body.vePseudoActive .vePlayerTools button { color: #fff !important; }
     padding: 0 !important;
   }
 }
+
+/* =========================================================
+   Mobile v14 (31 Dec 20:55 Videos screenshot): spacing
+   audit A-Z. Root cause of huge gaps: platformWorkspace
+   flex gap 24px stacked with hero margin-bottom and inline
+   marginBottom 18px on children, plus desktop card padding
+   (youtubeComingSoon 26px, platformHero 28px/gap 24px).
+   One compact rhythm everywhere: 12px between blocks,
+   16px card padding, no stacked margins. Greeting gets
+   clear air under the sticky header, never clipped.
+========================================================= */
+@media (max-width: 820px) {
+  /* Greeting clear of sticky header */
+  html body .mainContent {
+    padding-top: 18px !important;
+  }
+  html body .mainContent .topbar {
+    margin: 0 0 12px !important;
+    padding-top: 2px;
+    scroll-margin-top: 76px;
+  }
+  html body .mainContent .topbar .greetingText h1,
+  html body .mainContent .topbar .greetingMobile {
+    line-height: 1.35 !important;
+    padding-top: 2px;
+    overflow: visible;
+  }
+
+  /* One rhythm: flex column, 12px gap, children margins off
+     (inline marginBottom no longer stacks on top of gap) */
+  html body .mainContent .contentSection,
+  html body .mainContent .platformWorkspace {
+    display: flex;
+    flex-direction: column;
+    gap: 12px !important;
+  }
+  html body .mainContent .contentSection > *,
+  html body .mainContent .platformWorkspace > * {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    min-width: 0;
+  }
+  html body .mainContent .contentSection + .contentSection { margin-top: 12px !important; }
+
+  /* Heroes compact: no desktop padding/gap, heading then status close */
+  html body .mainContent .brahmaPageHero.brahmaPageHero.brahmaPageHero,
+  html body .mainContent .platformHero.platformHero,
+  html body .mainContent .pageIntro.pageIntro,
+  html body .mainContent .trendScopePanel.trendScopePanel.trendScopePanel {
+    padding: 2px 0 4px !important;
+    margin: 0 !important;
+    gap: 8px !important;
+    min-height: 0 !important;
+  }
+  html body .mainContent .brahmaPageHero h1,
+  html body .mainContent .brahmaPageHero h2,
+  html body .mainContent .platformHero h2 { margin: 0 !important; }
+  html body .mainContent .platformStatus { margin: 0 !important; }
+
+  /* Cards: one padding, left aligned, no tall empty boxes */
+  html body .mainContent .youtubeComingSoon,
+  html body .mainContent .emptyState {
+    padding: 16px !important;
+    text-align: left;
+    min-height: 0 !important;
+  }
+  html body .mainContent .youtubeComingSoon h3 { margin: 4px 0 6px !important; }
+  html body .mainContent .youtubeComingSoon p { margin: 0 !important; }
+  html body .mainContent .mobileStatsGrid { gap: 10px !important; margin: 0 !important; }
+  html body .mainContent .mobileStatsGrid .youtubeComingSoon {
+    padding: 14px 12px !important;
+    text-align: left;
+  }
+  html body .mainContent .statsGrid { margin-bottom: 0 !important; }
+
+  /* Section headings close to their content */
+  html body .mainContent .sectionHeading { margin: 4px 0 2px !important; }
+  html body .mainContent h2 { margin-top: 0; }
+  html body .mainContent .veHero.veHero.veHero.veHero { margin: 0 !important; }
+  html body .mainContent .mCreateLink.mCreateLink.mCreateLink { margin-bottom: 0 !important; }
+}
+
+/* Mobile v15 (31 Dec): contrast audit A-Z, both themes.
+   Provider Controls (pc*) had light surfaces + light text in
+   dark; generic chips/secondary buttons likewise. */
+@media (max-width: 820px) {
+  html[data-brahma-theme="dark"] body .mainContent .pcHero {
+    background: linear-gradient(118deg, #141d38, #1a2447) !important;
+    border-color: rgba(129,140,248,.3) !important;
+  }
+  html[data-brahma-theme="dark"] body .mainContent .pcHero h2,
+  html[data-brahma-theme="dark"] body .mainContent .pcSectionHead h3,
+  html[data-brahma-theme="dark"] body .mainContent .pcCardTop h4 { color: #f1f5f9 !important; }
+  html[data-brahma-theme="dark"] body .mainContent .pcHero p,
+  html[data-brahma-theme="dark"] body .mainContent .pcSectionHead p,
+  html[data-brahma-theme="dark"] body .mainContent .pcCardTop p,
+  html[data-brahma-theme="dark"] body .mainContent .pcFootnote { color: #a8b6cc !important; }
+  html[data-brahma-theme="dark"] body .mainContent .pcCard {
+    background: #121a2e !important;
+    border-color: rgba(148,163,184,.2) !important;
+    color: #e2e8f0;
+  }
+  html[data-brahma-theme="dark"] body .mainContent .pcMetrics { border-color: rgba(148,163,184,.18) !important; }
+  html[data-brahma-theme="dark"] body .mainContent .pcMetrics strong { color: #f1f5f9 !important; }
+  html[data-brahma-theme="dark"] body .mainContent .pcMetrics span,
+  html[data-brahma-theme="dark"] body .mainContent .pcCardBottom { color: #94a3b8 !important; }
+  html[data-brahma-theme="dark"] body .mainContent .pcCardBottom button {
+    background: #1a2440 !important; border-color: rgba(148,163,184,.35) !important; color: #c7d2fe !important;
+  }
+  html[data-brahma-theme="dark"] body .mainContent .pcStatus.active { background: rgba(22,163,106,.18); color: #6ee7b7; }
+  html[data-brahma-theme="dark"] body .mainContent .pcStatus.paused { background: rgba(148,163,184,.16); color: #cbd5e1; }
+  html[data-brahma-theme="dark"] body .mainContent .pcStatus.attention { background: rgba(245,158,11,.16); color: #fcd34d; }
+  html[data-brahma-theme="dark"] body .mainContent .pcError { background: rgba(220,38,38,.14); color: #fca5a5; }
+  html[data-brahma-theme="dark"] body .mainContent .pcEmpty { border-color: rgba(148,163,184,.35); color: #a8b6cc; }
+
+  /* Generic: secondary buttons / chips never white in dark,
+     never dark-on-dark in light */
+  html[data-brahma-theme="dark"] body .mainContent .secondaryButton {
+    background: #1a2440 !important; color: #e2e8f0 !important;
+    border-color: rgba(148,163,184,.35) !important;
+  }
+  html:not([data-brahma-theme="dark"]) body .mainContent .secondaryButton {
+    background: #ffffff; color: #1e293b; border-color: #cbd5e1;
+  }
+}

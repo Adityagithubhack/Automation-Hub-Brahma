@@ -253,3 +253,23 @@ html[data-brahma-theme="dark"] .phError { background:rgba(220,38,38,.14); color:
   .phFilters { scrollbar-width: none; }
   .phFilters::-webkit-scrollbar { display: none; }
 }
+
+/* Dark contrast audit (31 Dec): no white chips/rows, no light-on-light */
+html[data-brahma-theme="dark"] .phSecondary { background:#1a2440; border-color:rgba(148,163,184,.35); color:#e2e8f0; }
+html[data-brahma-theme="dark"] .phSecondary:hover { background:#232f52; }
+html[data-brahma-theme="dark"] .phBadge { background:rgba(148,163,184,.16); color:#cbd5e1; }
+html[data-brahma-theme="dark"] .phConnected { background:rgba(22,163,106,.18); color:#6ee7b7; }
+html[data-brahma-theme="dark"] .phSwitchRow,
+html[data-brahma-theme="dark"] .phRoutingRow { background:#0e1628; border-color:rgba(148,163,184,.22); color:#e2e8f0; }
+html[data-brahma-theme="dark"] .phSwitchRow span,
+html[data-brahma-theme="dark"] .phRoutingRow :where(span,label,p) { color:#cbd5e1; }
+html[data-brahma-theme="dark"] .phSwitch::before { background:#334155; }
+html[data-brahma-theme="dark"] .phFilters button { color:#94a3b8; }
+html[data-brahma-theme="dark"] .phFilters button.selected { background:rgba(99,102,241,.28); color:#c7d2fe; }
+html[data-brahma-theme="dark"] .phTasks :where(button,span) { color:#cbd5e1; }
+html[data-brahma-theme="dark"] .phCard :where(p,small,span,label) { color:#a8b6cc; }
+html[data-brahma-theme="dark"] .phCard :where(h3,h4,strong) { color:#f1f5f9; }
+html[data-brahma-theme="dark"] .phRouting :where(p,small,span,label) { color:#a8b6cc; }
+html[data-brahma-theme="dark"] .phRouting :where(h3,h4,strong) { color:#f1f5f9; }
+html[data-brahma-theme="dark"] .phRoutingNotice { color:#fcd34d; }
+html[data-brahma-theme="dark"] .phIconButton { color:#cbd5e1; }
