@@ -142,6 +142,12 @@ const SAVED_PLAYLISTS_KEY =
 const SAVED_NAMES_KEY =
   "brahma-video-explorer-custom-names-v1";
 
+const PLAYLIST_ORDER_KEY =
+  "brahma-playlist-video-order-v1";
+
+const PLAYLIST_TITLES_KEY =
+  "brahma-playlist-video-titles-v1";
+
 const EXPLORER_STATE_KEY =
   "brahma-video-explorer-session-v1";
 
@@ -607,6 +613,17 @@ export default function VideoExplorer({
   ] =
     useState<ExplorerPlaylist[]>([]);
 
+  const [playlistVideoOrder, setPlaylistVideoOrder] =
+    useState<Record<string, string[]>>({});
+  const [playlistVideoTitles, setPlaylistVideoTitles] =
+    useState<Record<string, string>>({});
+  const [editingPlaylistVideoId, setEditingPlaylistVideoId] =
+    useState<string | null>(null);
+  const [editingPlaylistTitle, setEditingPlaylistTitle] =
+    useState("");
+  const [draggingPlaylistVideoId, setDraggingPlaylistVideoId] =
+    useState<string | null>(null);
+
   const [
     pendingSaveItem,
     setPendingSaveItem,
@@ -916,6 +933,21 @@ export default function VideoExplorer({
         SAVED_PLAYLISTS_KEY
       )
     );
+
+    try {
+      const orderRaw = window.localStorage.getItem(PLAYLIST_ORDER_KEY);
+      const orderParsed = orderRaw ? JSON.parse(orderRaw) : null;
+      if (orderParsed && typeof orderParsed === "object" && !Array.isArray(orderParsed)) {
+        setPlaylistVideoOrder(orderParsed);
+      }
+      const titlesRaw = window.localStorage.getItem(PLAYLIST_TITLES_KEY);
+      const titlesParsed = titlesRaw ? JSON.parse(titlesRaw) : null;
+      if (titlesParsed && typeof titlesParsed === "object" && !Array.isArray(titlesParsed)) {
+        setPlaylistVideoTitles(titlesParsed);
+      }
+    } catch {
+      // Custom playlist order/titles are optional.
+    }
 
     try {
       const raw =
@@ -3143,10 +3175,58 @@ export default function VideoExplorer({
       ? savedVideos
       : history;
 
-  const activeVideoCollection =
-    playlistPage?.videos ??
-    channelPage?.videos ??
-    [];
+  const playlistCustomOrder = playlistPage
+    ? playlistVideoOrder[playlistPage.playlist.id] ?? []
+    : [];
+  const orderedPlaylistVideos = playlistPage
+    ? [...playlistPage.videos].sort((a, b) => {
+        const ai = playlistCustomOrder.indexOf(a.id);
+        const bi = playlistCustomOrder.indexOf(b.id);
+        if (ai === -1 && bi === -1) return 0;
+        if (ai === -1) return 1;
+        if (bi === -1) return -1;
+        return ai - bi;
+      })
+    : [];
+  const activeVideoCollection = playlistPage
+    ? orderedPlaylistVideos
+    : channelPage?.videos ?? [];
+
+  function persistPlaylistOrder(ids: string[]) {
+    if (!playlistPage) return;
+    const next = { ...playlistVideoOrder, [playlistPage.playlist.id]: ids };
+    setPlaylistVideoOrder(next);
+    try { window.localStorage.setItem(PLAYLIST_ORDER_KEY, JSON.stringify(next)); } catch { /* optional */ }
+  }
+  function movePlaylistVideo(videoId: string, direction: -1 | 1) {
+    const ids = orderedPlaylistVideos.map((v) => v.id);
+    const from = ids.indexOf(videoId);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    [ids[from], ids[to]] = [ids[to], ids[from]];
+    persistPlaylistOrder(ids);
+  }
+  function reorderPlaylistVideo(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    const ids = orderedPlaylistVideos.map((v) => v.id);
+    const from = ids.indexOf(fromId);
+    const to = ids.indexOf(toId);
+    if (from < 0 || to < 0) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    persistPlaylistOrder(ids);
+  }
+  function savePlaylistVideoTitle(video: ExplorerVideo) {
+    if (!playlistPage) return;
+    const key = playlistPage.playlist.id + ":" + video.id;
+    const value = editingPlaylistTitle.trim().slice(0, 120);
+    const next = { ...playlistVideoTitles };
+    if (!value || value === video.title) delete next[key];
+    else next[key] = value;
+    setPlaylistVideoTitles(next);
+    try { window.localStorage.setItem(PLAYLIST_TITLES_KEY, JSON.stringify(next)); } catch { /* optional */ }
+    setEditingPlaylistVideoId(null);
+    setEditingPlaylistTitle("");
+  }
 
   // Another Brahma tab is showing and nothing is playing (or the
   // library view is open, where the player is not mounted): render
@@ -3269,6 +3349,10 @@ export default function VideoExplorer({
                 item.id
             )
           );
+        }}
+        onReorderSaved={(items) => {
+          persistSaved(items.filter((item) => item.type === "video") as ExplorerVideo[]);
+          persistSavedPlaylists(items.filter((item) => item.type === "playlist") as ExplorerPlaylist[]);
         }}
         onClearHistory={() => {
           setHistory([]);
@@ -6073,6 +6157,11 @@ export default function VideoExplorer({
                       : "Save playlist"}
                   </button>
                 )}
+                {playlistPage && !selectedPlaylistIsSaved && (
+                  <p style={{ marginTop: "6px", fontSize: "12px", opacity: 0.7 }}>
+                    Save this playlist to reorder its videos and give them your own titles.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -6086,81 +6175,85 @@ export default function VideoExplorer({
               }}
             >
               {activeVideoCollection.map(
-                (video) => (
-                  <button
-                    key={video.id}
-                    type="button"
-                    onClick={() =>
-                      playVideo(video)
-                    }
+                (video, videoIndex) => {
+                  const customTitle = playlistPage
+                    ? playlistVideoTitles[playlistPage.playlist.id + ":" + video.id]
+                    : undefined;
+                  const canArrange = Boolean(playlistPage && selectedPlaylistIsSaved);
+                  return (
+                  <article
+                    key={video.id + "-" + videoIndex}
+                    data-playlist-video={video.id}
                     style={{
-                      padding: 0,
-                      overflow:
-                        "hidden",
-                      textAlign:
-                        "left",
-                      borderRadius:
-                        "16px",
-                      border:
-                        "1px solid rgba(148,163,184,0.20)",
-                      background:
-                        "var(--surface)",
-                      cursor:
-                        "pointer",
+                      overflow: "hidden",
+                      borderRadius: "16px",
+                      border: "1px solid rgba(148,163,184,0.20)",
+                      background: "var(--surface)",
+                      opacity: draggingPlaylistVideoId === video.id ? 0.55 : 1,
                     }}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
-                    <img
-                      src={
-                        video.thumbnail
-                      }
-                      alt=""
-                      loading="lazy"
-                      style={{
-                        display:
-                          "block",
-                        width:
-                          "100%",
-                        aspectRatio:
-                          "16 / 9",
-                        objectFit:
-                          "cover",
-                      }}
-                    />
-
-                    <div
-                      style={{
-                        padding:
-                          "13px",
-                      }}
+                    <button
+                      type="button"
+                      onClick={() => playVideo(video)}
+                      style={{ display: "block", width: "100%", padding: 0, border: 0, textAlign: "left", background: "transparent", cursor: "pointer" }}
                     >
-                      <strong
-                        style={{
-                          lineHeight:
-                            1.4,
-                        }}
-                      >
-                        {video.title}
-                      </strong>
-
-                      <div
-                        style={{
-                          marginTop:
-                            "7px",
-                          fontSize:
-                            "12px",
-                          opacity:
-                            0.65,
-                        }}
-                      >
-                        {formatNumber(
-                          video.views
-                        )}{" "}
-                        views
+                      {/* eslint-disable-next-line @next/next/no-img-element -- dynamic external image URL (YouTube CDN / signed storage / generated media), CSS-sized; next/image optimization is not applicable */}
+                      <img src={video.thumbnail} alt="" loading="lazy" style={{ display: "block", width: "100%", aspectRatio: "16 / 9", objectFit: "cover" }} />
+                      <div style={{ padding: "13px" }}>
+                        <strong style={{ lineHeight: 1.4 }}>{customTitle ?? video.title}</strong>
+                        {customTitle && (
+                          <div style={{ marginTop: "4px", fontSize: "11px", opacity: 0.6 }}>Original: {video.title}</div>
+                        )}
+                        <div style={{ marginTop: "7px", fontSize: "12px", opacity: 0.65 }}>
+                          {formatNumber(video.views)} views
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                )
+                    </button>
+                    {canArrange && editingPlaylistVideoId === video.id && (
+                      <div style={{ padding: "0 13px 13px" }}>
+                        <input
+                          autoFocus
+                          value={editingPlaylistTitle}
+                          maxLength={120}
+                          onChange={(e) => setEditingPlaylistTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") savePlaylistVideoTitle(video);
+                            if (e.key === "Escape") setEditingPlaylistVideoId(null);
+                          }}
+                          placeholder="Enter a custom title"
+                          style={{ width: "100%", boxSizing: "border-box", padding: "10px 11px", borderRadius: "9px", border: "1px solid rgba(148,163,184,0.30)" }}
+                        />
+                        <div style={{ display: "flex", gap: "7px", marginTop: "8px", flexWrap: "wrap" }}>
+                          <button type="button" className="primaryButton" style={{ padding: "7px 11px" }} onClick={() => savePlaylistVideoTitle(video)}>Save title</button>
+                          <button type="button" className="secondaryButton" style={{ padding: "7px 11px" }} onClick={() => setEditingPlaylistVideoId(null)}>Cancel</button>
+                          {customTitle && (
+                            <button type="button" className="secondaryButton" style={{ padding: "7px 11px" }} onClick={() => { setEditingPlaylistTitle(""); }}>Reset title</button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {canArrange && (
+                      <div style={{ display: "flex", gap: "7px", flexWrap: "wrap", padding: "0 13px 13px" }}>
+                        <button
+                          type="button" className="secondaryButton" aria-label="Drag to reorder" title="Drag to reorder"
+                          style={{ padding: "7px 11px", touchAction: "none", cursor: "grab" }}
+                          onPointerDown={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); setDraggingPlaylistVideoId(video.id); }}
+                          onPointerMove={(e) => {
+                            if (draggingPlaylistVideoId !== video.id) return;
+                            const target = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-playlist-video]")?.getAttribute("data-playlist-video");
+                            if (target && target !== video.id) reorderPlaylistVideo(video.id, target);
+                          }}
+                          onPointerUp={() => setDraggingPlaylistVideoId(null)}
+                          onPointerCancel={() => setDraggingPlaylistVideoId(null)}
+                        >⠿ Drag</button>
+                        <button type="button" className="secondaryButton" aria-label="Move up" style={{ padding: "7px 11px" }} disabled={videoIndex === 0} onClick={() => movePlaylistVideo(video.id, -1)}>↑ Up</button>
+                        <button type="button" className="secondaryButton" aria-label="Move down" style={{ padding: "7px 11px" }} disabled={videoIndex === activeVideoCollection.length - 1} onClick={() => movePlaylistVideo(video.id, 1)}>↓ Down</button>
+                        <button type="button" className="secondaryButton" style={{ padding: "7px 11px" }} onClick={() => { setEditingPlaylistVideoId(video.id); setEditingPlaylistTitle(customTitle ?? video.title); }}>Rename</button>
+                      </div>
+                    )}
+                  </article>
+                  );
+                }
               )}
             </div>
           </section>

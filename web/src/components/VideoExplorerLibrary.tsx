@@ -68,6 +68,7 @@ type Props = {
     source: LibraryView
   ) => void;
   onClearHistory: () => void;
+  onReorderSaved?: (items: LibraryItem[]) => void;
 };
 
 function durationSeconds(
@@ -118,7 +119,26 @@ export default function VideoExplorerLibrary({
   onOpen,
   onRemove,
   onClearHistory,
+  onReorderSaved,
 }: Props) {
+  const [draggingSavedKey, setDraggingSavedKey] = useState<string | null>(null);
+  function moveSavedItem(item: LibraryItem, direction: -1 | 1) {
+    const list = [...items];
+    const from = list.findIndex((entry) => itemKey(entry) === itemKey(item));
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= list.length) return;
+    [list[from], list[to]] = [list[to], list[from]];
+    onReorderSaved?.(list);
+  }
+  function reorderSavedItem(fromKey: string, toKey: string) {
+    if (fromKey === toKey) return;
+    const list = [...items];
+    const from = list.findIndex((entry) => itemKey(entry) === fromKey);
+    const to = list.findIndex((entry) => itemKey(entry) === toKey);
+    if (from < 0 || to < 0) return;
+    list.splice(to, 0, list.splice(from, 1)[0]);
+    onReorderSaved?.(list);
+  }
   const [search, setSearch] =
     useState("");
 
@@ -340,6 +360,8 @@ export default function VideoExplorerLibrary({
       search,
       customNames,
     ]);
+
+  const canReorderSaved = view === "saved" && !search.trim() && filter === "all" && Boolean(onReorderSaved);
 
   function itemKey(
     item: LibraryItem
@@ -682,8 +704,9 @@ export default function VideoExplorerLibrary({
           }}
         >
           {filteredItems.map(
-            (item) => (
+            (item, itemIndex) => (
               <article
+                data-saved-item={itemKey(item)}
                 key={
                   item.type +
                   "-" +
@@ -1128,6 +1151,7 @@ export default function VideoExplorerLibrary({
                         ? "0 0 auto"
                         : undefined,
                     gap: "8px",
+                    flexWrap: "wrap",
                     padding:
                       view === "history"
                         ? "12px"
@@ -1168,6 +1192,24 @@ export default function VideoExplorerLibrary({
                     >
                       Rename
                     </button>
+                  )}
+
+                  {canReorderSaved && (
+                    <>
+                      <button type="button" className="secondaryButton" aria-label="Drag to reorder" title="Drag to reorder"
+                        style={{ padding: "7px 11px", touchAction: "none", cursor: "grab" }}
+                        onPointerDown={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); setDraggingSavedKey(itemKey(item)); }}
+                        onPointerMove={(e) => {
+                          if (draggingSavedKey !== itemKey(item)) return;
+                          const target = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-saved-item]")?.getAttribute("data-saved-item");
+                          if (target) reorderSavedItem(itemKey(item), target);
+                        }}
+                        onPointerUp={() => setDraggingSavedKey(null)}
+                        onPointerCancel={() => setDraggingSavedKey(null)}
+                      >⠿</button>
+                      <button type="button" className="secondaryButton" aria-label="Move up" style={{ padding: "7px 11px" }} disabled={itemIndex === 0} onClick={() => moveSavedItem(item, -1)}>↑</button>
+                      <button type="button" className="secondaryButton" aria-label="Move down" style={{ padding: "7px 11px" }} disabled={itemIndex === filteredItems.length - 1} onClick={() => moveSavedItem(item, 1)}>↓</button>
+                    </>
                   )}
 
                   <button
