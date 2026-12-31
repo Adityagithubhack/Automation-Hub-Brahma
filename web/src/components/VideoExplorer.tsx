@@ -1175,6 +1175,11 @@ export default function VideoExplorer({
   }, [selectedVideo, playerIsPlaying]);
   const [playerMuted, setPlayerMuted] =
     useState(false);
+  // The user's own mute choice. Browsers (especially iOS Safari)
+  // force autoplay to start muted; that forced mute must not stick
+  // when the user never asked for it, so onReady/onPlaying unmute
+  // unless this ref says the user muted deliberately.
+  const playerMutedByUserRef = useRef(false);
   const [playerVolume, setPlayerVolume] =
     useState(100);
   // iOS ignores YouTube iframe setVolume; device buttons own volume there.
@@ -1293,6 +1298,8 @@ export default function VideoExplorer({
     setPlayerQuality("auto");
     setAvailableQualities([]);
     setPlayerToolsOpen(false);
+    playerMutedByUserRef.current = false;
+    setPlayerMuted(false);
     setPlayerControlsLocked(false);
     setPlayerLockPromptVisible(false);
 
@@ -1358,12 +1365,24 @@ export default function VideoExplorer({
               "https://www.youtube-nocookie.com",
             playerVars: {
               autoplay: 1,
+              mute: 0,
               rel: 0,
               playsinline: 1,
             },
             events: {
               onReady: (event: YouTubePlayerEvent) => {
                 youtubePlayerRef.current = event.target;
+                // Undo any browser-forced autoplay mute: a fresh
+                // video starts with sound unless the user muted it.
+                if (!playerMutedByUserRef.current) {
+                  try {
+                    event.target.unMute?.();
+                    if (Number(event.target.getVolume?.() ?? 100) <= 0) {
+                      event.target.setVolume?.(100);
+                      setPlayerVolume(100);
+                    }
+                  } catch { /* player transitioning */ }
+                }
                 setPlayerMuted(Boolean(event.target.isMuted?.()));
                 setPlayerVolume(Number(event.target.getVolume?.() ?? 100));
                 setPlayerRate(Number(event.target.getPlaybackRate?.() ?? 1));
@@ -1406,6 +1425,17 @@ export default function VideoExplorer({
                   event.data === YT.PlayerState.PLAYING
                 );
                 if (event.data === YT.PlayerState.PLAYING) {
+                  // Some browsers apply the forced mute only once
+                  // playback actually starts; clear it here too.
+                  if (!playerMutedByUserRef.current && event.target.isMuted?.()) {
+                    try {
+                      event.target.unMute?.();
+                      if (Number(event.target.getVolume?.() ?? 100) <= 0) {
+                        event.target.setVolume?.(100);
+                      }
+                      setPlayerMuted(false);
+                    } catch { /* player transitioning */ }
+                  }
                   refreshPlayerOptions(event.target);
                 }
 
@@ -1446,6 +1476,20 @@ export default function VideoExplorer({
       saveCurrentPosition
     );
 
+    // If the browser still forced a mute at autoplay, the first
+    // tap anywhere (a real user gesture) clears it.
+    const unmuteOnGesture = () => {
+      const target = youtubePlayerRef.current;
+      if (!target || playerMutedByUserRef.current) return;
+      try {
+        if (target.isMuted?.()) {
+          target.unMute?.();
+          setPlayerMuted(false);
+        }
+      } catch { /* player transitioning */ }
+    };
+    window.addEventListener("pointerdown", unmuteOnGesture);
+
     return () => {
       cancelled = true;
       youtubePlayerRef.current = null;
@@ -1464,6 +1508,7 @@ export default function VideoExplorer({
         "pagehide",
         saveCurrentPosition
       );
+      window.removeEventListener("pointerdown", unmuteOnGesture);
 
       if (progressTimer !== null) {
         window.clearInterval(
@@ -1751,6 +1796,10 @@ export default function VideoExplorer({
       if (Number(player.getPlayerState?.()) === 1) {
         player.pauseVideo?.();
       } else {
+        if (!playerMutedByUserRef.current && player.isMuted?.()) {
+          player.unMute?.();
+          setPlayerMuted(false);
+        }
         player.playVideo?.();
       }
     } catch {
@@ -1769,9 +1818,11 @@ export default function VideoExplorer({
           player.setVolume?.(50);
           setPlayerVolume(50);
         }
+        playerMutedByUserRef.current = false;
         setPlayerMuted(false);
       } else {
         player.mute?.();
+        playerMutedByUserRef.current = true;
         setPlayerMuted(true);
       }
     } catch {
@@ -1787,7 +1838,11 @@ export default function VideoExplorer({
       youtubePlayerRef.current?.setVolume?.(safeVolume);
       if (safeVolume > 0) {
         youtubePlayerRef.current?.unMute?.();
+        playerMutedByUserRef.current = false;
         setPlayerMuted(false);
+      } else {
+        playerMutedByUserRef.current = true;
+        setPlayerMuted(true);
       }
     } catch {
       // The embedded player may be transitioning.
