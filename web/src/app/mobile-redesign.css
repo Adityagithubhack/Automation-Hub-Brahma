@@ -928,3 +928,58 @@ body:has(.workspaceLoading) .brahmaThemeFloating { display: none; }
   html body .mainContent .mPanelHeader button { flex: 0 0 auto; white-space: nowrap; }
   html body .mainContent :where(.sectionHeading, .mSectionHeading) { padding-inline: 2px; }
 }
+
+/* Mobile v6b: Analytics rail and dark surfaces */
+@media (max-width: 820px) {
+  /* Analytics: tabs as a proper sideways chip rail, no overlap */
+  html body .mainContent .ca-tabs {
+    display: flex; flex-wrap: nowrap; gap: 8px;
+    overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    margin-inline: calc(-1 * var(--m-page-pad));
+    padding: 2px var(--m-page-pad) 6px;
+  }
+  html body .mainContent .ca-tabs::-webkit-scrollbar { display: none; }
+  html body .mainContent .ca-tab {
+    flex: 0 0 auto; min-height: 42px; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  html body .mainContent .ca-toolbar { padding: 12px; }
+  html body .mainContent .ca-toolbar-group { flex-wrap: wrap; min-width: 0; }
+  html body .mainContent .ca-select {
+    flex: 1 1 150px; min-width: 0; min-height: 44px;
+  }
+  html body .mainContent .ca-date { flex: 1 1 130px; min-width: 0; min-height: 44px; }
+  html body .mainContent .ca-chart-controls { flex-wrap: wrap; }
+  html body .mainContent .ca-panel { padding: 14px; }
+  html body .mainContent .ca-hero { padding: 16px !important; }
+
+  /* Analytics dark theme: no white panels */
+  html[data-brahma-theme="dark"] body .mainContent .ca-shell {
+    --ink: var(--text); --muted: #94a3b8; --line: var(--border); color: var(--text);
+  }
+  html[data-brahma-theme="dark"] body .mainContent :where(
+    .ca-metric-card, .ca-panel, .ca-toolbar, .ca-empty, .ca-skeleton
+  ) { background: var(--surface) !important; border-color: var(--border) !important; color: var(--text); }
+  html[data-brahma-theme="dark"] body .mainContent :where(.ca-tab:not(.active), .ca-chip:not(.active), .ca-button, .ca-select, .ca-date) {
+    background: #0e1628 !important; color: var(--text) !important; border-color: var(--border) !important;
+  }
+  html[data-brahma-theme="dark"] body .mainContent .ca-content-row { background: #0e1628; color: var(--text); }
+  html[data-brahma-theme="dark"] body .mainContent .ca-content-row:hover,
+  html[data-brahma-theme="dark"] body .mainContent .ca-content-row.active { background: #16213a; }
+  html[data-brahma-theme="dark"] body .mainContent .ca-video-detail {
+    background: #0e1628; border-color: var(--border); color: var(--text);
+  }
+  html[data-brahma-theme="dark"] body .mainContent .ca-detail-grid div { background: #16213a; }
+  html[data-brahma-theme="dark"] body .mainContent .ca-note {
+    background: #0e1628; border-color: var(--border); color: var(--muted);
+  }
+  html[data-brahma-theme="dark"] body .mainContent .ca-bar-track { background: #1e293b; }
+  html[data-brahma-theme="dark"] body .mainContent .ca-revenue .ca-metric-card { color: var(--text); }
+}
+@media (max-width: 820px) {
+  /* Growth/Analytics/Videos tab rows: rail without visible scrollbar */
+  html body .mainContent .analyticsTabs { scrollbar-width: none; }
+  html body .mainContent .analyticsTabs::-webkit-scrollbar { display: none; }
+  html body .mainContent .analyticsPeriodControls { flex-wrap: wrap; min-width: 0; }
+  html body .mainContent .videoFilterGrid > * { min-width: 0; }
+}
