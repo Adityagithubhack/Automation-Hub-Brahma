@@ -505,20 +505,7 @@ export default function VideoExplorerLibrary({
 
   return (
     <section className="contentSection">
-      <div className="pageIntro brahmaPageHero veHero">
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "nowrap",
-            overflowX: "auto",
-            scrollbarWidth: "none",
-            WebkitOverflowScrolling: "touch",
-            maxWidth: "100%",
-            boxSizing: "border-box",
-            gap: "10px",
-            alignItems: "center",
-            paddingBottom: "2px",
-          }}
+      <div className="explorerTabsStrip" role="tablist" aria-label="Explorer sections"
         >
           {(
             [
@@ -556,6 +543,8 @@ export default function VideoExplorerLibrary({
             );
           })}
         </div>
+      <div className="pageIntro brahmaPageHero veHero">
+        
 
         {view === "history" &&
           history.length > 0 && (

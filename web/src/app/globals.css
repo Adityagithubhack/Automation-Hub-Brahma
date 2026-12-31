@@ -6995,3 +6995,48 @@ html[data-brahma-theme="dark"] .mobileMoreCard .channelMenuHeader strong,
 html[data-brahma-theme="dark"] .mobileMoreCard .channelMenuCopy strong,
 html[data-brahma-theme="dark"] .mobileMoreCard .channelAddModern strong { color: #f1f5f9 !important; }
 html[data-brahma-theme="dark"] .mobileMoreCard .channelMenuCard { background: rgba(255,255,255,.04); border-color: rgba(148,163,184,.2); }
+
+/* Explorer section tabs: separate professional strip above the search box */
+.explorerTabsStrip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 14px;
+  padding: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-xs);
+}
+.explorerTabsStrip::-webkit-scrollbar { display: none; }
+.explorerTabsStrip .explorerViewTab {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 9px 18px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 13.5px;
+  font-weight: 750;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.explorerTabsStrip .explorerViewTab:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+.explorerTabsStrip .explorerViewTab.active {
+  background: var(--brand-gradient) !important;
+  color: #ffffff !important;
+  border-color: transparent;
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.28);
+}

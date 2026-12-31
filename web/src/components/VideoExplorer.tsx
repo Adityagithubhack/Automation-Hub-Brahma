@@ -3925,6 +3925,47 @@ export default function VideoExplorer({
         )}
 
       {!fullResultsView && (
+      <>
+      <div className="explorerTabsStrip" role="tablist" aria-label="Explorer sections"
+          >
+          {(
+            [
+              ["home", "Home"],
+              ["saved", "Saved"],
+              ["history", "History"],
+              ["notes", "Notes"],
+              ["channels", "Channels"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`secondaryButton explorerViewTab ${(libraryView as string) === id ? "active" : ""}`}
+              onClick={() => {
+                if (id === "home") {
+                  openHome();
+                  return;
+                }
+
+                setLibraryView(id);
+              }}
+              style={{
+                flex: "0 0 auto",
+                padding: "12px 15px",
+                color:
+                  (libraryView as string) === id
+                    ? "#ffffff"
+                    : undefined,
+                background:
+                  (libraryView as string) === id
+                    ? "linear-gradient(135deg, #2563eb, #7c3aed)"
+                    : undefined,
+              }}
+            >
+              {label}
+            </button>
+          ))}
+          </div>
       <div
         className="pageIntro brahmaPageHero veHero"
       >
@@ -3951,58 +3992,7 @@ export default function VideoExplorer({
             flexWrap: "wrap",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "nowrap",
-              overflowX: "auto",
-              scrollbarWidth: "none",
-              WebkitOverflowScrolling: "touch",
-              gap: "10px",
-              width: "100%",
-              maxWidth: "100%",
-              boxSizing: "border-box",
-              paddingBottom: "2px",
-            }}
-          >
-          {(
-            [
-              ["home", "Home"],
-              ["saved", "Saved"],
-              ["history", "History"],
-              ["notes", "Notes"],
-              ["channels", "Channels"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className="secondaryButton"
-              onClick={() => {
-                if (id === "home") {
-                  openHome();
-                  return;
-                }
-
-                setLibraryView(id);
-              }}
-              style={{
-                flex: "0 0 auto",
-                padding: "12px 15px",
-                color:
-                  (libraryView as string) === id
-                    ? "#ffffff"
-                    : undefined,
-                background:
-                  (libraryView as string) === id
-                    ? "linear-gradient(135deg, #2563eb, #7c3aed)"
-                    : undefined,
-              }}
-            >
-              {label}
-            </button>
-          ))}
-          </div>
+          
 
           <input
             value={query}
@@ -4098,6 +4088,7 @@ export default function VideoExplorer({
           </div>
         )}
       </div>
+      </>
       )}
 
       {favouriteVideos.length > 0 && !channelPage && !playlistPage && (
