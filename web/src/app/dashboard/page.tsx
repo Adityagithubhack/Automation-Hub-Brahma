@@ -8,7 +8,7 @@ import WorkspaceSettings from "@/components/WorkspaceSettings";
 import HelpSupport from "@/components/HelpSupport";
 
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
@@ -1275,9 +1275,15 @@ export default function Home() {
   const router = useRouter();
   const supabase = createClient();
   const [browserScopeReady, setBrowserScopeReady] = useState(false);
+  const [dashboardLoadTimedOut, setDashboardLoadTimedOut] = useState(false);
 
   // brahma-workspace-preferences-integration
   const [activeTab, setActiveTab] = useState("overview");
+  useEffect(() => {
+    if (browserScopeReady) return;
+    const timer = window.setTimeout(() => setDashboardLoadTimedOut(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [browserScopeReady]);
   const [workspacePreferences, setWorkspacePreferences] =
     useState<WorkspacePreferences | null>(null);
 
@@ -1337,6 +1343,14 @@ export default function Home() {
     }
   }, [activeTab, workspacePreferences, browserScopeReady]);
   const [activeTabHydrated, setActiveTabHydrated] = useState(false);
+  const tabScrollReady = useRef(false);
+  useEffect(() => {
+    if (!tabScrollReady.current) {
+      tabScrollReady.current = true;
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  }, [activeTab]);
 
   const [growthView, setGrowthView] = useState<
     "overview" | "performance" | "learning" | "opportunities"
@@ -1361,6 +1375,7 @@ export default function Home() {
   const [providerCoverageOk, setProviderCoverageOk] =
     useState<boolean | null>(null);
   const [providerGateNotice, setProviderGateNotice] = useState("");
+  const [lockedTab, setLockedTab] = useState<string | null>(null);
   const [youtubeConnectionNotice, setYoutubeConnectionNotice] =
     useState("");
     const [pollinationsProvider, setPollinationsProvider] =
@@ -2885,13 +2900,22 @@ export default function Home() {
   ]);
 
   useEffect(() => {
+    function withTimeout<T>(promise: PromiseLike<T>, ms: number): Promise<T> {
+      return Promise.race([
+        Promise.resolve(promise),
+        new Promise<T>((_, reject) =>
+          window.setTimeout(() => reject(new Error("Dashboard load timed out")), ms)
+        ),
+      ]);
+    }
+
     async function loadDashboard() {
       let authenticatedUserId: string | null = null;
 
       try {
         const {
           data: { user },
-        } = await supabase.auth.getUser();
+        } = await withTimeout(supabase.auth.getUser(), 8000);
 
         if (!user) {
           router.replace("/login");
@@ -2900,11 +2924,11 @@ export default function Home() {
 
         authenticatedUserId = user.id;
 
-        const { data: profile } = await supabase
+        const { data: profile } = await withTimeout(supabase
           .from("profiles")
           .select("full_name, username, age, avatar_url")
           .eq("id", user.id)
-          .maybeSingle();
+          .maybeSingle(), 6000);
 
         setProfileName(profile?.full_name ?? "");
         setProfileUsername(profile?.username ?? "");
@@ -2918,27 +2942,32 @@ export default function Home() {
 
         if (storedAvatar.startsWith("profile-avatars:")) {
           const objectPath = storedAvatar.slice("profile-avatars:".length);
-          const { data: signedAvatar } = await supabase.storage
+          const { data: signedAvatar } = await withTimeout(supabase.storage
             .from("profile-avatars")
-            .createSignedUrl(objectPath, 60 * 60 * 24 * 7);
+            .createSignedUrl(objectPath, 60 * 60 * 24 * 7), 5000);
           setProfileAvatarUrl(signedAvatar?.signedUrl ?? "");
         } else {
           setProfileAvatarUrl(storedAvatar);
         }
 
-        const { data: accounts } = await supabase
+        const { data: accounts } = await withTimeout(supabase
           .from("connected_accounts")
           .select("platform, platform_username, connected_at")
           .eq("is_active", true)
-          .eq("user_id", user.id);
+          .eq("user_id", user.id), 6000);
 
         setConnectedAccounts(accounts ?? []);
 
+        const channelsController = new AbortController();
+        const channelsTimer = window.setTimeout(
+          () => channelsController.abort(),
+          8000
+        );
         const channelsResponse = await fetch(
           "/api/youtube/channels",
-          { cache: "no-store" }
-        );
-        const channelsData = await channelsResponse.json();
+          { cache: "no-store", signal: channelsController.signal }
+        ).finally(() => window.clearTimeout(channelsTimer));
+        const channelsData = await channelsResponse.json().catch(() => null);
 
         if (channelsResponse.ok) {
           const channels = Array.isArray(channelsData?.channels)
@@ -2979,6 +3008,8 @@ export default function Home() {
           activateBrahmaBrowserScope(authenticatedUserId, null);
           setActiveYouTubeChannel(null);
           setBrowserScopeReady(true);
+        } else {
+          setDashboardLoadTimedOut(true);
         }
       }
     }
@@ -3017,11 +3048,13 @@ export default function Home() {
       setProviderGateNotice(
         "In AI Providers, connect and turn on one provider each for text (Groq or an alternative), thumbnail image (Pollinations or an alternative), and stock footage (Pexels or Pixabay) — then Trends, AI Studio, and Growth will unlock."
       );
+      setLockedTab(tab);
       setActiveTab("providers");
       return;
     }
 
     setProviderGateNotice("");
+    setLockedTab(null);
     setActiveTab(tab);
   }
 
@@ -3365,6 +3398,7 @@ export default function Home() {
       setProviderGateNotice(
         "In AI Providers, connect and turn on one provider each for text (Groq or an alternative), thumbnail image (Pollinations or an alternative), and stock footage (Pexels or Pixabay) — then Trends, AI Studio, and Growth will unlock."
       );
+      setLockedTab(activeTab);
       setActiveTab("providers");
     }
   }, [
@@ -5855,14 +5889,38 @@ export default function Home() {
 
   if (!browserScopeReady) {
     return (
-      <main className="loginPage" aria-busy="true">
+      <main className="loginPage workspaceLoading" aria-busy="true">
         <div className="loginCard">
           <BrahmaMark />
           <span className="cardEyebrow">BRAHMA WORKSPACE</span>
           <h1>Preparing your workspace…</h1>
-          <p>
-            Loading the signed-in account and active YouTube channel securely.
-          </p>
+          {dashboardLoadTimedOut ? (
+            <>
+              <p>
+                This is taking longer than usual. Check your connection, then
+                try again.
+              </p>
+              <button
+                type="button"
+                className="primaryButton"
+                onClick={() => window.location.reload()}
+                style={{ minHeight: "46px", padding: "0 22px" }}
+              >
+                Try again
+              </button>
+              <a href="/login" style={{ fontSize: "13px", fontWeight: 650 }}>
+                Go to sign in
+              </a>
+            </>
+          ) : (
+            <>
+              <p>
+                Loading the signed-in account and active YouTube channel
+                securely.
+              </p>
+              <span className="workspaceLoadingSpinner" aria-hidden="true" />
+            </>
+          )}
         </div>
       </main>
     );
@@ -6067,10 +6125,10 @@ export default function Home() {
         </button>
       </header>
       <nav className="mobileTabBar" aria-label="Mobile navigation">
-        <button type="button" className={activeTab === "overview" ? "active" : ""} onClick={() => { setShowMobileMore(false); setActiveTab("overview"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg></span>Home</button>
-        <button type="button" className={activeTab === "ai-studio" ? "active" : ""} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("ai-studio"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span>Studio</button>
-        <button type="button" className={activeTab === "trends" ? "active" : ""} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("trends"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span>Trends</button>
-        <button type="button" className={activeTab === "comments" ? "active" : ""} onClick={() => { setShowMobileMore(false); setActiveTab("comments"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>Explorer</button>
+        <button type="button" className={activeTab === "overview" ? "active" : ""} onClick={() => { setShowMobileMore(false); setLockedTab(null); setActiveTab("overview"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg></span>Home</button>
+        <button type="button" className={activeTab === "ai-studio" || lockedTab === "ai-studio" ? "active" : ""} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("ai-studio"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span>Studio</button>
+        <button type="button" className={activeTab === "trends" || lockedTab === "trends" ? "active" : ""} onClick={() => { setShowMobileMore(false); openRequiredProviderTab("trends"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span>Trends</button>
+        <button type="button" className={activeTab === "comments" ? "active" : ""} onClick={() => { setShowMobileMore(false); setLockedTab(null); setActiveTab("comments"); }}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>Explorer</button>
         <button type="button" className={showMobileMore ? "active" : ""} onClick={() => setShowMobileMore(!showMobileMore)}><span className="mobileTabIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>More</button>
       </nav>
       {showMobileMore && (
@@ -14437,6 +14495,7 @@ export default function Home() {
 
               {aiStudioLibraryProjects.length > 0 && (
                 <div
+                  className="studioProjectRail"
                   style={{
                     display: "flex",
                     gap: "16px",
@@ -14448,6 +14507,7 @@ export default function Home() {
                   {aiStudioLibraryProjects
                     .map((project) => (
                       <article
+                        className="studioProjectCard"
                         key={project.id}
                         role="button"
                         tabIndex={0}
