@@ -1287,3 +1287,35 @@ body.vePseudoActive .vePlayerTools button { color: #fff !important; }
   html body .mainContent .veCategoryRail::-webkit-scrollbar { display: none; }
   html body .mainContent .veHome :where(h2, h3, p, span) { overflow-wrap: anywhere; }
 }
+
+/* ===== Settings mobile padding: nothing stuck to box edges ===== */
+@media (max-width: 820px) {
+  /* Page title and section headings sit inside the page padding */
+  html body .mainContent .mSettings .brahmaPageHero { padding-inline: 4px !important; }
+  html body .mainContent .mSettingsPanel > h2,
+  html body .mainContent .mDangerPanel > h2 { margin-inline: 4px !important; }
+  html body .mainContent .mLegalPanel > div { padding-inline: 4px; }
+  html body .mainContent .mAccountSettings > [class*="heading"] { padding-inline: 4px; }
+  /* Account panels are real cards: restore inner padding the flat
+     grouped-list rule removed, so headings/labels/inputs are inset */
+  html body .mainContent .mAccountSettings .mSettingsPanel,
+  html body .mainContent .mAccountSettings [class*="securityPanel"] {
+    padding: 16px !important;
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 16px !important;
+  }
+  html body .mainContent .mAccountSettings .mSettingsPanel > h3 { margin: 0 0 4px !important; }
+  html body .mainContent .mAccountSettings label > span { padding-inline: 2px; }
+  html body .mainContent .mAccountSettings :where(input, select, textarea) { padding-inline: 14px; box-sizing: border-box; }
+  /* Identity card: name/email/providers padded inside the card */
+  html body .mainContent .mIdentityCard { padding: 16px !important; gap: 14px !important; box-sizing: border-box; }
+  html body .mainContent .mIdentityCard > div { min-width: 0; }
+  html body .mainContent .mIdentityCard :where(strong, span) { overflow-wrap: anywhere; }
+  /* Status messages and storage summary padded inside their boxes */
+  html body .mainContent .mSettings :where([class*="error"], [class*="success"]) {
+    padding: 12px 14px; box-sizing: border-box; overflow-wrap: anywhere;
+  }
+  html body .mainContent .mSettings [class*="storageSummary"] { padding: 14px !important; box-sizing: border-box; }
+  html body .mainContent .mSettings [class*="saveBar"] { padding: 14px !important; box-sizing: border-box; }
+}

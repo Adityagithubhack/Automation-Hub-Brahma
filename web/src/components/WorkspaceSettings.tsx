@@ -277,7 +277,6 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           <h1>Settings</h1>
           <p>App settings in one place.</p>
         </div>
-        {!loading && !dirty && <span className={styles.savedPill}>Saved ✓</span>}
       </div>
 
       {error && <div className={styles.error} role="alert">{error}</div>}
@@ -323,6 +322,10 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
             <div className={`${styles.setting} mSettingRow`}>
               <div><strong>Reduce motion</strong><span>Less animation</span></div>
               <button type="button" className={`${styles.toggle} ${draft.reduceMotion ? styles.toggleOn : ""}`} role="switch" aria-checked={draft.reduceMotion} aria-label="Reduce interface motion" disabled={loading} onClick={() => setDraft((current) => ({ ...current, reduceMotion: !current.reduceMotion }))} />
+            </div>
+            <div className={`${styles.setting} mSettingRow`}>
+              <div><strong>Reset defaults</strong><span>Restore standard settings</span></div>
+              <button type="button" className={styles.secondary} disabled={loading || saving} onClick={() => setDraft(DEFAULT_WORKSPACE_PREFERENCES)}>Reset</button>
             </div>
           </div>
         </div>
@@ -391,14 +394,15 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
         </div>
       </div>
 
-      <div className={`${styles.saveBar} ${dirty ? styles.saveBarFloating : ""}`}>
-        <span className={styles.note}>{dirty ? "You have unsaved workspace changes." : "Workspace preferences are up to date."}</span>
+      {dirty && (
+      <div className={`${styles.saveBar} ${styles.saveBarFloating}`}>
+        <span className={styles.note}>You have unsaved workspace changes.</span>
         <div className={styles.actions}>
           <button type="button" className={styles.secondary} disabled={!dirty || saving} onClick={() => setDraft(saved)}>Discard</button>
-          <button type="button" className={styles.secondary} disabled={saving} onClick={() => setDraft(DEFAULT_WORKSPACE_PREFERENCES)}>Reset defaults</button>
-          <button type="button" className={styles.primary} disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save settings"}</button>
+          <button type="button" className={styles.primary} disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save settings"}</button>
         </div>
       </div>
+      )}
 
       <div className={`${styles.legalPanel} mSettingsPanel mLegalPanel`}>
         <div>

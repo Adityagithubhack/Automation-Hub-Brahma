@@ -548,10 +548,12 @@ export default function AccountSettingsPanel() {
             </label>
           </div>
 
+          {profileDirty && (
           <div className={styles.actions}>
-            <button type="button" className={styles.secondary} disabled={!profileDirty || profileSaving} onClick={() => setDraft(saved)}>Discard</button>
-            <button type="button" className={styles.primary} disabled={!profileDirty || profileSaving} onClick={() => void saveProfile()}>{profileSaving ? "Saving…" : "Save profile"}</button>
+            <button type="button" className={styles.secondary} disabled={profileSaving} onClick={() => setDraft(saved)}>Discard</button>
+            <button type="button" className={styles.primary} disabled={profileSaving} onClick={() => void saveProfile()}>{profileSaving ? "Saving…" : "Save profile"}</button>
           </div>
+          )}
         </div>
 
         <div className={`${styles.panel} mSettingsPanel`}>
