@@ -664,6 +664,7 @@ export default function VideoExplorerLibrary({
         </div>
       ) : (
         <div
+          className="veVideoGrid"
           style={{
             display: "grid",
             gridTemplateColumns:

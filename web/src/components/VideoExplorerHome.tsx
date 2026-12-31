@@ -636,6 +636,7 @@ export default function VideoExplorerHome({
           </div>
         ) : (
           <div
+            className="veVideoGrid"
             style={{
               display: "grid",
               gridTemplateColumns:
@@ -960,6 +961,7 @@ export default function VideoExplorerHome({
 
       {loading && (
         <div
+          className="veVideoGrid"
           style={{
             display: "grid",
             gridTemplateColumns:
@@ -1248,6 +1250,7 @@ export default function VideoExplorerHome({
       {!loading &&
         regularVideos.length > 0 && (
           <div
+            className="veVideoGrid"
             style={{
               display: "grid",
               gridTemplateColumns:

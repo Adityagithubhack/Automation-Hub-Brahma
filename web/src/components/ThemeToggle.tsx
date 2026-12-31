@@ -44,7 +44,7 @@ export default function ThemeToggle({
         title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
         onClick={() => choose(next)}
       >
-        <span aria-hidden="true">{theme === "dark" ? "\u2600" : "\u263e"}</span>
+        <span aria-hidden="true" style={{ display: "grid", placeItems: "center" }}>{theme === "dark" ? <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg> : <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>}</span>
       </button>
     );
   }
@@ -62,7 +62,7 @@ export default function ThemeToggle({
         className={theme === "light" ? "brahmaThemeOption active" : "brahmaThemeOption"}
         onClick={() => choose("light")}
       >
-        <span aria-hidden="true">\u2600</span> Light
+        <span aria-hidden="true" style={{ display: "inline-grid", placeItems: "center", verticalAlign: "-3px", marginRight: 6 }}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg></span> Light
       </button>
       <button
         type="button"
@@ -70,7 +70,7 @@ export default function ThemeToggle({
         className={theme === "dark" ? "brahmaThemeOption active" : "brahmaThemeOption"}
         onClick={() => choose("dark")}
       >
-        <span aria-hidden="true">\u263e</span> Dark
+        <span aria-hidden="true" style={{ display: "inline-grid", placeItems: "center", verticalAlign: "-3px", marginRight: 6 }}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg></span> Dark
       </button>
     </div>
   );
