@@ -3997,7 +3997,7 @@ export default function VideoExplorer({
             <button
               key={id}
               type="button"
-              className={`secondaryButton explorerViewTab ${(libraryView as string) === id ? "active" : ""}`}
+              className={`secondaryButton explorerViewTab ${(id === "shorts" ? Boolean(shortsFeed) : (libraryView as string) === id) ? "active" : ""}`} aria-selected={id === "shorts" ? Boolean(shortsFeed) : (libraryView as string) === id}
               onClick={() => {
                 if (id === "home") {
                   openHome();

@@ -523,7 +523,7 @@ export default function VideoExplorerLibrary({
               <button
                 key={id}
                 type="button"
-                className={`secondaryButton explorerViewTab ${active ? "active" : ""}`}
+                className={`secondaryButton explorerViewTab ${active ? "active" : ""}`} aria-selected={active}
                 onClick={() =>
                   onNavigate(id)
                 }
