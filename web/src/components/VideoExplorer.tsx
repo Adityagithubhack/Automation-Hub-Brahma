@@ -3598,13 +3598,43 @@ export default function VideoExplorer() {
               }}
             />
 
-            {(playerPseudoFullscreen || playerNativeFullscreen) && (
+            {(playerPseudoFullscreen || playerNativeFullscreen) && !playerControlsLocked && (
               <button
                 type="button"
                 className="veExitFullscreen"
                 onClick={() => void exitExplorerFullscreen()}
               >
                 ✕ Exit fullscreen
+              </button>
+            )}
+
+            {(playerPseudoFullscreen || playerNativeFullscreen || playerTheater) && !playerControlsLocked && (
+              <button
+                type="button"
+                className="veLockOverlay"
+                aria-label="Lock player controls"
+                title="Lock player controls"
+                onClick={lockExplorerControls}
+                style={{
+                  position: "absolute",
+                  top: "calc(12px + env(safe-area-inset-top))",
+                  left: "calc(12px + env(safe-area-inset-left))",
+                  zIndex: 60,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  minHeight: "40px",
+                  padding: "8px 14px",
+                  borderRadius: "999px",
+                  border: "1px solid rgba(255,255,255,0.35)",
+                  color: "#ffffff",
+                  background: "rgba(15,23,42,0.88)",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  whiteSpace: "nowrap",
+                  cursor: "pointer",
+                }}
+              >
+                🔒 Lock
               </button>
             )}
 
@@ -3623,7 +3653,7 @@ export default function VideoExplorer() {
                 style={{
                   position: "absolute",
                   inset: 0,
-                  zIndex: 50,
+                  zIndex: 2147483002,
                   display: "grid",
                   placeItems: "center",
                   background: "transparent",
