@@ -7146,5 +7146,5 @@ html body .explorerTabsStrip .explorerViewTab.active {
 .shortsFeedChannelRow strong { font-size: 15px; min-width: 0; }
 .shortsFeedSubscribe { flex: 0 0 auto; padding: 8px 14px; border-radius: 999px; background: #fff; color: #000; font-size: 13px; font-weight: 800; text-decoration: none; text-shadow: none; }
 .shortsFeedSubscribe:active { transform: scale(.96); }
-.shortsFeedProgress { position: absolute; left: 0; right: 0; bottom: env(safe-area-inset-bottom, 0px); height: 3px; z-index: 3; background: rgba(255,255,255,.28); pointer-events: none; }
-.shortsFeedProgress span { display: block; height: 100%; background: #fff; transition: width .25s linear; }
+.shortsFeedProgress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; z-index: 6; background: rgba(255,255,255,.35); pointer-events: none; }
+.shortsFeedProgress span { display: block; height: 100%; background: #ff0033; transition: width .25s linear; }

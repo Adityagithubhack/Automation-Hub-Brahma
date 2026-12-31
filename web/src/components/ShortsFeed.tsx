@@ -87,6 +87,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const qualityRef = useRef(quality);
   qualityRef.current = quality;
   const loadMoreBusy = useRef(false);
+  const progressAnchorRef = useRef<{ currentTime: number; duration: number; at: number } | null>(null);
   const exhaustedRef = useRef(false);
 
   // Unlimited scroll: fetch more Shorts before the user reaches the end.
@@ -115,7 +116,16 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
 
   function command(index: number, func: string, args: unknown[] = []) {
     const frame = frameRefs.current.get(index);
-    frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+    frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args, id: index, channel: "widget" }), "*");
+  }
+
+  // The listening handshake is what makes the player stream
+  // infoDelivery updates (currentTime / duration / muted). Without
+  // id + channel:"widget" it stays silent and the progress line
+  // never moves.
+  function listen(index: number) {
+    const frame = frameRefs.current.get(index);
+    frame?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: index, channel: "widget" }), "*");
   }
 
   // Adaptive quality: slow connection starts light so the Short plays
@@ -153,7 +163,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       // iPhone can keep the player muted after a programmatic unMute,
       // so the button said "Mute" while no sound came out.
       if (endedIndex === activeRef.current && infoObj && typeof infoObj.currentTime === "number" && typeof infoObj.duration === "number" && infoObj.duration > 0) {
-        setProgress((prev) => { const next = Math.min(1, Math.max(0, infoObj.currentTime! / infoObj.duration!)); return Math.abs(next - prev) < 0.01 ? prev : next; });
+        progressAnchorRef.current = { currentTime: infoObj.currentTime, duration: infoObj.duration, at: Date.now() };
+        setProgress(Math.min(1, Math.max(0, infoObj.currentTime / infoObj.duration)));
       }
       if (endedIndex === activeRef.current && infoObj && typeof infoObj.muted === "boolean") {
         actualMutedRef.current = infoObj.muted;
@@ -244,7 +255,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     [0, 300, 700, 1300, 2200, 3500].forEach((delay) => {
       timers.push(window.setTimeout(() => {
         frameRefs.current.forEach((frame, index) => {
-          frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: index }), "*");
+          listen(index);
           if (index === active) {
             if (paused) {
               command(index, "pauseVideo");
@@ -258,7 +269,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
               command(index, "mute");
               command(index, "playVideo");
             }
-          } else if (index > active && index <= active + 2 && delay < 1800) {
+          } else if (index === active + 1 && delay < 1800 && playingRef.current.has(active)) {
             // Preload the next Shorts muted at low quality so a swipe
             // starts instantly instead of buffering with a spinner.
             command(index, "mute");
@@ -267,13 +278,13 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
           } else {
             command(index, "pauseVideo");
             command(index, "mute");
-            if (index > active && index <= active + 2 && delay === 2200) command(index, "seekTo", [0, true]);
+            if (index === active + 1 && delay === 2200) command(index, "seekTo", [0, true]);
           }
         });
       }, delay));
     });
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [active, muted, paused, videos]);
+  }, [active, muted, paused, videos, started]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -285,7 +296,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   }, []);
 
   useEffect(() => {
-    setPaused(false); setProgress(0); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false);
+    setPaused(false); setProgress(0); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false); progressAnchorRef.current = null;
     // Safety: never leave the frame hidden if the playing event is missed.
     const timer = window.setTimeout(() => setStarted(true), 3500);
     return () => window.clearTimeout(timer);
@@ -299,7 +310,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       const playing = playingRef.current.has(activeRef.current);
       if (playing && !mutedRef.current && !pausedRef.current) {
         const frame = frameRefs.current.get(activeRef.current);
-        frame?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: activeRef.current }), "*");
+        listen(activeRef.current);
         if (actualMutedRef.current) {
           command(activeRef.current, "unMute");
           command(activeRef.current, "setVolume", [100]);
@@ -311,6 +322,18 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
         setSoundBlocked(false);
       }
     }, 900);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      listen(activeRef.current);
+      const anchor = progressAnchorRef.current;
+      if (!anchor || pausedRef.current || !playingRef.current.has(activeRef.current)) return;
+      const elapsed = (Date.now() - anchor.at) / 1000;
+      setProgress(Math.min(1, Math.max(0, (anchor.currentTime + elapsed) / anchor.duration)));
+    }, 250);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -355,6 +378,21 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     });
   }
 
+  function replaceVideos(found: ShortsFeedVideo[]) {
+    playingRef.current.clear();
+    progressAnchorRef.current = null;
+    watchedRef.current = "";
+    actualMutedRef.current = true;
+    setProgress(0);
+    setPaused(false);
+    setStarted(false);
+    setSoundBlocked(false);
+    exhaustedRef.current = false;
+    setVideos(found);
+    setActive(0);
+    requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; });
+  }
+
   async function submitSearch(event: React.FormEvent) {
     event.preventDefault();
     const value = query.trim();
@@ -367,11 +405,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
         setMessage("No Shorts found for that search.");
         return;
       }
-      exhaustedRef.current = false;
-      setVideos(found);
-      setActive(0);
+      replaceVideos(found);
       setSearchOpen(false);
-      requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; });
     } catch {
       setMessage("Shorts search failed. Try again.");
     } finally {
@@ -393,11 +428,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       }
       try { window.localStorage.setItem("brahma-shorts-feed-prompt-v1", value); } catch { /* optional */ }
       setFeedPrompt(value);
-      exhaustedRef.current = false;
-      setVideos(found);
-      setActive(0);
+      replaceVideos(found);
       setPromptOpen(false);
-      requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; });
     } catch {
       setMessage("Could not build your feed. Try again.");
     } finally {
@@ -418,12 +450,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     setSearching(true);
     try {
       const found = await onSearch("trending");
-      if (found.length > 0) {
-        exhaustedRef.current = false;
-        setVideos(found);
-        setActive(0);
-        requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; });
-      }
+      if (found.length > 0) replaceVideos(found);
     } catch {
       setMessage("Trending Shorts could not load. Swipe to keep watching.");
     } finally {
@@ -495,25 +522,15 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
         {videos.map((video, index) => (
           <section key={`${video.id}-${index}`} className="shortsFeedItem">
             <div className="shortsFeedStage">
-              {/* Light thumbnail behind the player: instant picture, no black wait. */}
-              {/* eslint-disable-next-line @next/next/no-img-element -- YouTube CDN thumbnail */}
-              <img
-                className="shortsFeedThumb"
-                src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
-                alt=""
-                loading={Math.abs(index - active) <= 2 ? "eager" : "lazy"}
-                decoding="async"
-              />
-              {index >= active - 1 && index <= active + 3 && (
+              {index >= active - 1 && index <= active + 1 && (
                 <iframe
                   ref={(el) => { if (el) frameRefs.current.set(index, el); else frameRefs.current.delete(index); }}
                   className="shortsFeedFrame"
                   style={{ opacity: index === active && !started ? 0 : 1 }}
-                  src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&controls=0&modestbranding=1&vq=small&cc_load_policy=0&iv_load_policy=3`}
+                  src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&controls=0&modestbranding=1&vq=small&cc_load_policy=0&iv_load_policy=3&origin=${typeof window !== "undefined" ? encodeURIComponent(window.location.origin) : ""}`}
                   title={video.title}
-                  onLoad={(e) => {
-                    const frame = e.currentTarget;
-                    frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: index }), "*");
+                  onLoad={() => {
+                    listen(index);
                     if (index === activeRef.current && !pausedRef.current) {
                       command(index, "mute");
                       command(index, "playVideo");

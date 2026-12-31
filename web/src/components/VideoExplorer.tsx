@@ -2231,7 +2231,12 @@ export default function VideoExplorer({
     let fresh: ExplorerVideo[] = [];
     let token: string | null = null;
     let variant = 0;
-    for (let attempt = 0; attempt < 8 && fresh.length < 12; attempt += 1) {
+    // Open the feed as soon as a handful of fresh Shorts exist.
+    // Waiting for a full page meant up to 8 sequential API calls
+    // before anything played - the slow start on a new/custom
+    // feed. loadMoreShorts keeps filling the feed in the
+    // background while the first Short is already playing.
+    for (let attempt = 0; attempt < 8 && fresh.length < 5; attempt += 1) {
       const page = await fetchShortsPage(shortsQueryVariant(scope, variant), token);
       token = page.next;
       const unseen = filterUnseen("shorts", page.videos, new Set(fresh.map((v) => v.id)), scope);
