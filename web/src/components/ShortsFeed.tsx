@@ -37,6 +37,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const [pillVisible, setPillVisible] = useState(true);
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [labelsVisible, setLabelsVisible] = useState(true);
+  const [started, setStarted] = useState(false);
   const labelTimer = useRef<number | null>(null);
   function showLabels() {
     setLabelsVisible(true);
@@ -179,6 +180,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       if (data.event !== "onStateChange" && data.event !== "infoDelivery") return;
       if (state === 1) {
         playingRef.current.add(endedIndex);
+        if (endedIndex === activeRef.current) setStarted(true);
         // Now that it is actually playing, turn the sound on.
         // Unmuting before playback starts makes iPhone block autoplay
         // and wait for a click - that was the bug.
@@ -263,7 +265,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { setPaused(false); actualMutedRef.current = true; setSoundBlocked(false); }, [active]);
+  useEffect(() => { setPaused(false); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false); }, [active]);
 
   // If the Short is playing but the player is STILL really muted
   // (iPhone refused the programmatic unmute), keep retrying and
@@ -497,12 +499,29 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                 />
               )}
               {index === active && (
+                // Poster covers the player (and its buffering spinner)
+                // until the Short is really playing, then fades away.
+                // eslint-disable-next-line @next/next/no-img-element -- YouTube CDN thumbnail
+                <img
+                  className={`shortsFeedPoster${started ? " gone" : ""}`}
+                  src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
+                  alt=""
+                  aria-hidden="true"
+                />
+              )}
+              {index === active && (
                 <button
                   type="button"
                   className="shortsFeedTapLayer"
                   aria-label={paused ? "Play Short" : "Pause Short"}
                   onClick={() => {
                     showLabels();
+                    if (!started) {
+                      setPaused(false);
+                      command(active, "playVideo");
+                      if (!muted) { command(active, "unMute"); command(active, "setVolume", [100]); }
+                      return;
+                    }
                     const next = !paused;
                     setPaused(next);
                     if (next) {
