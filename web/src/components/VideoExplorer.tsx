@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { planLibraryItemOpen } from "@/lib/video-explorer-open";
 import VideoExplorerHome from "./VideoExplorerHome";
@@ -2934,7 +2935,8 @@ export default function VideoExplorer() {
 
   return (
     <section className="contentSection">
-      {pendingSaveItem && (
+      {pendingSaveItem &&
+        createPortal((
         <div
           role="presentation"
           style={{
@@ -3286,7 +3288,9 @@ export default function VideoExplorer() {
             </div>
           </div>
         </div>
-      )}
+        ),
+        document.body
+        )}
 
       {!fullResultsView && (
       <div

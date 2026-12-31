@@ -5,6 +5,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 type LibraryVideo = {
   type: "video";
@@ -1204,7 +1205,8 @@ export default function VideoExplorerLibrary({
         </div>
       )}
       {(pendingRemoval ||
-        confirmClearHistory) && (
+        confirmClearHistory) &&
+        createPortal((
         <div
           role="presentation"
           style={{
@@ -1213,7 +1215,8 @@ export default function VideoExplorerLibrary({
             zIndex: 10000,
             display: "grid",
             placeItems: "center",
-            padding: "20px",
+            padding:
+              "max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom))",
             background:
               "rgba(15,23,42,0.62)",
             backdropFilter:
@@ -1535,7 +1538,9 @@ export default function VideoExplorerLibrary({
             </div>
           </div>
         </div>
-      )}
+        ),
+        document.body
+        )}
 
     </section>
   );
