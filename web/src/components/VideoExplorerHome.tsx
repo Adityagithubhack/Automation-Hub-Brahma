@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { clearSeen, filterUnseen, markSeen } from "@/lib/seen-feed";
 
 type HomeVideo = {
   type: "video";
@@ -308,11 +309,19 @@ export default function VideoExplorerHome({
         setVideos([]);
         setNextPageToken(null);
 
+        // Persistent seed: reopening the site walks to a different
+        // page of the chart instead of the same first page again.
+        let persistentSeed = homeRefreshKey;
+        try {
+          const prev = Number(window.localStorage.getItem("brahma-home-seed-v1") ?? "0") || 0;
+          persistentSeed = prev + 1;
+          window.localStorage.setItem("brahma-home-seed-v1", String(persistentSeed));
+        } catch { /* optional */ }
         const params =
           new URLSearchParams({
             home: "1",
             regionCode: "IN",
-            seed: String(homeRefreshKey % 21),
+            seed: String(persistentSeed % 21),
           });
 
         if (categoryId) {
@@ -351,18 +360,45 @@ export default function VideoExplorerHome({
 
         setReconnectRequired(false);
 
-        setVideos(
-          Array.isArray(data.results)
-            ? data.results
-            : []
+        // Skip videos already shown on earlier visits; keep fetching
+        // further pages until enough fresh videos are collected.
+        let fresh: HomeVideo[] = filterUnseen(
+          "videos",
+          (Array.isArray(data.results) ? data.results : []) as HomeVideo[]
         );
-
-        setNextPageToken(
-          typeof data.nextPageToken ===
-            "string"
-            ? data.nextPageToken
-            : null
-        );
+        let token: string | null =
+          typeof data.nextPageToken === "string" ? data.nextPageToken : null;
+        let attempts = 0;
+        while (fresh.length < 10 && token && attempts < 5 && !controller.signal.aborted) {
+          attempts += 1;
+          const moreParams = new URLSearchParams({
+            home: "1",
+            regionCode: "IN",
+            pageToken: token,
+          });
+          if (categoryId) moreParams.set("categoryId", categoryId);
+          const moreResponse = await fetch(
+            "/api/youtube/explorer?" + moreParams.toString(),
+            { cache: "no-store", signal: controller.signal }
+          );
+          const moreData = await moreResponse.json();
+          if (!moreResponse.ok) break;
+          const moreFresh = filterUnseen(
+            "videos",
+            (Array.isArray(moreData.results) ? moreData.results : []) as HomeVideo[],
+            new Set(fresh.map((v) => v.id))
+          );
+          fresh = [...fresh, ...moreFresh];
+          token = typeof moreData.nextPageToken === "string" ? moreData.nextPageToken : null;
+        }
+        if (fresh.length === 0) {
+          // Pool truly exhausted: allow repeats from here on.
+          clearSeen("videos");
+          fresh = Array.isArray(data.results) ? data.results : [];
+        }
+        markSeen("videos", fresh.map((v) => v.id));
+        setVideos(fresh);
+        setNextPageToken(token);
 
         setHomeLastUpdatedAt(
           Date.now()
@@ -508,10 +544,11 @@ export default function VideoExplorerHome({
         );
       }
 
-      const incoming =
-        Array.isArray(data.results)
-          ? data.results
-          : [];
+      const incoming = filterUnseen(
+        "videos",
+        (Array.isArray(data.results) ? data.results : []) as HomeVideo[]
+      );
+      markSeen("videos", incoming.map((v: HomeVideo) => v.id));
 
       setVideos((current) =>
         uniqueVideos([

@@ -47,6 +47,11 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   autoScrollRef.current = autoScroll;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const playingRef = useRef<Set<number>>(new Set());
   const [quality, setQuality] = useState("large");
   const loadMoreBusy = useRef(false);
   const exhaustedRef = useRef(false);
@@ -105,11 +110,44 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       if (typeof event.data !== "string") return;
       let data: { event?: string; info?: { playerState?: number } };
       try { data = JSON.parse(event.data); } catch { return; }
-      if (data.event !== "onStateChange" || data.info?.playerState !== 0) return;
       let endedIndex = -1;
       frameRefs.current.forEach((frame, index) => {
         if (frame.contentWindow === event.source) endedIndex = index;
       });
+      if (endedIndex < 0) return;
+      const state = data.info?.playerState;
+      if (data.event === "onReady" || state === 5 || state === -1) {
+        // Player is ready but not playing: start it muted (the only
+        // autoplay phones allow without a tap), sound comes after.
+        if (endedIndex === activeRef.current && !pausedRef.current) {
+          command(endedIndex, "mute");
+          command(endedIndex, "playVideo");
+        }
+        return;
+      }
+      if (data.event !== "onStateChange") return;
+      if (state === 1) {
+        playingRef.current.add(endedIndex);
+        // Now that it is actually playing, turn the sound on.
+        // Unmuting before playback starts makes iPhone block autoplay
+        // and wait for a click - that was the bug.
+        if (endedIndex === activeRef.current && !mutedRef.current) {
+          command(endedIndex, "unMute");
+          command(endedIndex, "setVolume", [100]);
+        }
+        return;
+      }
+      if (state === 2) {
+        playingRef.current.delete(endedIndex);
+        // Paused by the browser before it ever played: retry muted play.
+        if (endedIndex === activeRef.current && !pausedRef.current) {
+          command(endedIndex, "mute");
+          command(endedIndex, "playVideo");
+        }
+        return;
+      }
+      if (state !== 0) return;
+      playingRef.current.delete(endedIndex);
       if (endedIndex !== activeRef.current) return;
       if (autoScrollRef.current) {
         goToRef.current(activeRef.current + 1);
@@ -137,14 +175,24 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   // Preloaded neighbours stay paused+muted; the active Short plays with sound.
   useEffect(() => {
     const timers: number[] = [];
-    [0, 350, 900, 1800].forEach((delay) => {
+    [0, 300, 700, 1300, 2200, 3500].forEach((delay) => {
       timers.push(window.setTimeout(() => {
         frameRefs.current.forEach((frame, index) => {
           frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: index }), "*");
           if (index === active) {
             command(index, "setPlaybackQuality", [quality]);
-            command(index, muted ? "mute" : "unMute");
-            command(index, paused ? "pauseVideo" : "playVideo");
+            if (paused) {
+              command(index, "pauseVideo");
+            } else if (playingRef.current.has(index)) {
+              command(index, muted ? "mute" : "unMute");
+              if (!muted) command(index, "setVolume", [100]);
+              command(index, "playVideo");
+            } else {
+              // Start muted so autoplay is allowed; the state-change
+              // handler unmutes as soon as playback really begins.
+              command(index, "mute");
+              command(index, "playVideo");
+            }
           } else {
             command(index, "pauseVideo");
             command(index, "mute");
@@ -324,6 +372,14 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                   className="shortsFeedFrame"
                   src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&controls=0&modestbranding=1`}
                   title={video.title}
+                  onLoad={(e) => {
+                    const frame = e.currentTarget;
+                    frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: index }), "*");
+                    if (index === activeRef.current && !pausedRef.current) {
+                      command(index, "mute");
+                      command(index, "playVideo");
+                    }
+                  }}
                   allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
                 />
@@ -333,7 +389,15 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                   type="button"
                   className="shortsFeedTapLayer"
                   aria-label={paused ? "Play Short" : "Pause Short"}
-                  onClick={() => setPaused((v) => !v)}
+                  onClick={() => {
+                    if (!playingRef.current.has(active)) {
+                      setPaused(false);
+                      command(active, "mute");
+                      command(active, "playVideo");
+                    } else {
+                      setPaused((v) => !v);
+                    }
+                  }}
                 >
                   {paused && <span className="shortsFeedPausedIcon">▶</span>}
                 </button>

@@ -10,6 +10,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { planLibraryItemOpen } from "@/lib/video-explorer-open";
+import { clearSeen, filterUnseen, loadSeen, markSeen } from "@/lib/seen-feed";
 import VideoExplorerHome from "./VideoExplorerHome";
 import VideoExplorerLibrary from "./VideoExplorerLibrary";
 import ShortsFeed from "./ShortsFeed";
@@ -643,7 +644,7 @@ export default function VideoExplorer({
   const [autoplayNext, setAutoplayNext] = useState(true);
   const [playQueue, setPlayQueue] = useState<{ label: string; videos: ExplorerVideo[]; index: number } | null>(null);
   const [shortsFeed, setShortsFeed] = useState<{ videos: ExplorerVideo[]; index: number } | null>(null);
-  const shortsPagingRef = useRef<{ query: string; token: string | null; seen: Set<string> }>({ query: "trending", token: null, seen: new Set() });
+  const shortsPagingRef = useRef<{ query: string; scope: string; token: string | null; seen: Set<string>; variant: number }>({ query: "trending", scope: "trending", token: null, seen: new Set(), variant: 0 });
   const shortsCacheRef = useRef<Map<string, ExplorerVideo>>(new Map());
   const playQueueRef = useRef<typeof playQueue>(null);
   const autoplayNextRef = useRef(true);
@@ -2183,15 +2184,20 @@ export default function VideoExplorer({
 
   function openShortsFeed(videos: ExplorerVideo[], index: number) {
     const shorts = videos.filter((v) => isShortVideo(v));
-    const list = shorts.length > 0 ? shorts : videos;
-    if (list.length === 0) return;
-    const start = Math.max(0, list.findIndex((v) => v.id === videos[index]?.id));
-    // More Shorts keep loading from trending as the user scrolls.
+    const all = shorts.length > 0 ? shorts : videos;
+    if (all.length === 0) return;
+    const clicked = all.find((v) => v.id === videos[index]?.id) ?? all[0];
     let savedPrompt = "";
     try { savedPrompt = window.localStorage.getItem("brahma-shorts-feed-prompt-v1") ?? ""; } catch { /* optional */ }
-    shortsPagingRef.current = { query: savedPrompt || "trending", token: null, seen: new Set(list.map((v) => v.id)) };
+    const scope = savedPrompt || "trending";
+    // The Short the user tapped always opens; the rest skip ones
+    // already shown in this feed on earlier visits.
+    const rest = filterUnseen("shorts", all.filter((v) => v.id !== clicked.id), undefined, scope);
+    const list = [clicked, ...rest];
+    shortsPagingRef.current = { query: scope, scope, token: null, seen: new Set([...loadSeen("shorts", scope), ...list.map((v) => v.id)]), variant: 0 };
     list.forEach((v) => shortsCacheRef.current.set(v.id, v));
-    setShortsFeed({ videos: list, index: start });
+    markSeen("shorts", list.map((v) => v.id), scope);
+    setShortsFeed({ videos: list, index: 0 });
   }
 
   async function fetchShortsPage(raw: string, token: string | null): Promise<{ videos: ExplorerVideo[]; next: string | null }> {
@@ -2205,31 +2211,71 @@ export default function VideoExplorer({
     };
   }
 
-  async function searchShortsFeed(raw: string): Promise<ExplorerVideo[]> {
-    const page = await fetchShortsPage(raw, null);
-    shortsPagingRef.current = { query: raw, token: page.next, seen: new Set(page.videos.map((v) => v.id)) };
-    page.videos.forEach((v) => shortsCacheRef.current.set(v.id, v));
-    return page.videos;
+  // Query variations for a custom feed, so fresh Shorts keep coming
+  // in the same type instead of repeating the same first page.
+  function shortsQueryVariant(scope: string, variant: number): string {
+    if (scope === "trending") {
+      const topics = ["trending", "funny", "music", "cricket", "movies", "comedy", "dance", "food", "travel", "gaming", "viral", "new"];
+      return topics[variant % topics.length];
+    }
+    const suffixes = ["", "viral", "new", "best", "latest", "funny", "popular", "2026"];
+    const suffix = suffixes[variant % suffixes.length];
+    return suffix ? `${scope} ${suffix}` : scope;
   }
 
-  // Unlimited Shorts: keep fetching fresh pages, skipping repeats.
-  // When pages run out, rotate to a new topic so scrolling never ends.
-  async function loadMoreShorts(): Promise<ExplorerVideo[]> {
-    const topics = ["trending", "funny", "music", "cricket", "movies", "comedy", "dance", "food", "travel", "gaming"];
-    const paging = shortsPagingRef.current;
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const page = await fetchShortsPage(paging.query, paging.token);
-      paging.token = page.next;
-      const fresh = page.videos.filter((v) => !paging.seen.has(v.id));
-      fresh.forEach((v) => { paging.seen.add(v.id); shortsCacheRef.current.set(v.id, v); });
-      if (fresh.length > 0) return fresh;
-      if (!paging.token) {
-        const nextTopic = topics[(topics.indexOf(paging.query) + 1) % topics.length];
-        paging.query = nextTopic;
-        paging.token = null;
-      }
+  async function searchShortsFeed(raw: string): Promise<ExplorerVideo[]> {
+    const scope = raw.trim() || "trending";
+    // Collect only Shorts never shown in this feed before, walking
+    // further pages / query variations until enough fresh ones exist.
+    let fresh: ExplorerVideo[] = [];
+    let token: string | null = null;
+    let variant = 0;
+    for (let attempt = 0; attempt < 8 && fresh.length < 12; attempt += 1) {
+      const page = await fetchShortsPage(shortsQueryVariant(scope, variant), token);
+      token = page.next;
+      const unseen = filterUnseen("shorts", page.videos, new Set(fresh.map((v) => v.id)), scope);
+      fresh = [...fresh, ...unseen];
+      if (!token) { variant += 1; }
     }
-    return [];
+    if (fresh.length === 0) {
+      // This feed is truly exhausted: only now may Shorts repeat.
+      clearSeen("shorts", scope);
+      const page = await fetchShortsPage(shortsQueryVariant(scope, 0), null);
+      fresh = page.videos;
+      token = page.next;
+      variant = 0;
+    }
+    shortsPagingRef.current = { query: scope, scope, token, seen: new Set([...loadSeen("shorts", scope), ...fresh.map((v) => v.id)]), variant };
+    fresh.forEach((v) => shortsCacheRef.current.set(v.id, v));
+    markSeen("shorts", fresh.map((v) => v.id), scope);
+    return fresh;
+  }
+
+  // Unlimited Shorts: keep fetching fresh pages for this feed,
+  // skipping everything already shown (this visit and earlier ones).
+  async function loadMoreShorts(): Promise<ExplorerVideo[]> {
+    const paging = shortsPagingRef.current;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const page = await fetchShortsPage(shortsQueryVariant(paging.scope, paging.variant), paging.token);
+      paging.token = page.next;
+      const fresh = filterUnseen("shorts", page.videos, paging.seen, paging.scope);
+      if (fresh.length > 0) {
+        fresh.forEach((v) => { paging.seen.add(v.id); shortsCacheRef.current.set(v.id, v); });
+        markSeen("shorts", fresh.map((v) => v.id), paging.scope);
+        return fresh;
+      }
+      if (!paging.token) paging.variant += 1;
+    }
+    // Truly exhausted for this feed: reset its memory and repeat.
+    clearSeen("shorts", paging.scope);
+    paging.seen = new Set();
+    paging.variant = 0;
+    paging.token = null;
+    const page = await fetchShortsPage(shortsQueryVariant(paging.scope, 0), null);
+    paging.token = page.next;
+    page.videos.forEach((v) => { paging.seen.add(v.id); shortsCacheRef.current.set(v.id, v); });
+    markSeen("shorts", page.videos.map((v) => v.id), paging.scope);
+    return page.videos;
   }
 
   async function openTrendingShorts() {
@@ -4004,6 +4050,7 @@ export default function VideoExplorer({
           initialIndex={shortsFeed.index}
           onClose={() => setShortsFeed(null)}
           onWatch={(video) => {
+            markSeen("shorts", [video.id], shortsPagingRef.current.scope);
             const full = shortsCacheRef.current.get(video.id) ?? shortsFeed.videos.find((v) => v.id === video.id);
             if (!full) return;
             setHistory((prev) => {
