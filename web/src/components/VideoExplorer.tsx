@@ -3987,7 +3987,6 @@ export default function VideoExplorer({
           {(
             [
               ["home", "Home"],
-              ["shorts", "Shorts"],
               ["saved", "Saved"],
               ["history", "History"],
               ["notes", "Notes"],
@@ -3997,14 +3996,10 @@ export default function VideoExplorer({
             <button
               key={id}
               type="button"
-              className={`secondaryButton explorerViewTab ${(id === "shorts" ? Boolean(shortsFeed) : (libraryView as string) === id) ? "active" : ""}`} aria-selected={id === "shorts" ? Boolean(shortsFeed) : (libraryView as string) === id}
+              className={`secondaryButton explorerViewTab ${(libraryView as string) === id ? "active" : ""}`} aria-selected={(libraryView as string) === id}
               onClick={() => {
                 if (id === "home") {
                   openHome();
-                  return;
-                }
-                if (id === "shorts") {
-                  void openTrendingShorts();
                   return;
                 }
                 setLibraryView(id);
@@ -5053,6 +5048,8 @@ export default function VideoExplorer({
           <VideoExplorerHome
             onPlay={playVideo}
             onPlayShorts={openShortsFeed}
+            onOpenShortsFeed={() => void openTrendingShorts()}
+            shortsFeedActive={Boolean(shortsFeed)}
           />
         )}
 

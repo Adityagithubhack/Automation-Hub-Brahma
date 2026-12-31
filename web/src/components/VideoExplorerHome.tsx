@@ -24,6 +24,8 @@ type HomeVideo = {
 type Props = {
   onPlay: (video: HomeVideo) => void;
   onPlayShorts?: (videos: HomeVideo[], index: number) => void;
+  onOpenShortsFeed?: () => void;
+  shortsFeedActive?: boolean;
 };
 
 const HOME_STATE_KEY =
@@ -191,6 +193,8 @@ function uniqueVideos(
 export default function VideoExplorerHome({
   onPlay,
   onPlayShorts,
+  onOpenShortsFeed,
+  shortsFeedActive = false,
 }: Props) {
   const [categoryId, setCategoryId] =
     useState("");
@@ -964,6 +968,73 @@ export default function VideoExplorerHome({
               : "↻ Refresh"}
           </button>
         </div>
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Videos or Shorts"
+        style={{
+          display: "flex",
+          gap: "8px",
+          marginBottom: "16px",
+          padding: "5px",
+          borderRadius: "999px",
+          border: "1px solid var(--border)",
+          background: "var(--surface)",
+          maxWidth: "340px",
+          boxSizing: "border-box",
+        }}
+      >
+        {(
+          [
+            ["videos", "Videos"],
+            ["shorts", "Shorts"],
+          ] as const
+        ).map(([id, label]) => {
+          const active =
+            id === "shorts"
+              ? shortsFeedActive
+              : !shortsFeedActive;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={active ? "active" : ""}
+              onClick={() => {
+                if (id === "shorts") {
+                  if (onPlayShorts && allShorts.length > 0) {
+                    onPlayShorts(allShorts, 0);
+                  } else {
+                    onOpenShortsFeed?.();
+                  }
+                }
+              }}
+              style={{
+                flex: "1 1 0",
+                minWidth: 0,
+                minHeight: "40px",
+                padding: "9px 14px",
+                borderRadius: "999px",
+                border: active
+                  ? "1px solid transparent"
+                  : "1px solid transparent",
+                color: active ? "#ffffff" : "var(--text)",
+                background: active
+                  ? "linear-gradient(135deg, #2563eb, #7c3aed)"
+                  : "transparent",
+                fontWeight: 800,
+                fontSize: "13px",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {active ? "✓ " : ""}
+              {label}
+            </button>
+          );
+        })}
       </div>
 
       {loading && (

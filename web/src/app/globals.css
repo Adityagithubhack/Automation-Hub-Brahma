@@ -7077,3 +7077,30 @@ html[data-brahma-theme="dark"] .mobileMoreCard .channelMenuCard { background: rg
 .navItem.active { background: rgba(99, 102, 241, 0.22) !important; color: #ffffff !important; box-shadow: inset 3px 0 0 #818cf8; }
 .mobileTabBar button.active { color: #ffffff !important; background: var(--brand-gradient) !important; border-radius: 14px; }
 button[role="switch"][aria-checked="true"] { outline: 2px solid var(--green); outline-offset: 2px; font-weight: 800; }
+
+/* Explorer top strip: distinct indigo-violet tint, clearly different
+   from the bottom tab bar (plain bg / #0a0f1e) in both themes */
+html body .explorerTabsStrip {
+  background: linear-gradient(135deg, #e0e7ff, #ede9fe);
+  border-color: #c7d2fe;
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.14);
+}
+html body .explorerTabsStrip .explorerViewTab { color: #3730a3; }
+html body .explorerTabsStrip .explorerViewTab:hover:not(:disabled) {
+  background: rgba(99, 102, 241, 0.14);
+  color: #312e81;
+}
+html[data-brahma-theme="dark"] body .explorerTabsStrip {
+  background: linear-gradient(135deg, #23205c, #1b2a5e);
+  border-color: rgba(129, 140, 248, 0.45);
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.35);
+}
+html[data-brahma-theme="dark"] body .explorerTabsStrip .explorerViewTab { color: #c7d2fe; }
+html[data-brahma-theme="dark"] body .explorerTabsStrip .explorerViewTab:hover:not(:disabled) {
+  background: rgba(129, 140, 248, 0.20);
+  color: #e0e7ff;
+}
+html body .explorerTabsStrip .explorerViewTab.active {
+  background: var(--brand-gradient) !important;
+  color: #ffffff !important;
+}
