@@ -457,3 +457,46 @@
   .mainContent .postList { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mainContent .pcGrid > .pcCard:first-child { grid-column: span 2; }
 }
+
+/* ---------- Inside app, mobile: app rows and mini grids ---------- */
+@media (max-width: 820px) {
+  /* Glass top/tab bars in both themes instead of flat white */
+  .mobileTopBar {
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .mobileTabBar {
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+
+  /* Posts and learning cards: two-up mini grid, not a tall stack */
+  .mainContent .postList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .mainContent .learningAttentionGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  /* Provider cards full width, one clear card per row */
+  .mainContent .phGrid,
+  .mainContent .pcGrid { grid-template-columns: minmax(0, 1fr); }
+
+  /* Trend region picker scrolls sideways like a chip rail */
+  .mainContent .trendRegionPicker {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-inline: -12px;
+    padding: 2px 12px 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .mainContent .trendRegionPicker::-webkit-scrollbar { display: none; }
+  .mainContent .trendRegionPicker > * { flex: 0 0 auto; }
+}
