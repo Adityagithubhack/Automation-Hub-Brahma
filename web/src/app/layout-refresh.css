@@ -408,3 +408,52 @@
   .mainContent .postCard:active,
   .mobileTabBar button:active { transform: none; }
 }
+
+/* ---------- Inside app, desktop: workspace layouts, not one stack ---------- */
+@media (min-width: 1101px) {
+  /* Overview header sticks like every other tab */
+  .mainContent .topbar.topbarOverview {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    margin: -6px -10px 20px;
+    padding: 14px 10px 13px;
+    border-bottom: 1px solid rgba(148, 163, 184, .16);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  /* Growth/Overview panels flow in two columns; hero, stats and the
+     ranked/next-step panels stay full width as featured rows */
+  .mainContent .growthWorkspace {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 18px;
+  }
+  .mainContent .growthWorkspace > * { min-width: 0; }
+  .mainContent .growthWorkspace > .brahmaPageHero,
+  .mainContent .growthWorkspace > .statsGrid,
+  .mainContent .growthWorkspace > .rankedOpportunitiesPanel,
+  .mainContent .growthWorkspace > .nextUploadBriefPanel,
+  .mainContent .growthWorkspace > .youtubeComingSoon,
+  .mainContent .growthWorkspace > .emptyState {
+    grid-column: 1 / -1;
+  }
+
+  /* Studio drafts: featured first card, then a two-up grid */
+  .mainContent .draftList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .mainContent .draftList > .draftCard:first-child { grid-column: 1 / -1; }
+
+  /* Provider cards pack densely instead of leaving holes */
+  .mainContent .phGrid,
+  .mainContent .pcGrid { grid-auto-flow: dense; }
+}
+@media (min-width: 1401px) {
+  .mainContent .postList { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mainContent .pcGrid > .pcCard:first-child { grid-column: span 2; }
+}
