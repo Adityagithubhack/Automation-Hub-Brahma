@@ -217,6 +217,13 @@
     flex-direction: column;
     justify-content: flex-end;
   }
+  /* Four cards in three columns: wide, narrow / narrow, wide fills both rows */
+  .publicHome .publicFeatureCard:last-child {
+    grid-column: span 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
   .publicHome .publicFeatureCard:first-child h3 { font-size: 22px; }
   .publicHome .publicFeatureCard:first-child p { max-width: 460px; font-size: 13.5px; }
   .publicHome .publicFeatureNumber { display: none; }
