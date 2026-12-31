@@ -3614,15 +3614,13 @@ export default function VideoExplorer() {
             className="vePlayerTools"
             aria-label="Player tools"
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(104px, 1fr))",
-              alignItems: "stretch",
+              display: "flex",
+              alignItems: "center",
               gap: "8px",
-              marginTop: "10px",
-              padding: "9px 10px",
-              border: "1px solid rgba(148,163,184,0.16)",
-              borderRadius: "12px",
-              background: "var(--surface-raised)",
+              marginTop: "12px",
+              padding: "0",
+              border: "none",
+              background: "transparent",
               flexWrap: "wrap",
               position: "relative",
               overflow: "visible",
@@ -3636,7 +3634,7 @@ export default function VideoExplorer() {
                 className="secondaryButton"
                 onClick={toggleExplorerPlayback}
                 aria-label={playerIsPlaying ? "Pause video" : "Play video"}
-                style={{ padding: "8px 11px", borderRadius: "9px", width: "100%", height: "100%" }}
+                style={{ padding: "8px 14px", borderRadius: "999px" }}
               >
                 {playerIsPlaying ? "❚❚ Pause" : "▶ Play"}
               </button>
@@ -3646,13 +3644,13 @@ export default function VideoExplorer() {
                 className="secondaryButton"
                 onClick={toggleExplorerMute}
                 aria-label={playerMuted ? "Unmute video" : "Mute video"}
-                style={{ padding: "8px 11px", borderRadius: "9px" }}
+                style={{ padding: "8px 14px", borderRadius: "999px" }}
               >
                 {playerMuted ? "🔇 Unmute" : "🔊 Mute"}
               </button>
 
               {!isIOSDevice && (
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", minHeight: "42px", padding: "0 8px", borderRadius: "9px", background: "var(--surface)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", minHeight: "42px", padding: "0 8px", borderRadius: "999px", background: "var(--surface)" }}>
               <input
                 type="range"
                 min="0"
@@ -3677,15 +3675,15 @@ export default function VideoExplorer() {
                 </div>
               )}
 
-              <button type="button" className="secondaryButton" onClick={toggleSaved} aria-pressed={selectedIsSaved} style={{ padding: "8px 11px", borderRadius: "9px" }}>
+              <button type="button" className="secondaryButton" onClick={toggleSaved} aria-pressed={selectedIsSaved} style={{ padding: "8px 14px", borderRadius: "999px" }}>
                 {selectedIsSaved ? "★ Saved" : "☆ Save"}
               </button>
 
-              <button type="button" className="secondaryButton" onClick={() => void copyVideoLink()} style={{ padding: "8px 11px", borderRadius: "9px" }}>
+              <button type="button" className="secondaryButton" onClick={() => void copyVideoLink()} style={{ padding: "8px 14px", borderRadius: "999px" }}>
                 {copied ? "✓ Copied" : "↗ Share"}
               </button>
 
-              <a className="secondaryButton" href={"https://www.youtube.com/watch?v=" + selectedVideo.id} target="_blank" rel="noreferrer" style={{ padding: "8px 11px", borderRadius: "9px", display: "inline-flex", alignItems: "center", justifyContent: "center", textDecoration: "none", boxSizing: "border-box" }}>
+              <a className="secondaryButton" href={"https://www.youtube.com/watch?v=" + selectedVideo.id} target="_blank" rel="noreferrer" style={{ padding: "8px 14px", borderRadius: "999px", display: "inline-flex", alignItems: "center", justifyContent: "center", textDecoration: "none", boxSizing: "border-box" }}>
                 ▶ YouTube
               </a>
 
@@ -3695,8 +3693,8 @@ export default function VideoExplorer() {
                 onClick={toggleExplorerLoop}
                 aria-pressed={playerLoop}
                 style={{
-                  padding: "8px 11px",
-                  borderRadius: "9px",
+                  padding: "8px 14px",
+                  borderRadius: "999px",
                   color: playerLoop ? "#1d4ed8" : undefined,
                   background: playerLoop ? "rgba(37,99,235,0.09)" : undefined,
                 }}
@@ -3709,7 +3707,7 @@ export default function VideoExplorer() {
                 className="secondaryButton"
                 onClick={() => setPlayerTheater((current) => !current)}
                 aria-pressed={playerTheater}
-                style={{ padding: "8px 11px", borderRadius: "9px" }}
+                style={{ padding: "8px 14px", borderRadius: "999px" }}
               >
                 ▰ {playerTheater ? "Default view" : "Theater"}
               </button>
@@ -3718,7 +3716,7 @@ export default function VideoExplorer() {
                 type="button"
                 className="secondaryButton"
                 onClick={() => void openExplorerFullscreen()}
-                style={{ padding: "8px 11px", borderRadius: "9px" }}
+                style={{ padding: "8px 14px", borderRadius: "999px" }}
               >
                 ⛶ {playerPseudoFullscreen ? "Exit fullscreen" : "Fullscreen"}
               </button>
@@ -3729,7 +3727,7 @@ export default function VideoExplorer() {
                   className="secondaryButton"
                   onClick={() => setPlayerToolsOpen((current) => !current)}
                   aria-expanded={playerToolsOpen}
-                  style={{ padding: "8px 11px", borderRadius: "9px" }}
+                  style={{ padding: "8px 14px", borderRadius: "999px" }}
                 >
                   ⚙ Settings
                 </button>
