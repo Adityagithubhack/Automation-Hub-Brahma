@@ -13872,7 +13872,7 @@ export default function Home() {
               </span>
 
               <h3 style={{ marginTop: "8px" }}>
-                Create from YouTube Video
+                From a YouTube link
               </h3>
 
               <p
@@ -14122,7 +14122,7 @@ export default function Home() {
                 </span>
 
                 <h3 style={{ marginTop: "8px" }}>
-                  Choose your AI Studio library
+                  Your projects
                 </h3>
 
                 <p>

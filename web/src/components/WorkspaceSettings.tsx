@@ -274,8 +274,8 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
       <div className={`${styles.hero} brahmaPageHero`}>
         <div>
           <span className={styles.eyebrow}>WORKSPACE SETTINGS</span>
-          <h1>Make Brahma work your way</h1>
-          <p>Only workspace-wide behavior lives here. Provider credentials and project-specific controls remain in their dedicated areas.</p>
+          <h1>Settings</h1>
+          <p>App settings in one place.</p>
         </div>
         {!loading && !dirty && <span className={styles.savedPill}>Saved ✓</span>}
       </div>
@@ -289,7 +289,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
         <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>STARTUP & NAVIGATION</span>
           <h2>Opening behavior</h2>
-          <p className={styles.description}>Choose where the workspace opens. Last-tab memory is temporary to this browser session.</p>
+          <p className={styles.description}>Where Brahma opens.</p>
           <div className={`${styles.settingList} mSettingList`}>
             <label className={`${styles.setting} mSettingRow`}>
               <div><strong>Default start page</strong><span>Used when no remembered tab is available.</span></div>
@@ -307,7 +307,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
         <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>APPEARANCE</span>
           <h2>Interface preferences</h2>
-          <p className={styles.description}>These choices apply immediately and are synced to your account after saving.</p>
+          <p className={styles.description}>Saved to your account.</p>
           <div className={`${styles.settingList} mSettingList`}>
             <div className={`${styles.setting} mSettingRow`}>
               <div><strong>Theme</strong><span>Light or dark appearance. Applies instantly on this device.</span></div>
@@ -330,7 +330,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
         <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>SAFETY</span>
           <h2>Protected actions</h2>
-          <p className={styles.description}>Core safeguards are visible here but cannot be weakened accidentally.</p>
+          <p className={styles.description}>Safety checks. Always on.</p>
           <div className={`${styles.settingList} mSettingList`}>
             <div className={`${styles.setting} mSettingRow`}><div><strong>Human publishing approval</strong><span>Every YouTube publish action requires explicit confirmation.</span></div><span className={styles.locked}>Always required</span></div>
             <div className={`${styles.setting} mSettingRow`}><div><strong>Automatic publishing</strong><span>Brahma never publishes generated work silently.</span></div><span className={styles.locked}>Disabled</span></div>
@@ -341,7 +341,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
         <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>CONNECTIONS</span>
           <h2>Manage dedicated controls</h2>
-          <p className={styles.description}>Credentials are intentionally not duplicated in Settings.</p>
+          <p className={styles.description}>Keys live in AI Providers.</p>
           <div className={`${styles.settingList} mSettingList`}>
             <div className={`${styles.setting} mSettingRow`}><div><strong>AI providers</strong><span>Keys, connection status, usage and fallback controls.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("providers")}>Open Providers →</button></div>
             <div className={`${styles.setting} mSettingRow`}><div><strong>AI Controls</strong><span>Choose which provider handles each task.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("provider-controls")}>Open AI Controls →</button></div>
@@ -353,7 +353,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
       <div className={`${styles.dangerPanel} mSettingsPanel mDangerPanel`}>
         <span className={styles.eyebrow}>STORAGE & DATA</span>
         <h2>Browser storage controls</h2>
-        <p className={styles.description}>These controls only remove browser data for the signed-in workspace. Other Brahma accounts on this device, connected services, published videos and cloud-saved projects remain safe.</p>
+        <p className={styles.description}>Clears this browser only. Your videos and projects stay safe.</p>
 
         <div className={styles.storageSummary}>
           <div>

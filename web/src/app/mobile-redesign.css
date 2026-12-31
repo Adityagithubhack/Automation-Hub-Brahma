@@ -635,3 +635,83 @@ body:has(.workspaceLoading) .brahmaThemeFloating { display: none; }
   html body .mainContent .mLegalPanel h2 { text-transform: none; letter-spacing: 0; font-size: 16px !important; color: var(--text) !important; margin: 2px 0 4px; }
   html body .mainContent .mLegalPanel [class*="description"] { display: block !important; font-size: 12.5px; color: var(--muted); }
 }
+
+/* =========================================================
+   Mobile v3 (31 Dec, Acha's screenshots): no hero banners,
+   no eyebrow+title+paragraph stacks, no same-size boxes.
+   Sections are flat, separated by spacing and dividers.
+========================================================= */
+.updateAvailableBar {
+  position: fixed; left: 12px; right: 12px;
+  bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 120;
+  min-height: 46px; padding: 10px 14px; border: 0; border-radius: 14px;
+  background: #4f46e5; color: #fff; font-size: 13.5px; font-weight: 700;
+  box-shadow: 0 14px 34px rgba(79,70,229,.45); cursor: pointer;
+}
+@media (max-width: 820px) {
+  /* Avatar: real profile picture, letter only as fallback */
+  html body .mobileAvatar { overflow: hidden; padding: 0; }
+  html body .mobileAvatar img,
+  html body .mobileTabAvatar img,
+  html body .mobileMoreAvatar img {
+    width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;
+  }
+  html body .mobileTabAvatar { overflow: hidden; }
+  html body .mobileMoreAvatar { overflow: hidden; }
+
+  /* Inside heroes: title only, one line, no banner/eyebrow/paragraph */
+  html body .mainContent .brahmaPageHero {
+    padding: 2px 0 8px !important; margin: 0 0 8px !important;
+    background: transparent !important; border: 0 !important;
+    box-shadow: none !important; min-height: 0 !important;
+  }
+  html body .mainContent .brahmaPageHero :where(.eyebrow, .cardEyebrow, [class*="eyebrow"]) { display: none !important; }
+  html body .mainContent .brahmaPageHero p { display: none !important; }
+  html body .mainContent .brahmaPageHero h1,
+  html body .mainContent .brahmaPageHero h2 {
+    font-size: 17px !important; font-weight: 750; margin: 0 !important; line-height: 1.3;
+    color: var(--text) !important;
+  }
+  /* Explorer hero keeps its search form usable */
+  html body .mainContent .brahmaPageHero form { margin-top: 10px; }
+
+  /* Greeting: compact, not a giant headline */
+  html body .mainContent .topbar h1 { font-size: 15px !important; font-weight: 700; }
+  html body .mainContent .topbar { margin-bottom: 8px; }
+
+  /* Flat sections instead of nested same-size boxes */
+  html body .mainContent .mFlatSection {
+    padding: 0 0 18px !important; margin: 0 0 18px !important;
+    background: transparent !important; border: 0 !important;
+    border-bottom: 1px solid var(--border) !important;
+    border-radius: 0 !important; box-shadow: none !important;
+  }
+  html body .mainContent .mFlatSection .cardEyebrow { display: none !important; }
+  html body .mainContent .mFlatSection h3 { font-size: 15px !important; margin: 0 0 4px !important; }
+  html body .mainContent .mFlatSection > p { font-size: 12.5px !important; color: var(--muted); }
+  html body .mainContent .mFlatSection form { margin-top: 12px !important; }
+  html body .mainContent .mFlatSection form input { flex: 1 1 100% !important; }
+  html body .mainContent .mFlatSection form button { flex: 1 1 100%; min-height: 46px; }
+
+  /* Generic panels flatten: divider-separated sections */
+  html body .mainContent :where(.trendScopePanel, .settingsCard) {
+    background: transparent !important; border: 0 !important;
+    border-bottom: 1px solid var(--border) !important;
+    border-radius: 0 !important; box-shadow: none !important;
+    padding: 0 0 14px !important;
+  }
+  /* Card-in-card removal */
+  html body .mainContent .contentSection > div > div { box-shadow: none; }
+  html body .mainContent h2 { font-size: 16px !important; }
+  html body .mainContent h3 { font-size: 14.5px !important; }
+}
+@media (max-width: 820px) {
+  /* Simple copy: no essay paragraphs on mobile */
+  html body .mainContent [class*="description"] { display: none !important; }
+  html body .mainContent .mLegalPanel [class*="description"] { display: block !important; }
+  html body .mainContent :where(.mPanel, .mNotice, .draftCard, .postCard) p {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    font-size: 12.5px !important; line-height: 1.45;
+  }
+  html body .mainContent .sectionHeading p { display: none !important; }
+}
