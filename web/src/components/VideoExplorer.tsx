@@ -643,6 +643,8 @@ export default function VideoExplorer({
   const [autoplayNext, setAutoplayNext] = useState(true);
   const [playQueue, setPlayQueue] = useState<{ label: string; videos: ExplorerVideo[]; index: number } | null>(null);
   const [shortsFeed, setShortsFeed] = useState<{ videos: ExplorerVideo[]; index: number } | null>(null);
+  const shortsPagingRef = useRef<{ query: string; token: string | null; seen: Set<string> }>({ query: "trending", token: null, seen: new Set() });
+  const shortsCacheRef = useRef<Map<string, ExplorerVideo>>(new Map());
   const playQueueRef = useRef<typeof playQueue>(null);
   const autoplayNextRef = useRef(true);
   const playVideoRef = useRef<(video: ExplorerVideo, queue?: { label: string; videos: ExplorerVideo[]; index: number } | null) => void>(() => {});
@@ -2184,13 +2186,48 @@ export default function VideoExplorer({
     const list = shorts.length > 0 ? shorts : videos;
     if (list.length === 0) return;
     const start = Math.max(0, list.findIndex((v) => v.id === videos[index]?.id));
+    // More Shorts keep loading from trending as the user scrolls.
+    shortsPagingRef.current = { query: "trending", token: null, seen: new Set(list.map((v) => v.id)) };
+    list.forEach((v) => shortsCacheRef.current.set(v.id, v));
     setShortsFeed({ videos: list, index: start });
   }
 
-  async function searchShortsFeed(raw: string): Promise<ExplorerVideo[]> {
-    const data = await loadEndpoint(`/api/youtube/explorer?q=${encodeURIComponent(`${raw} #shorts`)}`);
+  async function fetchShortsPage(raw: string, token: string | null): Promise<{ videos: ExplorerVideo[]; next: string | null }> {
+    const params = new URLSearchParams({ q: `${raw} #shorts` });
+    if (token) params.set("pageToken", token);
+    const data = await loadEndpoint(`/api/youtube/explorer?${params.toString()}`);
     const found = Array.isArray(data.results) ? (data.results as ExplorerResult[]) : [];
-    return found.filter((r): r is ExplorerVideo => r.type === "video" && isShortVideo(r));
+    return {
+      videos: found.filter((r): r is ExplorerVideo => r.type === "video" && isShortVideo(r)),
+      next: typeof data.nextPageToken === "string" ? data.nextPageToken : null,
+    };
+  }
+
+  async function searchShortsFeed(raw: string): Promise<ExplorerVideo[]> {
+    const page = await fetchShortsPage(raw, null);
+    shortsPagingRef.current = { query: raw, token: page.next, seen: new Set(page.videos.map((v) => v.id)) };
+    page.videos.forEach((v) => shortsCacheRef.current.set(v.id, v));
+    return page.videos;
+  }
+
+  // Unlimited Shorts: keep fetching fresh pages, skipping repeats.
+  // When pages run out, rotate to a new topic so scrolling never ends.
+  async function loadMoreShorts(): Promise<ExplorerVideo[]> {
+    const topics = ["trending", "funny", "music", "cricket", "movies", "comedy", "dance", "food", "travel", "gaming"];
+    const paging = shortsPagingRef.current;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const page = await fetchShortsPage(paging.query, paging.token);
+      paging.token = page.next;
+      const fresh = page.videos.filter((v) => !paging.seen.has(v.id));
+      fresh.forEach((v) => { paging.seen.add(v.id); shortsCacheRef.current.set(v.id, v); });
+      if (fresh.length > 0) return fresh;
+      if (!paging.token) {
+        const nextTopic = topics[(topics.indexOf(paging.query) + 1) % topics.length];
+        paging.query = nextTopic;
+        paging.token = null;
+      }
+    }
+    return [];
   }
 
   async function openTrendingShorts() {
@@ -3963,7 +4000,7 @@ export default function VideoExplorer({
           initialIndex={shortsFeed.index}
           onClose={() => setShortsFeed(null)}
           onWatch={(video) => {
-            const full = shortsFeed.videos.find((v) => v.id === video.id);
+            const full = shortsCacheRef.current.get(video.id) ?? shortsFeed.videos.find((v) => v.id === video.id);
             if (!full) return;
             setHistory((prev) => {
               const next = uniqueVideos([full, ...prev], 40);
@@ -3972,8 +4009,9 @@ export default function VideoExplorer({
             });
           }}
           onSearch={searchShortsFeed}
+          onLoadMore={loadMoreShorts}
           onSave={(video) => {
-            const full = shortsFeed.videos.find((v) => v.id === video.id);
+            const full = shortsCacheRef.current.get(video.id) ?? shortsFeed.videos.find((v) => v.id === video.id);
             if (full) openSaveDialog(full);
           }}
           savedIds={new Set(savedVideos.map((v) => v.id))}

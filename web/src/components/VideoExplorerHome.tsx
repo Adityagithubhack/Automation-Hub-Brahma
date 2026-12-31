@@ -3,6 +3,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -311,6 +312,7 @@ export default function VideoExplorerHome({
           new URLSearchParams({
             home: "1",
             regionCode: "IN",
+            seed: String(homeRefreshKey % 21),
           });
 
         if (categoryId) {
@@ -534,6 +536,25 @@ export default function VideoExplorerHome({
       setLoadingMore(false);
     }
   }
+
+  // Unlimited scroll: load the next page automatically near the bottom.
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !nextPageToken || loading) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMoreRef.current();
+        }
+      },
+      { rootMargin: "900px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [nextPageToken, loading, videos.length]);
 
   const allShorts =
     useMemo(
@@ -841,11 +862,10 @@ export default function VideoExplorerHome({
                   "all"
                 }
                 type="button"
-                onClick={() =>
-                  setCategoryId(
-                    category.id
-                  )
-                }
+                onClick={() => {
+                  setHomeRefreshKey(0);
+                  setCategoryId(category.id);
+                }}
                 style={{
                   flex: "0 0 auto",
                   padding:
@@ -1292,30 +1312,32 @@ export default function VideoExplorerHome({
           </div>
         )}
 
-      {nextPageToken &&
-        !loading && (
-          <div
-            style={{
-              display: "flex",
-              justifyContent:
-                "center",
-              marginTop: "30px",
-            }}
-          >
+      {!loading && (
+        <div
+          ref={sentinelRef}
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            marginTop: "30px",
+            minHeight: "44px",
+          }}
+        >
+          {nextPageToken ? (
             <button
               type="button"
               className="secondaryButton"
               disabled={loadingMore}
-              onClick={() =>
-                void loadMore()
-              }
+              onClick={() => void loadMore()}
             >
-              {loadingMore
-                ? "Loading more..."
-                : "Load more videos"}
+              {loadingMore ? "Loading more videos…" : "Load more videos"}
             </button>
-          </div>
-        )}
+          ) : (
+            <span style={{ opacity: 0.6, fontSize: "13px" }}>
+              You are all caught up. Tap Refresh for new videos.
+            </span>
+          )}
+        </div>
+      )}
     </section>
   );
 }

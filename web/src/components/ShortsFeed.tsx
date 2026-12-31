@@ -16,11 +16,12 @@ type Props = {
   onClose: () => void;
   onWatch: (video: ShortsFeedVideo) => void;
   onSearch: (query: string) => Promise<ShortsFeedVideo[]>;
+  onLoadMore?: () => Promise<ShortsFeedVideo[]>;
   onSave: (video: ShortsFeedVideo) => void;
   savedIds: Set<string>;
 };
 
-export default function ShortsFeed({ videos: initialVideos, initialIndex, onClose, onWatch, onSearch, onSave, savedIds }: Props) {
+export default function ShortsFeed({ videos: initialVideos, initialIndex, onClose, onWatch, onSearch, onLoadMore, onSave, savedIds }: Props) {
   const [videos, setVideos] = useState(initialVideos);
   const [active, setActive] = useState(Math.min(Math.max(initialIndex, 0), Math.max(initialVideos.length - 1, 0)));
   const [searchOpen, setSearchOpen] = useState(false);
@@ -32,6 +33,33 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const watchedRef = useRef<string>("");
   const frameRefs = useRef<Map<number, HTMLIFrameElement>>(new Map());
   const [muted, setMuted] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMoreBusy = useRef(false);
+  const exhaustedRef = useRef(false);
+
+  // Unlimited scroll: fetch more Shorts before the user reaches the end.
+  useEffect(() => {
+    if (!onLoadMore || exhaustedRef.current || loadMoreBusy.current) return;
+    if (active < videos.length - 3) return;
+    loadMoreBusy.current = true;
+    setLoadingMore(true);
+    onLoadMore()
+      .then((more) => {
+        if (more.length === 0) {
+          exhaustedRef.current = true;
+          return;
+        }
+        setVideos((current) => {
+          const seen = new Set(current.map((v) => v.id));
+          return [...current, ...more.filter((v) => !seen.has(v.id))];
+        });
+      })
+      .catch(() => { /* keep scrolling what we have; next swipe retries */ })
+      .finally(() => {
+        loadMoreBusy.current = false;
+        setLoadingMore(false);
+      });
+  }, [active, videos.length, onLoadMore]);
 
   function command(index: number, func: string) {
     const frame = frameRefs.current.get(index);
@@ -113,6 +141,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
         setMessage("No Shorts found for that search.");
         return;
       }
+      exhaustedRef.current = false;
       setVideos(found);
       setActive(0);
       setSearchOpen(false);
@@ -176,7 +205,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
           </section>
         ))}
       </div>
-      <div className="shortsFeedCounter">{active + 1} / {videos.length}</div>
+      <div className="shortsFeedCounter">{loadingMore ? "Loading more Shorts…" : ""}</div>
     </div>,
     document.body
   );

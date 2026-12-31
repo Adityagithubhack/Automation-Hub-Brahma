@@ -499,6 +499,19 @@ export async function GET(
         .get("pageToken")
         ?.trim() ?? "";
 
+    // Refresh seed: each Refresh walks to a different page of the chart
+    // so the user sees new videos instead of the same first page.
+    const refreshSeed = Math.min(
+      Math.max(
+        Number.parseInt(
+          request.nextUrl.searchParams.get("seed") ?? "0",
+          10
+        ) || 0,
+        0
+      ),
+      20
+    );
+
     const requestedResultType =
       request.nextUrl.searchParams
         .get("resultType")
@@ -676,12 +689,41 @@ export async function GET(
         );
       }
 
-      const homeData =
+      let homeData =
         await requestJson(
           youtube,
           homeUrl,
           "YouTube Home feed failed."
         );
+
+      // Walk forward `refreshSeed` pages for a fresh set on Refresh.
+      // If the chart runs out, wrap back to the first page.
+      if (!pageToken && refreshSeed > 0) {
+        let token =
+          typeof homeData.nextPageToken === "string"
+            ? homeData.nextPageToken
+            : null;
+        for (let step = 0; step < refreshSeed && token; step += 1) {
+          homeUrl.searchParams.set("pageToken", token);
+          homeData = await requestJson(
+            youtube,
+            homeUrl,
+            "YouTube Home feed failed."
+          );
+          token =
+            typeof homeData.nextPageToken === "string"
+              ? homeData.nextPageToken
+              : null;
+        }
+        if (!Array.isArray(homeData.items) || homeData.items.length === 0) {
+          homeUrl.searchParams.delete("pageToken");
+          homeData = await requestJson(
+            youtube,
+            homeUrl,
+            "YouTube Home feed failed."
+          );
+        }
+      }
 
       const videos =
         (
