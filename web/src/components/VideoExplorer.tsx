@@ -1712,7 +1712,7 @@ export default function VideoExplorer() {
     playerLockPromptTimerRef.current = window.setTimeout(() => {
       setPlayerLockPromptVisible(false);
       playerLockPromptTimerRef.current = null;
-    }, 1800);
+    }, 1000);
   }
 
   function lockExplorerControls() {
@@ -3630,27 +3630,32 @@ export default function VideoExplorer() {
                   cursor: "default",
                 }}
               >
-                {(
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      unlockExplorerControls();
-                    }}
-                    style={{
-                      padding: "11px 16px",
-                      border: "1px solid rgba(255,255,255,0.3)",
-                      borderRadius: "999px",
-                      color: "#ffffff",
-                      background: "rgba(15,23,42,0.86)",
-                      boxShadow: "0 12px 32px rgba(0,0,0,0.28)",
-                      fontWeight: 900,
-                      cursor: "pointer",
-                    }}
-                  >
-                    🔒 Locked — tap to unlock
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-hidden={!playerLockPromptVisible}
+                  tabIndex={playerLockPromptVisible ? 0 : -1}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (playerLockPromptVisible) unlockExplorerControls();
+                    else showExplorerUnlockPrompt();
+                  }}
+                  style={{
+                    padding: "11px 16px",
+                    border: "1px solid rgba(255,255,255,0.3)",
+                    borderRadius: "999px",
+                    color: "#ffffff",
+                    background: "rgba(15,23,42,0.86)",
+                    boxShadow: "0 12px 32px rgba(0,0,0,0.28)",
+                    fontWeight: 900,
+                    cursor: "pointer",
+                    opacity: playerLockPromptVisible ? 1 : 0,
+                    transform: playerLockPromptVisible ? "scale(1)" : "scale(0.96)",
+                    transition: "opacity 300ms ease, transform 300ms ease",
+                    pointerEvents: playerLockPromptVisible ? "auto" : "none",
+                  }}
+                >
+                  🔒 Locked — tap to unlock
+                </button>
               </div>
             )}
           </div>
