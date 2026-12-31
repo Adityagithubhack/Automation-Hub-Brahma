@@ -216,7 +216,7 @@ export default function BrahmaOverview({ onNavigate }: Props) {
       {error && <div className={`${styles.notice} mNotice`}><div><h3>Summary unavailable</h3><p>{error}</p></div></div>}
 
       {loading ? (
-        <div className={`${styles.stats} mStats`}>{Array.from({ length: 4 }).map((_, index) => <div className={styles.skeleton} key={index} />)}</div>
+        <div className="mStatsLoading" role="status">Loading your channel…</div>
       ) : (
         <div className={`${styles.stats} mStats`}>
           <div className={`${styles.stat} mStat`}><span>28-day views</span><strong>{formatNumber(analytics?.analytics?.views)}</strong><small>Open Analytics for detail</small></div>
@@ -282,7 +282,7 @@ export default function BrahmaOverview({ onNavigate }: Props) {
         </div>
       </div>
 
-      <div className={`${styles.sectionHeading} mSectionHeading`}>
+      <div className={`${styles.sectionHeading} mSectionHeading mToolsHeading`}>
         <div>
           <span className={styles.eyebrow}>YOUR BRAHMA WORKSPACE</span>
           <h2>Every tool has one clear job</h2>

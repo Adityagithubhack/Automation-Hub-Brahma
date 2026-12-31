@@ -6162,7 +6162,6 @@ export default function Home() {
           <div className="mobileMoreCard">
             <div className="mobileMoreHandle" aria-hidden="true" />
             <div className="mobileMoreHeader">
-              <span className="mobileMoreAvatar" aria-hidden="true">{profileAvatarUrl ? <img src={profileAvatarUrl} alt="" /> : (profileName.charAt(0).toUpperCase() || "•")}</span>
               <div className="mobileMoreProfile">
                 <strong>{profileName || "Your account"}</strong>
                 <span>{profileUsername ? `@${profileUsername}` : "Brahma account"}</span>
@@ -6196,10 +6195,6 @@ export default function Home() {
           }`}
         >
           <div className="greetingRow">
-            {profileAvatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- signed profile picture URL, CSS-sized
-              <img className="greetingAvatar" src={profileAvatarUrl} alt="" />
-            ) : null}
             <div className="greetingText">
             <span className="eyebrow">Automation workspace</span>
             <h1>
