@@ -689,8 +689,8 @@ export default function VideoExplorerLibrary({
                 }
                 className={
                   view === "history"
-                    ? "libraryItemHistory"
-                    : undefined
+                    ? "veLibraryCard libraryItemHistory"
+                    : "veLibraryCard"
                 }
                 style={{
                   display:
@@ -1102,8 +1102,8 @@ export default function VideoExplorerLibrary({
                 <div
                   className={
                     view === "history"
-                      ? "libraryActionsHistory"
-                      : undefined
+                      ? "veLibraryActions libraryActionsHistory"
+                      : "veLibraryActions"
                   }
                   style={{
                     display: "flex",

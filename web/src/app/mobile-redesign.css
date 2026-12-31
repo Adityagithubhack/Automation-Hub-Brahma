@@ -1022,3 +1022,126 @@ html body .mainContent .growthViewTabs {
   ) { background: #16213a !important; border-color: rgba(148,163,184,.35) !important; }
   html body .mainContent :where(button:disabled) { opacity: .55; }
 }
+
+/* =========================================================
+   Mobile v7 (18:45 screenshots): full A-to-Z type scale,
+   padding and dark-surface pass for every inside page.
+========================================================= */
+@media (max-width: 820px) {
+  /* One type scale, enforced over clamp() desktop sizes */
+  html body .mainContent h1 { font-size: 17px !important; line-height: 1.3; }
+  html body .mainContent h2 { font-size: 16px !important; line-height: 1.3; }
+  html body .mainContent h3 { font-size: 15px !important; line-height: 1.35; }
+  html body .mainContent :where(.pageIntro, .sectionHeading, .brahmaPageHero) :where(h1, h2) { font-size: 17px !important; }
+  html body .mainContent .mProjectsHead h3,
+  html body .mainContent .mProjectsListHead h3 { font-size: 16px !important; }
+  html body .mainContent .phHeading h2,
+  html body .mainContent .pcHeading h2,
+  html body .mainContent .ca-hero h2 { font-size: 17px !important; }
+  html body .mainContent :where(p, li) { font-size: 13px; line-height: 1.5; }
+  html body .mainContent strong { overflow-wrap: anywhere; }
+
+  /* Page frame: 16px padding, nothing touches the edge */
+  html body .mainContent { padding-inline: 16px !important; overflow-x: clip; }
+  html body .mainContent :where(.contentSection, .platformWorkspace) { min-width: 0; }
+
+  /* Trends: summary panel padded, stat cards one scale */
+  html body .mainContent .trendScopePanel { padding: 0 0 14px !important; }
+  html body .mainContent .trendScopeSummary {
+    min-width: 0; width: 100%; box-sizing: border-box;
+    padding: 13px 14px; border-radius: 16px;
+    background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  }
+  html body .mainContent .trendScopeSummary .cardEyebrow { font-size: 10.5px !important; }
+  html body .mainContent .trendScopeSummary strong { font-size: 15px; line-height: 1.35; }
+  html body .mainContent .trendScopeSummary small { font-size: 12px; color: var(--muted); opacity: 1; }
+  html body .mainContent .statsGrid {
+    display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px; margin: 0 0 14px; padding: 0; overflow: visible;
+  }
+  html body .mainContent .statsGrid .statCard {
+    flex: none; min-width: 0; padding: 13px 14px !important;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  html body .mainContent .statCard span { font-size: 12px; color: var(--muted); }
+  html body .mainContent .statCard strong {
+    font-size: 20px !important; line-height: 1.2; margin: 0; color: var(--text);
+  }
+  html body .mainContent .statCard small { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  /* Studio project rail: inside page padding, padded card text */
+  html body .mainContent .studioProjectRail {
+    margin-inline: 0; padding: 12px 0 8px !important; gap: 12px !important;
+  }
+  html body .mainContent .studioProjectCard { flex: 0 0 84vw !important; max-width: 330px; }
+  html body .mainContent .studioProjectCard > div:nth-child(2) { padding: 12px 4px 4px !important; }
+  html body .mainContent .studioProjectCard strong { font-size: 14.5px; line-height: 1.4; }
+
+  /* Explorer Saved/History: dark cards, visible title, fitting buttons */
+  html body .mainContent .veLibraryCard {
+    background: var(--surface) !important; color: var(--text) !important;
+    border: 1px solid var(--border) !important; border-radius: 16px;
+    overflow: hidden; min-width: 0;
+  }
+  html body .mainContent .veLibraryCard strong { font-size: 14px; color: var(--text); }
+  html body .mainContent .veLibraryCard small { color: var(--muted) !important; font-size: 11.5px; }
+  html body .mainContent .veLibraryActions {
+    display: flex !important; flex-direction: row !important;
+    gap: 6px !important; padding: 8px 10px 12px !important;
+    border-left: 0 !important; align-items: stretch !important;
+  }
+  html body .mainContent .veLibraryActions button {
+    flex: 1 1 0; min-width: 0; min-height: 40px;
+    padding: 8px 4px !important; font-size: 12px !important;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    border-radius: 10px;
+  }
+  html body .mainContent .libraryItemHistory { flex-direction: column !important; }
+  html body .mainContent .libraryItemOpenHistory { flex-direction: column !important; }
+  html body .mainContent .libraryThumbHistory {
+    flex: none !important; width: 100% !important;
+  }
+
+  /* No white cards/panels in dark theme (inline #ffffff surfaces) */
+  html[data-brahma-theme="dark"] body .mainContent :where(article, section, div)[style*="rgb(255, 255, 255)"] {
+    background: var(--surface) !important; color: var(--text);
+  }
+  html[data-brahma-theme="dark"] body .mainContent :where(article, section, div)[style*="rgb(255, 255, 255)"] :where(strong, h2, h3, h4) {
+    color: var(--text);
+  }
+
+  /* Buttons everywhere: text fully inside, no overlap */
+  html body .mainContent button { min-width: 0; }
+  html body .mainContent :where(.primaryButton, .secondaryButton, .dangerButton) {
+    min-height: 42px; padding-inline: 14px; font-size: 13px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  html body .mainContent :where(.draftActions, .mLibraryBar) button { white-space: nowrap; }
+
+  /* Chip/tab rails: clean sideways scroll on every page */
+  html body .mainContent :where(
+    .ca-tabs, .analyticsTabs, .growthViewTabs, .mLibraryChips,
+    .trendScopeButtons, .phFilters, .videoExplorerFilters, .draftTags
+  ) { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  html body .mainContent :where(
+    .ca-tabs, .analyticsTabs, .growthViewTabs, .mLibraryChips,
+    .trendScopeButtons, .phFilters, .videoExplorerFilters, .draftTags
+  )::-webkit-scrollbar { display: none; }
+
+  /* Analytics/Growth/Videos metric numbers capped */
+  html body .mainContent .ca-metric-card strong,
+  html body .mainContent .ca-metric-value { font-size: 20px !important; }
+  html body .mainContent .mobileStatsGrid .youtubeComingSoon h3 { font-size: 19px !important; }
+
+  /* Settings/Providers/Help rows: padded, readable */
+  html body .mainContent .mSettingRow { padding-inline: 14px !important; }
+  html body .mainContent :where(.phCard, .pcCard) { padding: 14px !important; }
+}
+@media (max-width: 820px) {
+  /* Inline oversized numbers/headings capped on mobile */
+  html body .mainContent :where(strong, h2, h3)[style*="font-size: 2"],
+  html body .mainContent :where(strong, h2, h3)[style*="font-size: 3"] {
+    font-size: 20px !important;
+  }
+  html body .mainContent :where(div)[style*="font-size: 34px"] { font-size: 22px !important; }
+}
