@@ -1134,9 +1134,39 @@ export default function VideoExplorer() {
     useState(false);
   const [playerPseudoFullscreen, setPlayerPseudoFullscreen] =
     useState(false);
+  const [playerNativeFullscreen, setPlayerNativeFullscreen] =
+    useState(false);
+  useEffect(() => {
+    const onChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setPlayerNativeFullscreen(active);
+      if (!active) {
+        try { screen.orientation?.unlock?.(); } catch { /* not supported */ }
+      }
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
   useEffect(() => {
     document.body.classList.toggle("vePseudoActive", playerPseudoFullscreen);
-    return () => document.body.classList.remove("vePseudoActive");
+    // A transformed/animated ancestor makes position:fixed anchor to
+    // that panel instead of the viewport (page stayed visible behind
+    // the player). Neutralise transforms on every ancestor while
+    // pseudo-fullscreen is active so fixed truly covers the screen.
+    const ancestors: HTMLElement[] = [];
+    if (playerPseudoFullscreen) {
+      let node = playerViewportRef.current?.parentElement ?? null;
+      while (node && node !== document.body) {
+        node.classList.add("veFsAncestor");
+        ancestors.push(node);
+        node = node.parentElement;
+      }
+      window.scrollTo(0, 0);
+    }
+    return () => {
+      document.body.classList.remove("vePseudoActive");
+      ancestors.forEach((node) => node.classList.remove("veFsAncestor"));
+    };
   }, [playerPseudoFullscreen]);
   const [playerToolsOpen, setPlayerToolsOpen] =
     useState(false);
@@ -1730,32 +1760,48 @@ export default function VideoExplorer() {
       return;
     }
 
+    // Normal videos go landscape, Shorts stay portrait.
+    const short = selectedVideo ? isShortVideo(selectedVideo) : false;
+    const lockOrientation = async () => {
+      try {
+        const orientation = screen.orientation as ScreenOrientation & {
+          lock?: (value: string) => Promise<void>;
+        };
+        await orientation?.lock?.(short ? "portrait" : "landscape");
+      } catch { /* iOS Safari has no orientation lock; pseudo mode rotates */ }
+    };
+
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
         return;
       }
-      // True fullscreen on the whole player section (video + tools),
-      // so volume/mute/exit stay visible. iPhone Safari has no element
-      // fullscreen, so fall back to a full-viewport in-app overlay.
       const section = viewport.closest(".vePlayerSection") as HTMLElement | null;
-      const iframe = viewport.querySelector("iframe") as (HTMLIFrameElement & {
-        webkitEnterFullscreen?: () => void;
-      }) | null;
       const target = (section ?? viewport) as HTMLElement & {
         webkitRequestFullscreen?: () => Promise<void> | void;
       };
       if (target.requestFullscreen) {
         await target.requestFullscreen();
+        await lockOrientation();
       } else if (target.webkitRequestFullscreen) {
         await target.webkitRequestFullscreen();
-      } else if (iframe?.webkitEnterFullscreen) {
-        iframe.webkitEnterFullscreen();
+        await lockOrientation();
       } else {
+        // iPhone Safari: no element fullscreen. Pseudo-fullscreen
+        // covers the whole viewport; CSS rotates normal videos to
+        // landscape and fills portrait for Shorts.
         setPlayerPseudoFullscreen(true);
       }
     } catch {
       setPlayerPseudoFullscreen(true);
+    }
+  }
+
+  async function exitExplorerFullscreen() {
+    setPlayerPseudoFullscreen(false);
+    try { screen.orientation?.unlock?.(); } catch { /* ignore */ }
+    if (document.fullscreenElement) {
+      try { await document.exitFullscreen(); } catch { /* ignore */ }
     }
   }
 
@@ -3529,7 +3575,7 @@ export default function VideoExplorer() {
 
           <div
             ref={playerViewportRef}
-            className={playerPseudoFullscreen ? "veViewport vePseudoFullscreen" : "veViewport"}
+            className={playerPseudoFullscreen ? `veViewport vePseudoFullscreen ${isShortVideo(selectedVideo) ? "vePseudoShorts" : "vePseudoLandscape"}` : "veViewport"}
             style={{
               position: "relative",
               width: "100%",
@@ -3552,11 +3598,11 @@ export default function VideoExplorer() {
               }}
             />
 
-            {playerPseudoFullscreen && (
+            {(playerPseudoFullscreen || playerNativeFullscreen) && (
               <button
                 type="button"
                 className="veExitFullscreen"
-                onClick={() => setPlayerPseudoFullscreen(false)}
+                onClick={() => void exitExplorerFullscreen()}
               >
                 ✕ Exit fullscreen
               </button>
