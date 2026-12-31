@@ -7,9 +7,16 @@ import {
   readBrahmaTheme,
   setBrahmaTheme,
 } from "@/lib/workspace-preferences";
+import "./theme-toggle.css";
 
-export default function ThemeToggle({ compact = false }: { compact?: boolean }) {
-  const [theme, setTheme] = useState<BrahmaTheme>("light");
+export default function ThemeToggle({
+  compact = false,
+  floating = false,
+}: {
+  compact?: boolean;
+  floating?: boolean;
+}) {
+  const [theme, setTheme] = useState<BrahmaTheme>("dark");
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from browser storage after mount
@@ -27,6 +34,21 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
     setBrahmaTheme(next);
   }
 
+  if (floating) {
+    const next: BrahmaTheme = theme === "dark" ? "light" : "dark";
+    return (
+      <button
+        type="button"
+        className="brahmaThemeFloating"
+        aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+        title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+        onClick={() => choose(next)}
+      >
+        <span aria-hidden="true">{theme === "dark" ? "\u2600" : "\u263e"}</span>
+      </button>
+    );
+  }
+
   return (
     <div
       className="brahmaThemeToggle"
@@ -40,7 +62,7 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
         className={theme === "light" ? "brahmaThemeOption active" : "brahmaThemeOption"}
         onClick={() => choose("light")}
       >
-        <span aria-hidden="true">☀</span> Light
+        <span aria-hidden="true">\u2600</span> Light
       </button>
       <button
         type="button"
@@ -48,7 +70,7 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
         className={theme === "dark" ? "brahmaThemeOption active" : "brahmaThemeOption"}
         onClick={() => choose("dark")}
       >
-        <span aria-hidden="true">☾</span> Dark
+        <span aria-hidden="true">\u263e</span> Dark
       </button>
     </div>
   );
