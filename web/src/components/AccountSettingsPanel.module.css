@@ -444,3 +444,28 @@
   .actions { gap: 8px; }
   .actions button { min-height: 44px; font-size: 13px; }
 }
+
+/* ===== Mobile: nothing leaves its box ===== */
+@media (max-width: 820px) {
+  .shell, .grid, .panel, .securityPanel, .identityCard, .heading {
+    min-width: 0; max-width: 100%;
+  }
+  .shell :where(h2, h3, strong, p, span, a, button) {
+    overflow-wrap: break-word;
+  }
+  .identityMain > span, .providerNotice, .error, .success {
+    overflow-wrap: anywhere;
+  }
+  .providers span { overflow-wrap: anywhere; }
+  .formGrid label, .passwordGrid label, .stackedField { min-width: 0; }
+  .formGrid input, .passwordGrid input, .stackedField input {
+    min-width: 0; max-width: 100%;
+  }
+  .usernameInput { min-width: 0; }
+  .usernameInput input { flex: 1 1 auto; min-width: 0; }
+  .actions { flex-wrap: wrap; }
+  .actions button {
+    min-width: 0; white-space: normal; line-height: 1.3;
+  }
+  .refresh { white-space: normal; line-height: 1.3; }
+}

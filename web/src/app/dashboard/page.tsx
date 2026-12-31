@@ -1280,6 +1280,18 @@ export default function Home() {
 
   // brahma-workspace-preferences-integration
   const [activeTab, setActiveTab] = useState("overview");
+  const tabStackRef = useRef<string[]>([]);
+  const lastTabRef = useRef("overview");
+  const suppressTabHistoryRef = useRef(false);
+  useEffect(() => {
+    if (suppressTabHistoryRef.current) {
+      suppressTabHistoryRef.current = false;
+    } else if (lastTabRef.current !== activeTab) {
+      tabStackRef.current.push(lastTabRef.current);
+      if (tabStackRef.current.length > 20) tabStackRef.current.shift();
+    }
+    lastTabRef.current = activeTab;
+  }, [activeTab]);
   useEffect(() => {
     if (browserScopeReady) return;
     const timer = window.setTimeout(() => setDashboardLoadTimedOut(true), 10000);
@@ -1377,6 +1389,14 @@ export default function Home() {
     useState<boolean | null>(null);
   const [providerGateNotice, setProviderGateNotice] = useState("");
   const [lockedTab, setLockedTab] = useState<string | null>(null);
+  const goBackTab = useCallback(() => {
+    const target = tabStackRef.current.pop() || "overview";
+    suppressTabHistoryRef.current = true;
+    setShowMobileMore(false);
+    setLockedTab(null);
+    setActiveTab(target);
+    window.scrollTo({ top: 0 });
+  }, []);
   const [youtubeConnectionNotice, setYoutubeConnectionNotice] =
     useState("");
     const [pollinationsProvider, setPollinationsProvider] =
@@ -6144,6 +6164,12 @@ export default function Home() {
       )}
       {/* Mobile app chrome: compact top bar + bottom tabs (CSS shows <=820px) */}
       <header className="mobileTopBar">
+        {["videos", "providers", "growth", "analytics", "provider-controls", "settings", "help-support"].includes(activeTab) && (
+          <button type="button" className="mobileBackButton" aria-label="Go back" onClick={goBackTab}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+            <span>Back</span>
+          </button>
+        )}
         <BrahmaMark />
         <strong>BRAHMA</strong>
         <ThemeToggle header />
