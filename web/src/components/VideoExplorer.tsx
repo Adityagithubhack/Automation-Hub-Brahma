@@ -1226,7 +1226,7 @@ export default function VideoExplorer({
   }, [active]);
   const clampMini = (x:number,y:number,w:number) => {
     const cw = Math.max(180, Math.min(w, window.innerWidth - 16, 560));
-    const h = cw * 9 / 16 + 16;
+    const h = cw * 9 / 16 + 16 + 54;
     return { w: cw, x: Math.max(8, Math.min(x, window.innerWidth - cw - 8)), y: Math.max(8, Math.min(y, window.innerHeight - h - 8)) };
   };
   // Drag the miniplayer by holding the video/frame itself — no move
@@ -1275,7 +1275,7 @@ export default function VideoExplorer({
     if (!drag.moved) { toggleExplorerPlayback(); return; }
     setMiniPos((cur) => {
       if (!cur) return cur;
-      const h = cur.w * 9 / 16 + 16;
+      const h = cur.w * 9 / 16 + 16 + 54;
       const left = 12, right = window.innerWidth - cur.w - 12;
       const top = 12, bottom = window.innerHeight - h - 96;
       return { ...cur, x: Math.abs(cur.x - left) < Math.abs(cur.x - right) ? left : right,
@@ -4140,9 +4140,9 @@ export default function VideoExplorer({
           </div>
 
           {!active && (
-            <div className="veMiniBar" style={{ position: "absolute", left: 8, right: 8, bottom: 8, zIndex: 10, padding: "4px 6px", borderRadius: 999, background: "rgba(10,14,28,0.78)", backdropFilter: "blur(10px)", opacity: miniBarVisible ? 1 : 0, pointerEvents: miniBarVisible ? "auto" : "none", transition: "opacity 300ms ease" }}>
+            <div className="veMiniBar" aria-hidden={!miniBarVisible} style={{ maxHeight: miniBarVisible ? 54 : 0, paddingTop: miniBarVisible ? 8 : 0, overflow: "hidden", opacity: miniBarVisible ? 1 : 0, visibility: miniBarVisible ? "visible" : "hidden", pointerEvents: miniBarVisible ? "auto" : "none", transition: "opacity 300ms ease, max-height 300ms ease, padding-top 300ms ease, visibility 300ms" }}>
               <button
-                type="button"
+                type="button" tabIndex={miniBarVisible ? 0 : -1}
                 aria-label={playerIsPlaying ? "Pause video" : "Play video"}
                 onClick={toggleExplorerPlayback}
                 className="veMiniBarButton"
@@ -4150,7 +4150,7 @@ export default function VideoExplorer({
                 {playerIsPlaying ? "⏸" : "▶"}
               </button>
               <button
-                type="button"
+                type="button" tabIndex={miniBarVisible ? 0 : -1}
                 className="veMiniBarTitle"
                 title={selectedVideo.title}
                 onClick={() => onOpenPlayer?.()}
@@ -4158,7 +4158,7 @@ export default function VideoExplorer({
                 {selectedVideo.title}
               </button>
               <button
-                type="button"
+                type="button" tabIndex={miniBarVisible ? 0 : -1}
                 aria-label="Open player"
                 title="Open player"
                 onClick={() => onOpenPlayer?.()}
@@ -4167,7 +4167,7 @@ export default function VideoExplorer({
                 ⛶
               </button>
               <button
-                type="button"
+                type="button" tabIndex={miniBarVisible ? 0 : -1}
                 aria-label="Close miniplayer"
                 title="Close miniplayer"
                 onClick={() => {

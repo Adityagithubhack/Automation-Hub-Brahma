@@ -2105,8 +2105,6 @@ html body .mainContent .veMiniMode .veViewport {
   border: 1px solid rgba(148,163,184,0.35); background: var(--surface);
   color: var(--text); font-size: 14px; font-weight: 800; cursor: pointer;
 }
-.veMiniBar .veMiniBarButton { color: #ffffff; background: transparent; border-color: rgba(255,255,255,0.25); }
-.veMiniBar .veMiniBarTitle { color: #ffffff; }
 .veMiniBarTitle {
   flex: 1 1 auto; min-width: 0; padding: 6px 4px; border: 0;
   background: transparent; color: var(--text); font-size: 13px;
