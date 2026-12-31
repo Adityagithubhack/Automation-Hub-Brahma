@@ -103,6 +103,11 @@ export default function BrahmaOverview({ onNavigate }: Props) {
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [guideDismissed, setGuideDismissed] = useState(true);
+  useEffect(() => {
+    try { setGuideDismissed(window.localStorage.getItem("brahma-getting-started-dismissed") === "1"); }
+    catch { setGuideDismissed(false); }
+  }, []);
   // Snapshot "now" once per mount for media-expiry checks (render purity).
   const [now] = useState(() => Date.now());
 
@@ -212,6 +217,36 @@ export default function BrahmaOverview({ onNavigate }: Props) {
           </button>
         </div>
       </div>
+
+
+      {!loading && !guideDismissed && projects.length === 0 && (
+        <div className={styles.guide} aria-label="Getting started">
+          <div className={styles.guideHeader}>
+            <div>
+              <h2>Getting started</h2>
+              <p>Three steps to your first video.</p>
+            </div>
+            <button type="button" className={styles.guideClose} aria-label="Hide getting started guide" onClick={() => { setGuideDismissed(true); try { window.localStorage.setItem("brahma-getting-started-dismissed", "1"); } catch {} }}>✕</button>
+          </div>
+          <ol className={styles.guideSteps}>
+            <li className={readyProviders.length === 3 ? styles.guideDone : ""}>
+              <b>{readyProviders.length === 3 ? "✓" : "1"}</b>
+              <div><strong>Connect AI providers</strong><span>{readyProviders.length === 3 ? "All 3 are ready." : `${readyProviders.length} of 3 ready. Brahma needs these to write, speak and find visuals.`}</span></div>
+              <button type="button" className={styles.secondary} onClick={() => navigate("providers")}>{readyProviders.length === 3 ? "View" : "Connect"}</button>
+            </li>
+            <li>
+              <b>2</b>
+              <div><strong>Pick a video idea</strong><span>See what is trending for your channel, or start from your own idea.</span></div>
+              <button type="button" className={styles.secondary} onClick={() => navigate("trends")}>See trends</button>
+            </li>
+            <li>
+              <b>3</b>
+              <div><strong>Create your first video</strong><span>Brahma writes the script, voice and visuals. You check everything before publishing.</span></div>
+              <button type="button" className={styles.primary} onClick={() => navigate("ai-studio")}>Start creating</button>
+            </li>
+          </ol>
+        </div>
+      )}
 
       {error && <div className={`${styles.notice} mNotice`}><div><h3>Summary unavailable</h3><p>{error}</p></div></div>}
 

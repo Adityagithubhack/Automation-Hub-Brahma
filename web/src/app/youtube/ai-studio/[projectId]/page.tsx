@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { friendlyError, friendlyRenderStage } from "@/lib/friendly-error";
 import { listProjectMedia } from "@/lib/device-storage/media-store";
 import {
   friendlyVoiceError,
@@ -675,7 +676,7 @@ export default function YouTubeAIStudioProjectPage() {
   const [videoRendering, setVideoRendering] =
     useState(false);
   const [videoRenderProgress, setVideoRenderProgress] =
-    useState(0);
+    useState<number | null>(0);
   const [videoRenderStage, setVideoRenderStage] =
     useState("queued");
   const activeRenderResumeKeyRef = useRef<string | null>(null);
@@ -3729,6 +3730,7 @@ export default function YouTubeAIStudioProjectPage() {
       // No durable worker on this deployment yet: render synchronously in
       // this request instead of leaving the job queued forever.
       setVideoRenderStage("rendering");
+      setVideoRenderProgress(null);
       const directResponse = await fetch(
         "/api/youtube/ai-studio/render-video",
         {
@@ -4196,7 +4198,7 @@ export default function YouTubeAIStudioProjectPage() {
                       marginBottom: 0,
                     }}
                   >
-                    {learningMemoryError}
+                    {friendlyError(learningMemoryError)}
                   </p>
                 )}
 
@@ -4494,7 +4496,7 @@ export default function YouTubeAIStudioProjectPage() {
           className="emptyState errorState"
           style={{ marginTop: "24px" }}
         >
-          {error}
+          {friendlyError(error)}
         </div>
       )}
 
@@ -5649,7 +5651,7 @@ export default function YouTubeAIStudioProjectPage() {
               className="emptyState errorState"
               style={{ marginTop: "14px" }}
             >
-              {scriptError}
+              {friendlyError(scriptError)}
             </div>
           )}
 
@@ -5855,7 +5857,7 @@ export default function YouTubeAIStudioProjectPage() {
                   className="emptyState errorState"
                   style={{ marginTop: "14px" }}
                 >
-                  {scenePlanError}
+                  {friendlyError(scenePlanError)}
                 </div>
               )}
             </div>
@@ -6254,7 +6256,7 @@ export default function YouTubeAIStudioProjectPage() {
                   className="emptyState errorState"
                   style={{ marginTop: "16px" }}
                 >
-                  {visualOverrideError}
+                  {friendlyError(visualOverrideError)}
                 </div>
               )}
             </div>
@@ -6990,7 +6992,7 @@ export default function YouTubeAIStudioProjectPage() {
                   className="emptyState errorState"
                   style={{ marginTop: "14px" }}
                 >
-                  {voicePreviewError}
+                  {friendlyError(voicePreviewError)}
                 </div>
               )}
 
@@ -7008,7 +7010,7 @@ export default function YouTubeAIStudioProjectPage() {
                   className="emptyState errorState"
                   style={{ marginTop: "14px" }}
                 >
-                  {voiceoverError}
+                  {friendlyError(voiceoverError)}
                 </div>
               )}
             </div>
@@ -7384,7 +7386,7 @@ export default function YouTubeAIStudioProjectPage() {
                   className="emptyState errorState"
                   style={{ marginTop: "14px" }}
                 >
-                  {visualsResolveError}
+                  {friendlyError(visualsResolveError)}
                 </div>
               )}
 
@@ -7707,7 +7709,7 @@ export default function YouTubeAIStudioProjectPage() {
                   className="emptyState errorState"
                   style={{ marginTop: "14px" }}
                 >
-                  {bgmError}
+                  {friendlyError(bgmError)}
                 </div>
               )}
 
@@ -7787,10 +7789,15 @@ export default function YouTubeAIStudioProjectPage() {
                       fontSize: "13px",
                     }}
                   >
-                    <strong>{videoRenderStage}</strong>
-                    <strong>{videoRenderProgress}%</strong>
+                    <strong>{friendlyRenderStage(videoRenderStage)}</strong>
+                    <strong>{videoRenderProgress === null ? "Working…" : `${videoRenderProgress}%`}</strong>
                   </div>
                   <div
+                    role="progressbar"
+                    aria-label="Video generation progress"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={videoRenderProgress ?? undefined}
                     style={{
                       height: "7px",
                       overflow: "hidden",
@@ -7800,7 +7807,7 @@ export default function YouTubeAIStudioProjectPage() {
                   >
                     <div
                       style={{
-                        width: `${videoRenderProgress}%`,
+                        width: videoRenderProgress === null ? "35%" : `${videoRenderProgress}%`,
                         height: "100%",
                         borderRadius: "999px",
                         background: "#3b82f6",
@@ -7809,8 +7816,21 @@ export default function YouTubeAIStudioProjectPage() {
                     />
                   </div>
                   <p style={{ margin: "8px 0 0", fontSize: "12px", opacity: 0.7 }}>
-                    You can keep this page open while Brahma renders your video.
+                    {videoRenderProgress === null
+                      ? "Brahma is making your video now. This step does not report a percentage, so no number is shown."
+                      : "You can leave this page. Brahma keeps making your video, and the progress will be here when you come back."}
                   </p>
+                  <ol style={{ display: "flex", gap: "14px", flexWrap: "wrap", margin: "10px 0 0", padding: 0, listStyle: "none", fontSize: "12px" }} aria-label="Video progress steps">
+                    {["Waiting in line", "Making your video", "Done"].map((step, index) => {
+                      const current = friendlyRenderStage(videoRenderStage);
+                      const activeIndex = current === "Done" ? 2 : current === "Waiting in line" ? 0 : 1;
+                      return (
+                        <li key={step} aria-current={index === activeIndex ? "step" : undefined} style={{ opacity: index <= activeIndex ? 1 : 0.45, fontWeight: index === activeIndex ? 750 : 500 }}>
+                          {index < activeIndex ? "✓ " : `${index + 1}. `}{step}
+                        </li>
+                      );
+                    })}
+                  </ol>
                 </div>
               )}
 
@@ -7819,7 +7839,7 @@ export default function YouTubeAIStudioProjectPage() {
                   className="emptyState errorState"
                   style={{ marginTop: "14px" }}
                 >
-                  {videoRenderError}
+                  {friendlyError(videoRenderError)}
                 </div>
               )}
             </div>
@@ -8286,7 +8306,7 @@ export default function YouTubeAIStudioProjectPage() {
                   className="emptyState errorState"
                   style={{ marginTop: "12px" }}
                 >
-                  {metadataError}
+                  {friendlyError(metadataError)}
                 </div>
               )}
 
@@ -8485,7 +8505,7 @@ export default function YouTubeAIStudioProjectPage() {
                     className="emptyState errorState"
                     style={{ marginTop: "12px" }}
                   >
-                    {thumbnailError}
+                    {friendlyError(thumbnailError)}
                   </div>
                 )}
               </div>
@@ -8729,7 +8749,7 @@ export default function YouTubeAIStudioProjectPage() {
                   className="emptyState errorState"
                   style={{ marginTop: "14px" }}
                 >
-                  {publishError}
+                  {friendlyError(publishError)}
                 </div>
               )}
 
@@ -9091,7 +9111,7 @@ export default function YouTubeAIStudioProjectPage() {
                             marginBottom: 0,
                           }}
                         >
-                          {learningMemoryError}
+                          {friendlyError(learningMemoryError)}
                         </p>
                       )}
 
@@ -9179,7 +9199,7 @@ export default function YouTubeAIStudioProjectPage() {
             )}
             {sourcePackageError && (
               <p role="alert" style={{ color: "#dc2626", marginTop: "10px" }}>
-                {sourcePackageError}
+                {friendlyError(sourcePackageError)}
               </p>
             )}
             {sourcePackageNotice && (

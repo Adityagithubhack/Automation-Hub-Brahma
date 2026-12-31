@@ -621,3 +621,36 @@
   .empty { padding: 16px 14px; font-size: 13px; }
   .muted { font-size: 11.5px; line-height: 1.5; }
 }
+
+/* First-time 3-step getting started guide */
+.guide {
+  padding: 16px; margin-bottom: 16px; border-radius: 16px;
+  background: var(--surface); border: 1px solid var(--border); color: var(--text);
+}
+.guideHeader { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.guideHeader h2 { margin: 0; font-size: 16px; }
+.guideHeader p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+.guideClose {
+  flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%;
+  border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer;
+}
+.guideSteps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.guideSteps li {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 14px; min-width: 0;
+}
+.guideSteps li > b {
+  flex: 0 0 auto; display: grid; place-items: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: rgba(99,102,241,.14); color: #6366f1; font-size: 13px;
+}
+.guideDone > b { background: rgba(16,185,129,.16) !important; color: #059669 !important; }
+.guideSteps li > div { flex: 1 1 auto; min-width: 0; }
+.guideSteps strong { display: block; font-size: 14px; }
+.guideSteps span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.guideSteps button { flex: 0 0 auto; min-height: 40px; white-space: nowrap; }
+@media (max-width: 820px) {
+  .guide { padding: 14px; }
+  .guideSteps li { flex-wrap: wrap; }
+  .guideSteps button { flex: 1 1 100%; min-height: 44px; }
+}
