@@ -7050,7 +7050,7 @@ html[data-brahma-theme="dark"] .mobileMoreCard .channelMenuCard { background: rg
 .shortsFeedStage { position: relative; width: min(100vw, 480px, calc(100dvh * 9 / 16)); height: min(100dvh, calc(min(100vw, 480px) * 16 / 9)); max-height: 100dvh; overflow: hidden; background: #000; flex: 0 0 auto; }
 @media (max-width: 540px) { .shortsFeedStage { width: 100vw; height: 100dvh; } }
 .shortsFeedFrame, .shortsFeedThumb { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; display: block; }
-.shortsFeedFrame { animation: shortsFeedIn .3s ease both; }
+.shortsFeedFrame { transition: opacity .2s ease; }
 @keyframes shortsFeedIn { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .shortsFeedFrame { animation: none; } }
 .shortsFeedTapLayer { position: absolute; inset: 0; z-index: 1; border: 0; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }

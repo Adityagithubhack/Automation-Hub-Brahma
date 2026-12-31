@@ -129,7 +129,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       if (connection?.saveData || type === "slow-2g" || type === "2g" || downlink < 0.7) setQuality("small");
       else if (type === "3g" || downlink < 1.8) setQuality("medium");
       else if (downlink < 5) setQuality("large");
-      else setQuality("hd720");
+      else setQuality("large");
     }
     pick();
     connection?.addEventListener?.("change", pick);
@@ -153,7 +153,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       // iPhone can keep the player muted after a programmatic unMute,
       // so the button said "Mute" while no sound came out.
       if (endedIndex === activeRef.current && infoObj && typeof infoObj.currentTime === "number" && typeof infoObj.duration === "number" && infoObj.duration > 0) {
-        setProgress(Math.min(1, Math.max(0, infoObj.currentTime / infoObj.duration)));
+        setProgress((prev) => { const next = Math.min(1, Math.max(0, infoObj.currentTime! / infoObj.duration!)); return Math.abs(next - prev) < 0.01 ? prev : next; });
       }
       if (endedIndex === activeRef.current && infoObj && typeof infoObj.muted === "boolean") {
         actualMutedRef.current = infoObj.muted;
@@ -192,7 +192,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
           setStarted(true);
           // Started light so it plays at once; step quality up now
           // that playback is running and the network can carry it.
-          window.setTimeout(() => command(endedIndex, "setPlaybackQuality", [qualityRef.current]), 2500);
+          window.setTimeout(() => command(endedIndex, "setPlaybackQuality", [qualityRef.current]), 7000);
         }
         // Now that it is actually playing, turn the sound on.
         // Unmuting before playback starts makes iPhone block autoplay
@@ -246,7 +246,6 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
         frameRefs.current.forEach((frame, index) => {
           frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: index }), "*");
           if (index === active) {
-            command(index, "setPlaybackQuality", [started ? quality : "small"]);
             if (paused) {
               command(index, "pauseVideo");
             } else if (playingRef.current.has(index)) {
@@ -259,15 +258,22 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
               command(index, "mute");
               command(index, "playVideo");
             }
+          } else if (index > active && index <= active + 2 && delay < 1800) {
+            // Preload the next Shorts muted at low quality so a swipe
+            // starts instantly instead of buffering with a spinner.
+            command(index, "mute");
+            command(index, "setPlaybackQuality", ["small"]);
+            command(index, "playVideo");
           } else {
             command(index, "pauseVideo");
             command(index, "mute");
+            if (index > active && index <= active + 2 && delay === 2200) command(index, "seekTo", [0, true]);
           }
         });
       }, delay));
     });
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [active, muted, paused, quality, started, videos]);
+  }, [active, muted, paused, videos]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -278,7 +284,12 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { setPaused(false); setProgress(0); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false); }, [active]);
+  useEffect(() => {
+    setPaused(false); setProgress(0); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false);
+    // Safety: never leave the frame hidden if the playing event is missed.
+    const timer = window.setTimeout(() => setStarted(true), 3500);
+    return () => window.clearTimeout(timer);
+  }, [active]);
 
   // If the Short is playing but the player is STILL really muted
   // (iPhone refused the programmatic unmute), keep retrying and
@@ -493,11 +504,12 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                 loading={Math.abs(index - active) <= 2 ? "eager" : "lazy"}
                 decoding="async"
               />
-              {index >= active - 1 && index <= active + 2 && (
+              {index >= active - 1 && index <= active + 3 && (
                 <iframe
                   ref={(el) => { if (el) frameRefs.current.set(index, el); else frameRefs.current.delete(index); }}
                   className="shortsFeedFrame"
-                  src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&controls=0&modestbranding=1`}
+                  style={{ opacity: index === active && !started ? 0 : 1 }}
+                  src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&controls=0&modestbranding=1&vq=small&cc_load_policy=0&iv_load_policy=3`}
                   title={video.title}
                   onLoad={(e) => {
                     const frame = e.currentTarget;
