@@ -6,6 +6,7 @@ import BrahmaOverview from "@/components/BrahmaOverview";
 import BrahmaMark from "@/components/BrahmaMark";
 import WorkspaceSettings from "@/components/WorkspaceSettings";
 import HelpSupport from "@/components/HelpSupport";
+import ThemeToggle from "@/components/ThemeToggle";
 
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -6145,6 +6146,7 @@ export default function Home() {
       <header className="mobileTopBar">
         <BrahmaMark />
         <strong>BRAHMA</strong>
+        <ThemeToggle header />
         <button type="button" className="mobileAvatar" aria-label="Account menu"
           onClick={() => setShowMobileMore(true)}>
           {profileAvatarUrl ? <img src={profileAvatarUrl} alt="" /> : (profileName.charAt(0).toUpperCase() || "•")}

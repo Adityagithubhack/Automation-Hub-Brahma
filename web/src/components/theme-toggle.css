@@ -37,3 +37,13 @@ html[data-brahma-theme="dark"] .brahmaThemeFloating {
     height: 46px;
   }
 }
+
+/* Compact sun/moon switch inside the mobile app header */
+.brahmaThemeHeader {
+  width: 38px; height: 38px; flex: 0 0 38px;
+  display: grid; place-items: center;
+  border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: #4f46e5; cursor: pointer;
+}
+html[data-brahma-theme="dark"] .brahmaThemeHeader { color: #fde68a; }
+.mobileTopBarSpacer { flex: 1; }

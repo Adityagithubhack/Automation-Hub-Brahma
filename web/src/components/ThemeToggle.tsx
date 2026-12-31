@@ -12,9 +12,11 @@ import "./theme-toggle.css";
 export default function ThemeToggle({
   compact = false,
   floating = false,
+  header = false,
 }: {
   compact?: boolean;
   floating?: boolean;
+  header?: boolean;
 }) {
   const [theme, setTheme] = useState<BrahmaTheme>("dark");
 
@@ -34,12 +36,12 @@ export default function ThemeToggle({
     setBrahmaTheme(next);
   }
 
-  if (floating) {
+  if (floating || header) {
     const next: BrahmaTheme = theme === "dark" ? "light" : "dark";
     return (
       <button
         type="button"
-        className="brahmaThemeFloating"
+        className={header ? "brahmaThemeHeader" : "brahmaThemeFloating"}
         aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
         title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
         onClick={() => choose(next)}
