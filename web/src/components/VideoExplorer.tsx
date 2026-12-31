@@ -12,7 +12,6 @@ import { createPortal } from "react-dom";
 import { planLibraryItemOpen } from "@/lib/video-explorer-open";
 import VideoExplorerHome from "./VideoExplorerHome";
 import VideoExplorerLibrary from "./VideoExplorerLibrary";
-import ThemeToggle from "./ThemeToggle";
 
 
 /** Minimal YouTube IFrame Player API shapes (only what Brahma calls). */
@@ -3629,15 +3628,6 @@ export default function VideoExplorer() {
               transition: "opacity 160ms ease",
             }}
           >
-              <button
-                type="button"
-                className="secondaryButton"
-                onClick={toggleExplorerPlayback}
-                aria-label={playerIsPlaying ? "Pause video" : "Play video"}
-                style={{ padding: "8px 14px", borderRadius: "999px" }}
-              >
-                {playerIsPlaying ? "❚❚ Pause" : "▶ Play"}
-              </button>
 
               <button
                 type="button"
@@ -3675,17 +3665,9 @@ export default function VideoExplorer() {
                 </div>
               )}
 
-              <button type="button" className="secondaryButton" onClick={toggleSaved} aria-pressed={selectedIsSaved} style={{ padding: "8px 14px", borderRadius: "999px" }}>
-                {selectedIsSaved ? "★ Saved" : "☆ Save"}
-              </button>
-
               <button type="button" className="secondaryButton" onClick={() => void copyVideoLink()} style={{ padding: "8px 14px", borderRadius: "999px" }}>
                 {copied ? "✓ Copied" : "↗ Share"}
               </button>
-
-              <a className="secondaryButton" href={"https://www.youtube.com/watch?v=" + selectedVideo.id} target="_blank" rel="noreferrer" style={{ padding: "8px 14px", borderRadius: "999px", display: "inline-flex", alignItems: "center", justifyContent: "center", textDecoration: "none", boxSizing: "border-box" }}>
-                ▶ YouTube
-              </a>
 
               <button
                 type="button"
@@ -3749,9 +3731,9 @@ export default function VideoExplorer() {
                       boxShadow: "0 18px 48px rgba(15,23,42,0.2)",
                     }}
                   >
-                    <div style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 800 }}>
-                      Appearance
-                      <ThemeToggle compact />
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                      <span style={{ fontSize: "13px", fontWeight: 900 }}>Player settings</span>
+                      <button type="button" aria-label="Close player settings" onClick={() => setPlayerToolsOpen(false)} style={{ width: "32px", height: "32px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.3)", background: "var(--surface)", color: "var(--text)", fontWeight: 900, cursor: "pointer", lineHeight: 1 }}>✕</button>
                     </div>
 
                     <label style={{ display: "grid", gap: "6px", marginTop: "12px", fontSize: "12px", fontWeight: 800 }}>
