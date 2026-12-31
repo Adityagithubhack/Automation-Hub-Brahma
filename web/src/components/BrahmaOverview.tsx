@@ -198,14 +198,14 @@ export default function BrahmaOverview({ onNavigate }: Props) {
   });
 
   return (
-    <section className={`contentSection ${styles.shell}`}>
-      <div className={`${styles.hero} brahmaPageHero`}>
+    <section className={`contentSection mOverview ${styles.shell}`}>
+      <div className={`${styles.hero} brahmaPageHero mOverviewHero`}>
         <div>
           <span className={styles.eyebrow}>BRAHMA COMMAND CENTER</span>
           <h1>{analytics?.channel?.title ? `${analytics.channel.title}, at a glance` : "Your workspace, at a glance"}</h1>
           <p>Continue important work and spot anything that needs attention. Detailed tools stay in their own sections.</p>
         </div>
-        <div className={styles.heroActions}>
+        <div className={`${styles.heroActions} mHeroActions`}>
           <span className={styles.statusPill}><i className={styles.dot} />{readyProviders.length}/3 core providers ready</span>
           <button type="button" className={styles.secondary} onClick={() => void load()} disabled={loading}>
             {loading ? "Refreshing…" : "Refresh"}
@@ -213,21 +213,21 @@ export default function BrahmaOverview({ onNavigate }: Props) {
         </div>
       </div>
 
-      {error && <div className={styles.notice}><div><h3>Summary unavailable</h3><p>{error}</p></div></div>}
+      {error && <div className={`${styles.notice} mNotice`}><div><h3>Summary unavailable</h3><p>{error}</p></div></div>}
 
       {loading ? (
-        <div className={styles.stats}>{Array.from({ length: 4 }).map((_, index) => <div className={styles.skeleton} key={index} />)}</div>
+        <div className={`${styles.stats} mStats`}>{Array.from({ length: 4 }).map((_, index) => <div className={styles.skeleton} key={index} />)}</div>
       ) : (
-        <div className={styles.stats}>
-          <div className={styles.stat}><span>28-day views</span><strong>{formatNumber(analytics?.analytics?.views)}</strong><small>Open Analytics for detail</small></div>
-          <div className={styles.stat}><span>Watch time</span><strong>{formatNumber((analytics?.analytics?.estimatedMinutesWatched ?? 0) / 60)}h</strong><small>Last 28 days</small></div>
-          <div className={styles.stat}><span>Net subscribers</span><strong>{(analytics?.analytics?.netSubscribers ?? 0) > 0 ? "+" : ""}{formatNumber(analytics?.analytics?.netSubscribers)}</strong><small>Last 28 days</small></div>
-          <div className={styles.stat}><span>Production pipeline</span><strong>{inProgress.length}</strong><small>{published.length} published projects</small></div>
+        <div className={`${styles.stats} mStats`}>
+          <div className={`${styles.stat} mStat`}><span>28-day views</span><strong>{formatNumber(analytics?.analytics?.views)}</strong><small>Open Analytics for detail</small></div>
+          <div className={`${styles.stat} mStat`}><span>Watch time</span><strong>{formatNumber((analytics?.analytics?.estimatedMinutesWatched ?? 0) / 60)}h</strong><small>Last 28 days</small></div>
+          <div className={`${styles.stat} mStat`}><span>Net subscribers</span><strong>{(analytics?.analytics?.netSubscribers ?? 0) > 0 ? "+" : ""}{formatNumber(analytics?.analytics?.netSubscribers)}</strong><small>Last 28 days</small></div>
+          <div className={`${styles.stat} mStat`}><span>Production pipeline</span><strong>{inProgress.length}</strong><small>{published.length} published projects</small></div>
         </div>
       )}
 
       {(missingProviders.length > 0 || expiringMedia.length > 0) && (
-        <div className={styles.notice}>
+        <div className={`${styles.notice} mNotice`}>
           <div>
             <span className={styles.eyebrow}>ACTION REQUIRED</span>
             <h3>{missingProviders.length > 0 ? "Core setup needs attention" : "Project media expires soon"}</h3>
@@ -237,9 +237,9 @@ export default function BrahmaOverview({ onNavigate }: Props) {
         </div>
       )}
 
-      <div className={styles.grid}>
-        <div className={styles.panel}>
-          <div className={styles.panelHeader}>
+      <div className={`${styles.grid} mHomeGrid`}>
+        <div className={`${styles.panel} mPanel`}>
+          <div className={`${styles.panelHeader} mPanelHeader`}>
             <div><span className={styles.eyebrow}>TODAY&apos;S FOCUS</span><h3>Continue where you left off</h3></div>
             <button type="button" className={styles.textButton} onClick={() => navigate("ai-studio")}>AI Studio →</button>
           </div>
@@ -259,7 +259,7 @@ export default function BrahmaOverview({ onNavigate }: Props) {
               <span className={styles.eyebrow}>HOW BRAHMA WORKS</span>
               <strong>One connected creator workflow</strong>
             </div>
-            <div className={styles.workflowSteps}>
+            <div className={`${styles.workflowSteps} mWorkflowSteps`}>
               <div><b>1</b><span><strong>Discover</strong><small>Trends finds demand; Growth checks channel fit.</small></span></div>
               <div><b>2</b><span><strong>Create</strong><small>AI Studio turns the chosen idea into a complete video.</small></span></div>
               <div><b>3</b><span><strong>Publish</strong><small>You review everything before it reaches YouTube.</small></span></div>
@@ -268,11 +268,11 @@ export default function BrahmaOverview({ onNavigate }: Props) {
           </div>
         </div>
 
-        <div className={styles.panel}>
-          <div className={styles.panelHeader}><div><span className={styles.eyebrow}>RECENT ACTIVITY</span><h3>Latest projects</h3></div></div>
-          <div className={styles.list}>
+        <div className={`${styles.panel} mPanel`}>
+          <div className={`${styles.panelHeader} mPanelHeader`}><div><span className={styles.eyebrow}>RECENT ACTIVITY</span><h3>Latest projects</h3></div></div>
+          <div className={`${styles.list} mRowList`}>
             {projects.slice(0, 4).map((project) => (
-              <a className={styles.listItem} href={`/youtube/ai-studio/${project.id}`} key={project.id} style={{ textDecoration: "none", color: "inherit" }}>
+              <a className={`${styles.listItem} mRowItem`} href={`/youtube/ai-studio/${project.id}`} key={project.id} style={{ textDecoration: "none", color: "inherit" }}>
                 <div><strong>{projectTitle(project)}</strong><span>{relativeTime(project.updated_at)}</span></div>
                 <span className={styles.badge}>{projectStage(project)}</span>
               </a>
@@ -282,7 +282,7 @@ export default function BrahmaOverview({ onNavigate }: Props) {
         </div>
       </div>
 
-      <div className={styles.sectionHeading}>
+      <div className={`${styles.sectionHeading} mSectionHeading`}>
         <div>
           <span className={styles.eyebrow}>YOUR BRAHMA WORKSPACE</span>
           <h2>Every tool has one clear job</h2>
@@ -290,14 +290,14 @@ export default function BrahmaOverview({ onNavigate }: Props) {
         </div>
       </div>
 
-      <div className={styles.quickGrid}>
-        <div className={styles.actionCard}><span className={styles.cardIcon}>▶</span><span className={styles.eyebrow}>MANAGE</span><h3>Your published videos</h3><p>Review uploads, visibility, engagement and individual video performance.</p><button type="button" className={styles.textButton} onClick={() => navigate("videos")}>Open Videos →</button></div>
-        <div className={styles.actionCard}><span className={styles.cardIcon}>↗</span><span className={styles.eyebrow}>DISCOVER</span><h3>What is trending now</h3><p>Find global, regional and niche topics with live market momentum.</p><button type="button" className={styles.textButton} onClick={() => navigate("trends")}>Open Trends →</button></div>
-        <div className={styles.actionCard}><span className={styles.cardIcon}>↑</span><span className={styles.eyebrow}>DECIDE</span><h3>What your channel should make</h3><p>Turn market signals and channel history into ranked opportunities.</p><button type="button" className={styles.textButton} onClick={() => navigate("growth")}>Open Growth →</button></div>
-        <div className={styles.actionCard}><span className={styles.cardIcon}>✦</span><span className={styles.eyebrow}>CREATE</span><h3>Produce the complete video</h3><p>Build script, scenes, voice, visuals, music, render and publishing assets.</p><button type="button" className={styles.textButton} onClick={() => navigate("ai-studio")}>Open AI Studio →</button></div>
-        <div className={styles.actionCard}><span className={styles.cardIcon}>⌕</span><span className={styles.eyebrow}>RESEARCH</span><h3>Explore YouTube deeply</h3><p>Search, watch, save and turn useful YouTube references into projects.</p><button type="button" className={styles.textButton} onClick={() => navigate("comments")}>Open Video Explorer →</button></div>
-        <div className={styles.actionCard}><span className={styles.cardIcon}>▥</span><span className={styles.eyebrow}>MEASURE</span><h3>Understand channel results</h3><p>Study reach, audience, content performance and monetization reports.</p><button type="button" className={styles.textButton} onClick={() => navigate("analytics")}>Open Analytics →</button></div>
-        <div className={styles.actionCard}><span className={styles.cardIcon}>◈</span><span className={styles.eyebrow}>POWER</span><h3>Manage AI connections</h3><p>Connect providers and review which services currently power Brahma.</p><button type="button" className={styles.textButton} onClick={() => navigate("providers")}>Open AI Providers →</button></div>
+      <div className={`${styles.quickGrid} mQuickGrid`}>
+        <div className={`${styles.actionCard} mActionCard`}><span className={styles.cardIcon}>▶</span><span className={styles.eyebrow}>MANAGE</span><h3>Your published videos</h3><p>Review uploads, visibility, engagement and individual video performance.</p><button type="button" className={styles.textButton} onClick={() => navigate("videos")}>Open Videos →</button></div>
+        <div className={`${styles.actionCard} mActionCard`}><span className={styles.cardIcon}>↗</span><span className={styles.eyebrow}>DISCOVER</span><h3>What is trending now</h3><p>Find global, regional and niche topics with live market momentum.</p><button type="button" className={styles.textButton} onClick={() => navigate("trends")}>Open Trends →</button></div>
+        <div className={`${styles.actionCard} mActionCard`}><span className={styles.cardIcon}>↑</span><span className={styles.eyebrow}>DECIDE</span><h3>What your channel should make</h3><p>Turn market signals and channel history into ranked opportunities.</p><button type="button" className={styles.textButton} onClick={() => navigate("growth")}>Open Growth →</button></div>
+        <div className={`${styles.actionCard} mActionCard`}><span className={styles.cardIcon}>✦</span><span className={styles.eyebrow}>CREATE</span><h3>Produce the complete video</h3><p>Build script, scenes, voice, visuals, music, render and publishing assets.</p><button type="button" className={styles.textButton} onClick={() => navigate("ai-studio")}>Open AI Studio →</button></div>
+        <div className={`${styles.actionCard} mActionCard`}><span className={styles.cardIcon}>⌕</span><span className={styles.eyebrow}>RESEARCH</span><h3>Explore YouTube deeply</h3><p>Search, watch, save and turn useful YouTube references into projects.</p><button type="button" className={styles.textButton} onClick={() => navigate("comments")}>Open Video Explorer →</button></div>
+        <div className={`${styles.actionCard} mActionCard`}><span className={styles.cardIcon}>▥</span><span className={styles.eyebrow}>MEASURE</span><h3>Understand channel results</h3><p>Study reach, audience, content performance and monetization reports.</p><button type="button" className={styles.textButton} onClick={() => navigate("analytics")}>Open Analytics →</button></div>
+        <div className={`${styles.actionCard} mActionCard`}><span className={styles.cardIcon}>◈</span><span className={styles.eyebrow}>POWER</span><h3>Manage AI connections</h3><p>Connect providers and review which services currently power Brahma.</p><button type="button" className={styles.textButton} onClick={() => navigate("providers")}>Open AI Providers →</button></div>
       </div>
 
       {analytics?.dataThrough && <p className={styles.muted}><strong>LIVE</strong> channel totals refresh every minute while this page is visible. <strong>PROCESSED</strong> watch-time, audience and revenue data is available through {new Date(`${analytics.dataThrough}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.</p>}

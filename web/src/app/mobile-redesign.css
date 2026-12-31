@@ -75,10 +75,10 @@ body:has(.workspaceLoading) .brahmaThemeFloating { display: none; }
     --m-gap: 12px;
     --m-radius: 18px;
     --m-radius-sm: 14px;
-    --m-title: 21px;
-    --m-section: 17px;
-    --m-card-title: 15px;
-    --m-body: 13.5px;
+    --m-title: 18px;
+    --m-section: 16px;
+    --m-card-title: 14.5px;
+    --m-body: 13px;
     --m-caption: 12px;
     --m-eyebrow: 11px;
   }
@@ -469,5 +469,135 @@ body:has(.workspaceLoading) .brahmaThemeFloating { display: none; }
   }
   html[data-brahma-theme="dark"] body .mobileTabBar button.active .mobileTabAvatar {
     box-shadow: 0 0 0 2px #0d1425, 0 0 0 4px #818cf8;
+  }
+
+  /* =========================================================
+     Real-app structure (Instagram / YouTube / GitHub mobile):
+     compact headers, no giant heroes, grids + rails + rows
+     instead of one big card stacked under another.
+  ========================================================= */
+  /* Greeting topbar: one compact line, app already has a top bar */
+  html body .mainContent .topbar { margin: 0 0 10px; }
+  html body .mainContent .topbar .eyebrow { display: none; }
+  html body .mainContent .topbar h1 {
+    font-size: 16px !important; font-weight: 750;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  html body .mainContent .activePlatformContext { font-size: 12px; margin-top: 1px; }
+
+  /* Inside-page heroes become compact section headers, not banners */
+  html body .mainContent .brahmaPageHero {
+    padding: 4px 0 10px !important;
+    margin-bottom: 10px;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    color: var(--text) !important;
+  }
+  html body .mainContent .brahmaPageHero h1,
+  html body .mainContent .brahmaPageHero h2 {
+    font-size: 18px !important; margin: 3px 0 4px; line-height: 1.3;
+  }
+  html body .mainContent .brahmaPageHero p {
+    font-size: 12.5px; line-height: 1.45; color: var(--muted) !important; opacity: 1 !important;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  html body .mainContent .brahmaPageHero :where(span, strong, small) { color: inherit; }
+  html body .mainContent .mHeroActions { margin-top: 8px; }
+
+  /* Section headers: title left, action right, no paragraph block */
+  html body .mainContent :where(.sectionHeading, .mSectionHeading, .mPanelHeader) {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    margin: 18px 0 10px;
+  }
+  html body .mainContent :where(.sectionHeading, .mSectionHeading) p { display: none; }
+  html body .mainContent :where(.sectionHeading, .mSectionHeading, .mPanelHeader) h2,
+  html body .mainContent :where(.sectionHeading, .mSectionHeading, .mPanelHeader) h3 {
+    font-size: 16px !important; margin: 2px 0 0;
+  }
+
+  /* Home: 2-col stat tiles like GitHub profile stats */
+  html body .mainContent .mStats {
+    display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px; margin-bottom: 12px;
+  }
+  html body .mainContent .mStat {
+    padding: 12px 14px !important; border-radius: 16px !important;
+    background: var(--surface) !important; border: 1px solid var(--border) !important;
+    color: var(--text) !important; min-width: 0;
+  }
+  html body .mainContent .mStat span { font-size: 11px; color: var(--muted) !important; }
+  html body .mainContent .mStat strong { display: block; font-size: 20px !important; line-height: 1.2; margin: 2px 0; color: var(--text) !important; }
+  html body .mainContent .mStat small { font-size: 11px; color: var(--muted) !important; }
+  html body .mainContent .mNotice { padding: 13px 14px !important; border-radius: 16px !important; margin-bottom: 12px; }
+  html body .mainContent .mNotice h3 { font-size: 14.5px !important; margin: 2px 0 4px; }
+  html body .mainContent .mNotice p { font-size: 12.5px; }
+
+  /* Home panels: flat sections, compact rows (icon/title/meta pattern) */
+  html body .mainContent .mHomeGrid { display: grid; gap: 4px; }
+  html body .mainContent .mPanel {
+    padding: 0 0 6px !important; background: transparent !important;
+    border: 0 !important; box-shadow: none !important; color: var(--text) !important;
+  }
+  html body .mainContent .mRowList { display: grid; }
+  html body .mainContent .mRowItem {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    min-height: 52px; padding: 10px 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  html body .mainContent .mRowItem strong {
+    display: block; font-size: 13.5px; line-height: 1.35;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62vw;
+  }
+  html body .mainContent .mRowItem span { font-size: 11.5px; color: var(--muted); }
+  html body .mainContent .mWorkflowSteps {
+    display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  }
+  html body .mainContent .mWorkflowSteps > div {
+    padding: 11px 12px; border-radius: 14px;
+    background: var(--surface) !important; border: 1px solid var(--border) !important;
+    color: var(--text) !important; min-width: 0;
+  }
+  html body .mainContent .mWorkflowSteps strong { font-size: 13px; }
+  html body .mainContent .mWorkflowSteps small { font-size: 11px; color: var(--muted) !important; line-height: 1.4; }
+
+  /* Home quick actions: 2-col app-launcher tiles, no essay text */
+  html body .mainContent .mQuickGrid {
+    display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  }
+  html body .mainContent .mActionCard {
+    padding: 14px !important; border-radius: 16px !important; min-width: 0;
+    background: var(--surface) !important; border: 1px solid var(--border) !important;
+    color: var(--text) !important; box-shadow: none !important;
+  }
+  html body .mainContent .mActionCard p,
+  html body .mainContent .mActionCard .eyebrow,
+  html body .mainContent .mActionCard [class*="eyebrow"] { display: none !important; }
+  html body .mainContent .mActionCard h3 { font-size: 13.5px !important; line-height: 1.35; margin: 8px 0 6px; }
+  html body .mainContent .mActionCard button { font-size: 12px; min-height: 32px; padding: 0; }
+
+  /* Generic stat/metric grids: 2 columns, never one tall stack */
+  html body .mainContent :where(.mobileStatsGrid, .mobileStackGrid, .learningAttentionGrid) {
+    display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important;
+  }
+  html body .mainContent .statsGrid { flex-wrap: wrap; overflow-x: visible; }
+  html body .mainContent .statsGrid .statCard { flex: 1 1 44%; }
+  html body .mainContent .statCard strong { font-size: 19px !important; }
+  html body .mainContent .youtubeComingSoon { padding: 16px 14px; }
+  html body .mainContent .youtubeComingSoon h3 { font-size: 16px !important; }
+
+  /* Trend/Studio cards: feed density, meta as 2-col mini grid */
+  html body .mainContent .draftCard { padding: 12px !important; border-radius: 16px !important; }
+  html body .mainContent .commentBox {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 14px; padding: 11px 12px; font-size: 12px; line-height: 1.5;
+    border-radius: 12px;
+  }
+  html body .mainContent .trendScopePanel { padding: 12px !important; border-radius: 16px !important; margin-bottom: 12px; }
+
+  /* Long descriptive paragraphs inside cards: clamp, apps don't essay */
+  html body .mainContent :where(.draftCard, .postCard, .networkCard) p {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   }
 }
