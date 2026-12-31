@@ -270,7 +270,7 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
       : 0;
 
   return (
-    <section className={`contentSection ${styles.shell}`}>
+    <section className={`contentSection mSettings ${styles.shell}`}>
       <div className={`${styles.hero} brahmaPageHero`}>
         <div>
           <span className={styles.eyebrow}>WORKSPACE SETTINGS</span>
@@ -285,71 +285,72 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
 
       <AccountSettingsPanel />
 
-      <div className={styles.grid} aria-busy={loading}>
-        <div className={styles.panel}>
+      <div className={`${styles.grid} mSettingsGrid`} aria-busy={loading}>
+        <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>STARTUP & NAVIGATION</span>
           <h2>Opening behavior</h2>
           <p className={styles.description}>Choose where the workspace opens. Last-tab memory is temporary to this browser session.</p>
-          <div className={styles.settingList}>
-            <label className={styles.setting}>
+          <div className={`${styles.settingList} mSettingList`}>
+            <label className={`${styles.setting} mSettingRow`}>
               <div><strong>Default start page</strong><span>Used when no remembered tab is available.</span></div>
               <select className={styles.select} value={draft.startTab} disabled={loading} onChange={(event) => setDraft((current) => ({ ...current, startTab: event.target.value as WorkspaceTab }))}>
                 {START_TABS.map((tab) => <option value={tab.value} key={tab.value}>{tab.label}</option>)}
               </select>
             </label>
-            <div className={styles.setting}>
+            <div className={`${styles.setting} mSettingRow`}>
               <div><strong>Remember the last open tab</strong><span>Restore it after refresh; closing the browser clears the temporary position.</span></div>
               <button type="button" className={`${styles.toggle} ${draft.rememberLastTab ? styles.toggleOn : ""}`} role="switch" aria-checked={draft.rememberLastTab} aria-label="Remember the last open tab" disabled={loading} onClick={() => setDraft((current) => ({ ...current, rememberLastTab: !current.rememberLastTab }))} />
             </div>
           </div>
         </div>
 
-        <div className={styles.panel}>
+        <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>APPEARANCE</span>
           <h2>Interface preferences</h2>
           <p className={styles.description}>These choices apply immediately and are synced to your account after saving.</p>
-          <div className={styles.settingList}>
-            <div className={styles.setting}>
+          <div className={`${styles.settingList} mSettingList`}>
+            <div className={`${styles.setting} mSettingRow`}>
               <div><strong>Theme</strong><span>Light or dark appearance. Applies instantly on this device.</span></div>
               <ThemeToggle />
             </div>
-            <label className={styles.setting}>
+            <label className={`${styles.setting} mSettingRow`}>
               <div><strong>Content density</strong><span>Compact mode reduces spacing without removing information.</span></div>
               <select className={styles.select} value={draft.density} disabled={loading} onChange={(event) => setDraft((current) => ({ ...current, density: event.target.value === "compact" ? "compact" : "comfortable" }))}>
                 <option value="comfortable">Comfortable</option>
                 <option value="compact">Compact</option>
               </select>
             </label>
-            <div className={styles.setting}>
+            <div className={`${styles.setting} mSettingRow`}>
               <div><strong>Reduce motion</strong><span>Minimizes interface animation and smooth scrolling.</span></div>
               <button type="button" className={`${styles.toggle} ${draft.reduceMotion ? styles.toggleOn : ""}`} role="switch" aria-checked={draft.reduceMotion} aria-label="Reduce interface motion" disabled={loading} onClick={() => setDraft((current) => ({ ...current, reduceMotion: !current.reduceMotion }))} />
             </div>
           </div>
         </div>
 
-        <div className={styles.panel}>
+        <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>SAFETY</span>
           <h2>Protected actions</h2>
           <p className={styles.description}>Core safeguards are visible here but cannot be weakened accidentally.</p>
-          <div className={styles.settingList}>
-            <div className={styles.setting}><div><strong>Human publishing approval</strong><span>Every YouTube publish action requires explicit confirmation.</span></div><span className={styles.locked}>Always required</span></div>
-            <div className={styles.setting}><div><strong>Automatic publishing</strong><span>Brahma never publishes generated work silently.</span></div><span className={styles.locked}>Disabled</span></div>
-            <div className={styles.setting}><div><strong>Temporary production media</strong><span>Generated voice, visuals and render files follow the existing 48-hour cleanup policy.</span></div><span className={styles.locked}>48-hour retention</span></div>
+          <div className={`${styles.settingList} mSettingList`}>
+            <div className={`${styles.setting} mSettingRow`}><div><strong>Human publishing approval</strong><span>Every YouTube publish action requires explicit confirmation.</span></div><span className={styles.locked}>Always required</span></div>
+            <div className={`${styles.setting} mSettingRow`}><div><strong>Automatic publishing</strong><span>Brahma never publishes generated work silently.</span></div><span className={styles.locked}>Disabled</span></div>
+            <div className={`${styles.setting} mSettingRow`}><div><strong>Temporary production media</strong><span>Generated voice, visuals and render files follow the existing 48-hour cleanup policy.</span></div><span className={styles.locked}>48-hour retention</span></div>
           </div>
         </div>
 
-        <div className={styles.panel}>
+        <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>CONNECTIONS</span>
           <h2>Manage dedicated controls</h2>
           <p className={styles.description}>Credentials are intentionally not duplicated in Settings.</p>
-          <div className={styles.settingList}>
-            <div className={styles.setting}><div><strong>AI providers</strong><span>Keys, connection status, usage and fallback controls.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("providers")}>Open Providers →</button></div>
-            <div className={styles.setting}><div><strong>YouTube reporting</strong><span>Connection health and channel reports are available in Analytics.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("analytics")}>Open Analytics →</button></div>
+          <div className={`${styles.settingList} mSettingList`}>
+            <div className={`${styles.setting} mSettingRow`}><div><strong>AI providers</strong><span>Keys, connection status, usage and fallback controls.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("providers")}>Open Providers →</button></div>
+            <div className={`${styles.setting} mSettingRow`}><div><strong>AI Controls</strong><span>Choose which provider handles each task.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("provider-controls")}>Open AI Controls →</button></div>
+            <div className={`${styles.setting} mSettingRow`}><div><strong>YouTube reporting</strong><span>Connection health and channel reports are available in Analytics.</span></div><button type="button" className={styles.secondary} onClick={() => navigate("analytics")}>Open Analytics →</button></div>
           </div>
         </div>
       </div>
 
-      <div className={styles.dangerPanel}>
+      <div className={`${styles.dangerPanel} mSettingsPanel mDangerPanel`}>
         <span className={styles.eyebrow}>STORAGE & DATA</span>
         <h2>Browser storage controls</h2>
         <p className={styles.description}>These controls only remove browser data for the signed-in workspace. Other Brahma accounts on this device, connected services, published videos and cloud-saved projects remain safe.</p>
@@ -369,16 +370,16 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           </div>
         </div>
 
-        <div className={styles.dangerRow}>
+        <div className={`${styles.dangerRow} mSettingRow mDangerRow`}>
           <div><strong>Temporary app cache</strong><p className={styles.note}>Removes temporary app files from this device. Your account, saved items and projects remain safe.</p></div>
           {confirmAction === "cache" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearTemporaryCache()}>{storageBusy ? "Clearing…" : "Confirm clear"}</button></div> : <button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction("cache")}>Clear cache</button>}
         </div>
 
-        <div className={styles.dangerRow}>
+        <div className={`${styles.dangerRow} mSettingRow mDangerRow`}>
           <div><strong>Explorer saved items and watch history</strong><p className={styles.note}>Removes locally saved videos, playlists, custom names and watch history.</p></div>
           {confirmAction === "explorer" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearExplorerData()}>Confirm clear</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("explorer")}>Clear Explorer data</button>}
         </div>
-        <div className={styles.dangerRow}>
+        <div className={`${styles.dangerRow} mSettingRow mDangerRow`}>
           <div><strong>Temporary session state</strong><p className={styles.note}>Clears current searches, open panels and temporary playback positions.</p></div>
           {confirmAction === "session" ? <div className={styles.actions}><button type="button" className={styles.secondary} disabled={storageBusy} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={styles.danger} disabled={storageBusy} onClick={() => void clearSessionData()}>Confirm clear</button></div> : <button type="button" className={styles.danger} disabled={storageBusy} onClick={() => setConfirmAction("session")}>Clear session</button>}
         </div>
@@ -397,7 +398,19 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
         </div>
       </div>
 
-      <div className={styles.legalPanel}>
+      <div className={`${styles.legalPanel} mSettingsPanel mLegalPanel`}>
+        <div>
+          <span className={styles.eyebrow}>ABOUT</span>
+          <h2>Brahma</h2>
+          <p className={styles.description}>AI YouTube creation workspace. Your projects, providers and channel tools in one place.</p>
+        </div>
+        <div className={styles.legalLinks}>
+          <button type="button" className={styles.secondary} onClick={() => navigate("help-support")}>Help &amp; Support</button>
+          <button type="button" className={styles.secondary} onClick={() => navigate("overview")}>Back to Home</button>
+        </div>
+      </div>
+
+      <div className={`${styles.legalPanel} mSettingsPanel mLegalPanel`}>
         <div>
           <span className={styles.eyebrow}>LEGAL & POLICIES</span>
           <h2>Transparency matters</h2>

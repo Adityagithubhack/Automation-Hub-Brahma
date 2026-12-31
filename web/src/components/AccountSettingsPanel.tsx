@@ -450,7 +450,7 @@ export default function AccountSettingsPanel() {
   }
 
   return (
-    <section className={styles.shell} aria-busy={loading}>
+    <section className={`${styles.shell} mAccountSettings`} aria-busy={loading}>
       <div className={styles.heading}>
         <div>
           <span className={styles.eyebrow}>ACCOUNT & IDENTITY</span>
@@ -465,7 +465,7 @@ export default function AccountSettingsPanel() {
       {error && <div className={styles.error} role="alert">{error}</div>}
       {message && <div className={styles.success} role="status">{message}</div>}
 
-      <div className={styles.identityCard}>
+      <div className={`${styles.identityCard} mIdentityCard`}>
         <div className={styles.avatar}>
           {
             avatarUrl ? (
@@ -504,8 +504,8 @@ export default function AccountSettingsPanel() {
         </div>
       </div>
 
-      <div className={styles.grid}>
-        <div className={styles.panel}>
+      <div className={`${styles.grid} mSettingsGrid`}>
+        <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>PUBLIC PROFILE</span>
           <h3>Personal details</h3>
           <p className={styles.description}>Your username is globally unique across Brahma.</p>
@@ -534,7 +534,7 @@ export default function AccountSettingsPanel() {
           </div>
         </div>
 
-        <div className={styles.panel}>
+        <div className={`${styles.panel} mSettingsPanel`}>
           <span className={styles.eyebrow}>PRIMARY EMAIL</span>
           <h3>Email address</h3>
           <p className={styles.description}>
