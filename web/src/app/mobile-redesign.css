@@ -1457,3 +1457,142 @@ body.vePseudoActive .vePlayerTools button { color: #fff !important; }
   html body .mainContent .veVideoGrid img,
   html body .mainContent .studioProjectCard img { border-radius: 14px !important; }
 }
+
+/* =========================================================
+   Mobile v9 (31 Dec 20:39 screenshots): v8 lost the cascade.
+   The dark safety net (html[data-theme] body .mainContent
+   :where(.contentSection)) outranks v8's :where() wrapper
+   rule, so every page still sat in a square surface panel;
+   globals' .brahmaPageHero.brahmaPageHero h2 white also
+   nearly tied the heading colour. Repeated-class selectors
+   below win outright. Audited: Home, Trends, Create,
+   Explorer, Videos, Growth, Analytics, Providers,
+   AI Controls, Settings, Help — all share these wrappers.
+========================================================= */
+@media (max-width: 820px) {
+  /* Page wrappers truly flat: no square panel, either theme */
+  html body .mainContent .contentSection.contentSection.contentSection,
+  html body .mainContent .platformWorkspace.platformWorkspace.platformWorkspace,
+  html body .mainContent .ca-shell.ca-shell.ca-shell,
+  html body .mainContent .mSettings.mSettings.mSettings,
+  html body .mainContent .trendScopePanel.trendScopePanel.trendScopePanel,
+  html body .mainContent .mFlatSection.mFlatSection.mFlatSection,
+  html body .mainContent .mDangerPanel.mDangerPanel.mDangerPanel,
+  html body .mainContent .mLegalPanel.mLegalPanel.mLegalPanel,
+  html body .mainContent .mProjectsBox.mProjectsBox.mProjectsBox {
+    background: transparent !important;
+    background-image: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding-inline: 0 !important;
+  }
+  html body .mainContent .trendScopePanel.trendScopePanel.trendScopePanel,
+  html body .mainContent .mFlatSection.mFlatSection.mFlatSection {
+    border-bottom: 1px solid var(--border) !important;
+    padding-bottom: 14px !important;
+  }
+  /* Settings grouped panels flat; account panels stay real cards */
+  html body .mainContent .mSettingsPanel.mSettingsPanel.mSettingsPanel {
+    background: transparent !important;
+    background-image: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  html body .mainContent .mAccountSettings .mSettingsPanel.mSettingsPanel.mSettingsPanel,
+  html body .mainContent .mAccountSettings [class*="securityPanel"] {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 18px !important;
+    padding: 16px !important;
+  }
+
+  /* Hero banner flattened: no gradient slab, no deco circle */
+  html body .mainContent .brahmaPageHero.brahmaPageHero.brahmaPageHero {
+    background: transparent !important;
+    background-image: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    min-height: 0 !important;
+    padding: 2px 0 10px !important;
+    margin-bottom: 14px !important;
+    color: var(--text) !important;
+    overflow: visible !important;
+  }
+  html body .mainContent .brahmaPageHero.brahmaPageHero.brahmaPageHero::after {
+    display: none !important;
+  }
+  /* Explorer search hero stays a rounded inset card */
+  html body .mainContent .veHero.veHero.veHero {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 20px !important;
+    padding: 16px !important;
+    box-shadow: 0 2px 14px rgba(0, 0, 0, .18) !important;
+  }
+
+  /* Main heading: clearly distinct indigo, theme-matching */
+  html body .mainContent .brahmaPageHero.brahmaPageHero h1,
+  html body .mainContent .brahmaPageHero.brahmaPageHero h2,
+  html body .mainContent .pageIntro.pageIntro h1,
+  html body .mainContent .pageIntro.pageIntro h2,
+  html body .mainContent .videoAnalyticsHero.videoAnalyticsHero h1,
+  html body .mainContent .videoAnalyticsHero.videoAnalyticsHero h2,
+  html body .mainContent .mSettings .brahmaPageHero h1 {
+    font-size: 20px !important;
+    font-weight: 800 !important;
+    line-height: 1.28 !important;
+    letter-spacing: -.02em !important;
+    color: #4338ca !important;
+    margin: 0 0 6px !important;
+    padding-bottom: 9px;
+    background-image: linear-gradient(90deg, #6366f1, #8b5cf6);
+    background-repeat: no-repeat;
+    background-size: 30px 3px;
+    background-position: 0 100%;
+  }
+  html[data-brahma-theme="dark"] body .mainContent .brahmaPageHero.brahmaPageHero h1,
+  html[data-brahma-theme="dark"] body .mainContent .brahmaPageHero.brahmaPageHero h2,
+  html[data-brahma-theme="dark"] body .mainContent .pageIntro.pageIntro h1,
+  html[data-brahma-theme="dark"] body .mainContent .pageIntro.pageIntro h2,
+  html[data-brahma-theme="dark"] body .mainContent .videoAnalyticsHero.videoAnalyticsHero h1,
+  html[data-brahma-theme="dark"] body .mainContent .videoAnalyticsHero.videoAnalyticsHero h2,
+  html[data-brahma-theme="dark"] body .mainContent .mSettings .brahmaPageHero h1 {
+    color: #818cf8 !important;
+  }
+  /* Section headings stay plain white/dark, smaller */
+  html body .mainContent h2 { color: var(--text); }
+  html body .mainContent .brahmaPageHero.brahmaPageHero p { color: var(--muted) !important; }
+
+  /* Chip/project rails contained inside page padding, no bleed */
+  html body .mainContent .mLibraryChips.mLibraryChips,
+  html body .mainContent .studioProjectRail.studioProjectRail,
+  html body .mainContent .ca-tabs.ca-tabs,
+  html body .mainContent .analyticsTabs.analyticsTabs,
+  html body .mainContent .growthViewTabs.growthViewTabs,
+  html body .mainContent .veCategoryRail.veCategoryRail,
+  html body .mainContent .trendScopeButtons.trendScopeButtons {
+    margin-inline: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-right: 2px;
+  }
+  html body .mainContent .studioProjectRail.studioProjectRail {
+    padding: 12px 2px 8px !important;
+  }
+  html body .mainContent .mLibraryChips.mLibraryChips { padding: 2px !important; }
+
+  /* Every real card smooth-rounded, nothing square anywhere */
+  html body .mainContent :where(
+    [class*="Panel"], [class*="panel"], [class*="Card"], [class*="card"]
+  ):not(.contentSection):not(.trendScopePanel):not(.mFlatSection) {
+    border-radius: 18px !important;
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+  html body .mainContent :where(img, video, iframe) { max-width: 100%; }
+}
