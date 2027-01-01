@@ -43,6 +43,7 @@ The heavy work — voiceover generation and final video rendering with FFmpeg �
 - Trend Score ranking with momentum, freshness, engagement and competition signals
 - Top 5% opportunity detection with hook/title ideas and a content angle per trend
 - One click from any trend into AI Studio
+- Personalised "For you" scope by default, based on your own channel's country and topic
 
 ### AI Studio
 
@@ -59,11 +60,11 @@ The heavy work — voiceover generation and final video rendering with FFmpeg �
 
 ### Video Explorer
 
-- Search YouTube or paste a link: videos, Shorts, playlists and channels
-- Filters for upload date, type, duration, features, license, captions, live, definition and dimension
-- In-app player with play/pause, mute, fullscreen, loop, captions, player lock and sleep timer
-- Home feed, Shorts row and category chips; channel pages
-- Save videos, Shorts and playlists to a library with custom names and searchable watch history
+- Search YouTube or paste a link: videos, Shorts, playlists and channels, with filters for upload date, type, duration and more
+- Full-screen swipeable Shorts feed with a custom feed you describe in your own words, Auto next, and persistent seen-memory so Shorts and videos do not repeat unless the supply is exhausted
+- In-app player with speed (0.25x–2x) and quality controls, fullscreen, share-sheet sharing, timestamp notes, resume half-watched, playlist queue and related autoplay
+- Floating miniplayer that keeps playing while you move between tabs inside Brahma
+- Home, Saved, History, Notes and Channels tabs; save videos and playlists with custom names, rename and reorder playlists, follow favourite channels, and searchable watch history with search-history chips
 
 ### Channel, Analytics & Growth
 
@@ -83,7 +84,11 @@ The heavy work — voiceover generation and final video rendering with FFmpeg �
 ### Accounts & Interface
 
 - Email/password and Google login, OTP password recovery, onboarding, Cloudflare Turnstile on sign-in with clear retry messaging
-- App-style mobile design (compact top bar, bottom tab navigation) that activates automatically on small screens; desktop layout unchanged
+- Separate app-style mobile interface (Home, Trends, centre Create, Explorer and More) with a dynamic per-account header; desktop layout unchanged
+- Installable as a PWA on iPhone and Android for a full-screen, app-like experience
+- Dark mode by default with a floating light/dark toggle on every page; your choice is remembered
+- App-wide motion: spring button presses, tab bounce, chip pop, sheet slide-up, card lift, thumbnail zoom and staggered lists, with reduced-motion respected
+- "How to use" guide with step-by-step cards, plus detailed Terms and Privacy pages
 - Dashboard tabs: Overview, AI Providers, Videos, Trends, AI Studio, Growth, Video Explorer, Analytics, AI Controls, Settings, Help & Support
 
 ## System Architecture
@@ -223,4 +228,4 @@ The full pipeline — discovery, script, visuals, voice, music, thumbnail, rende
 
 ## License
 
-No open-source license is currently provided. The source code is publicly available for portfolio review; reuse, redistribution, and commercial use require permission from the author.
+MIT — see [LICENSE](LICENSE).
