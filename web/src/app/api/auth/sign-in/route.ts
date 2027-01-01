@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 
+import {
+  clientIpFromHeaders,
+  sendLoginAlertEmail,
+} from "@/lib/login-alert-email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -79,6 +83,14 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    // Security alert: never blocks or fails the sign-in itself.
+    await sendLoginAlertEmail({
+      to: email,
+      method: "password",
+      userAgent: request.headers.get("user-agent"),
+      ip: clientIpFromHeaders(request.headers),
+    });
 
     return NextResponse.json(
       { success: true },

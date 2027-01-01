@@ -52,3 +52,10 @@ notification is already on — that is the email that prompted this folder.
   paid plan) unlocks editing.
 - After saving, send a test: change a test account's password and confirm
   the email arrives with the Reset button and support address.
+- The "New sign-in to your Brahma account" login alert is not a
+  Supabase template (Supabase has no login-notification email). The
+  app sends it itself after a successful password or Google/Facebook
+  sign-in, from `web/src/lib/login-alert-email.ts`. It needs
+  `BRAHMA_SMTP_USER` and `BRAHMA_SMTP_PASS` (the sending mailbox's app
+  password) set in Vercel production; until then it is skipped
+  quietly and sign-in is unaffected.
