@@ -19,7 +19,7 @@ keep the subject shown, and save.
 | Change email address | `change-email.html` | Confirm your new email for Brahma |
 | Reset password | `reset-password.html` | Reset your Brahma password |
 | Reauthentication | `reauthentication.html` | Confirm it is you |
-| Password changed (security notification) | `password-changed.html` | Your password was changed |
+| Password changed (security notification) | `password-changed.html` | See the subject line at the top of the file — it switches between the welcome and password-changed versions |
 | Email address changed (security notification) | `email-changed.html` | Your email address was changed |
 
 Security notifications only send when switched on for the project
@@ -36,6 +36,17 @@ notification is already on — that is the email that prompted this folder.
 - Security notifications have no action link of their own, so
   `password-changed.html` and `email-changed.html` link to Brahma's
   forgot-password page and to support at automationhubbrahma@gmail.com.
+- First-time password setup during onboarding triggers the same
+  password-changed notification as a real password change. Onboarding
+  marks it first with `user_metadata.brahma_first_password = "yes"`
+  (cleared after setup), and `password-changed.html` uses
+  `{{ .Data.brahma_first_password }}` to send new users the welcome
+  version ("Welcome to Brahma — your account is ready") while later
+  real changes keep the security version. The subject line switches
+  the same way; paste it exactly as written at the top of the file.
+  The Brahma logo in the email body is the live app icon; the round
+  sender picture next to the email in Gmail is chosen by Google and
+  cannot be set from the template.
 - If the dashboard editor is locked, the project is on the built-in email
   service with template editing restricted; setting up custom SMTP (or a
   paid plan) unlocks editing.
