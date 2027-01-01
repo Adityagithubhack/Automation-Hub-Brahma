@@ -1,6 +1,6 @@
 /* Brahma service worker: installable PWA shell.
    Network-first so users always get the latest app; cache only as offline fallback for static assets. */
-const CACHE = "brahma-v1";
+const CACHE = "brahma-v2";
 const CORE = ["/icons/icon-192.png", "/icons/icon-512.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
