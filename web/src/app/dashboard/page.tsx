@@ -3090,6 +3090,47 @@ export default function Home() {
       window.removeEventListener("brahma-profile-updated", syncProfile);
   }, []);
 
+  // Re-check provider coverage after any connect / disconnect / on-off
+  // change so the workspace unlocks immediately, without a page reload.
+  async function refreshProviderGate() {
+    try {
+      const summaryResponse = await fetch(
+        "/api/ai-providers/summary",
+        { cache: "no-store" }
+      );
+      const summaryData = await summaryResponse.json();
+      if (
+        summaryResponse.ok &&
+        Array.isArray(summaryData.providers)
+      ) {
+        setProviderCoverageOk(
+          requiredCapabilitiesCovered(
+            summaryData.providers.map(
+              (provider: {
+                provider: string;
+                connected?: boolean;
+                isEnabled?: boolean;
+              }) => ({
+                provider: provider.provider,
+                connected: Boolean(provider.connected),
+                isEnabled: provider.isEnabled !== false,
+              })
+            )
+          )
+        );
+      }
+    } catch {
+      // Keep the previous coverage state; the individual provider
+      // loads below still refresh the mandatory-three fallback.
+    }
+    await Promise.all([
+      loadGroqProvider(),
+      loadPollinationsProvider(),
+      loadPexelsProvider(),
+    ]);
+    setProviderGateChecked(true);
+  }
+
   function openRequiredProviderTab(
     tab: "trends" | "ai-studio" | "growth"
   ) {
@@ -3432,6 +3473,13 @@ export default function Home() {
       )
     );
   }, [activeTab, loadExtendedAiProvider]);
+
+  useEffect(() => {
+    if (requiredProvidersConnected) {
+      setProviderGateNotice("");
+      setLockedTab(null);
+    }
+  }, [requiredProvidersConnected]);
 
   useEffect(() => {
     if (!providerGateChecked || requiredProvidersConnected) {
@@ -6113,6 +6161,13 @@ export default function Home() {
             <span aria-hidden="true">?</span>
             Help &amp; Support
           </button>
+          <a
+            className="navItem"
+            href="/youtube/ai-studio/render-workers"
+          >
+            <span aria-hidden="true">▣</span>
+            Desktop render worker
+          </a>
         </div>
 
         <div className="accountSwitcher">
@@ -6235,7 +6290,7 @@ export default function Home() {
             <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("provider-controls"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></span><span className="mobileMoreLabel">AI Controls</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
             <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("settings"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></span><span className="mobileMoreLabel">Settings</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
             <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("how-to-use"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span><span className="mobileMoreLabel">How to use</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
-            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("help-support"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 1 1 12 12.5V14"/><circle cx="12" cy="17" r=".5" fill="currentColor"/></svg></span><span className="mobileMoreLabel">Help &amp; Support</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
+            <button type="button" onClick={() => { setShowMobileMore(false); setActiveTab("help-support"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 1 1 12 12.5V14"/><circle cx="12" cy="17" r=".5" fill="currentColor"/></svg></span><span className="mobileMoreLabel">Help &amp; Support</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button><button type="button" onClick={() => { setShowMobileMore(false); window.location.assign("/youtube/ai-studio/render-workers"); }}><span className="mobileMoreIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><span className="mobileMoreLabel">Desktop render worker</span><span className="mobileMoreChevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>
             <div className="mobileMoreDivider" aria-hidden="true" />
             <YouTubeChannelMenu />
             <div className="mobileMoreDivider" aria-hidden="true" />
@@ -10640,12 +10695,18 @@ export default function Home() {
           </section>
         )}
 
-        {activeTab === "provider-controls" && <ProviderControls />}
+        {activeTab === "provider-controls" && (
+          <ProviderControls
+            onChange={() => {
+              void refreshProviderGate();
+            }}
+          />
+        )}
         {activeTab === "providers" && (
           <section className="platformWorkspace">
             {providerGateNotice && <div className="providerGateNotice" role="alert"><strong>{providerGateNotice}</strong></div>}
             <ProviderHub onControls={() => setActiveTab("provider-controls")} onChange={() => {
-              void Promise.all([loadGroqProvider(), loadPollinationsProvider(), loadPexelsProvider()]);
+              void refreshProviderGate();
             }} />
           </section>
         )}
@@ -14936,20 +14997,10 @@ export default function Home() {
       {showLogoutConfirm && (
         <div className="logoutOverlay">
           <div className="logoutModal">
-            <h3>
-              Log out of{" "}
-              {connectedAccounts.find(
-                (account) => account.platform === "youtube"
-              )?.platform_username || "this channel"}?
-            </h3>
+            <h3>Log out of Brahma?</h3>
 
             <p>
-              You are signing out of Brahma for the active YouTube channel{" "}
-              <strong>
-                {connectedAccounts.find(
-                  (account) => account.platform === "youtube"
-                )?.platform_username || "not connected"}
-              </strong>.
+              You will be signed out of Brahma on this device.
               <br />
               Your saved work and YouTube connection will remain secure.
             </p>
@@ -14968,7 +15019,7 @@ export default function Home() {
                 className="primaryButton"
                 onClick={handleLogout}
               >
-                Confirm
+                Log out
               </button>
             </div>
           </div>

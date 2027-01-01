@@ -115,7 +115,7 @@ function getProviderIssue(provider: Provider) {
   return null;
 }
 
-export default function ProviderControls() {
+export default function ProviderControls({ onChange }: { onChange?: () => void } = {}) {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
@@ -128,7 +128,7 @@ export default function ProviderControls() {
   ); const data = await response.json(); if (!response.ok || !Array.isArray(data.providers)) throw new Error(data.error || "Unable to load controls."); if (!signal?.aborted) setProviders(data.providers); } catch (cause) { if (!signal?.aborted) setError(cause instanceof Error ? cause.message : "Unable to load controls."); } finally { if (!signal?.aborted) setLoading(false); } }, [usageRange]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
-  async function toggle(provider: Provider) { setSaving(provider.provider); setError(""); try { const response = await fetch("/api/ai-providers/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: provider.provider, isEnabled: provider.isEnabled === false }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to update provider."); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update provider."); } finally { setSaving(null); } }
+  async function toggle(provider: Provider) { setSaving(provider.provider); setError(""); try { const response = await fetch("/api/ai-providers/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: provider.provider, isEnabled: provider.isEnabled === false }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to update provider."); await load(); onChange?.(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update provider."); } finally { setSaving(null); } }
   const visible = providers.filter((provider) =>
     provider.connected ||
     ["invalid", "expired", "revoked"].includes((provider.status || "").toLowerCase()) ||
