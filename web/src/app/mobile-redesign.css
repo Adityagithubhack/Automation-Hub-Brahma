@@ -2135,3 +2135,16 @@ html[data-brahma-theme="dark"] body .mainContent .ca-note {
 }
 html[data-brahma-theme="dark"] body .mainContent .ca-bar-track { background: #1e293b; }
 html[data-brahma-theme="dark"] body .mainContent .ca-revenue .ca-metric-card { color: var(--text); }
+
+/* Bottom nav: pinned flush to the screen edge, never floating above it */
+@media (max-width: 820px) {
+  html body .mobileTabBar {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    transform: none !important;
+  }
+}
