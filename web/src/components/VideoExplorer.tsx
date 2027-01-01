@@ -685,6 +685,11 @@ export default function VideoExplorer({
     setReconnectRequired,
   ] = useState(false);
 
+  const [
+    neverConnected,
+    setNeverConnected,
+  ] = useState(false);
+
   const [copied, setCopied] =
     useState(false);
 
@@ -2424,6 +2429,9 @@ export default function VideoExplorer({
           data?.reconnectRequired
         )
       );
+      setNeverConnected(
+        Boolean(data?.neverConnected)
+      );
 
       throw new Error(
         data?.error ??
@@ -2432,6 +2440,7 @@ export default function VideoExplorer({
     }
 
     setReconnectRequired(false);
+    setNeverConnected(false);
 
     return data;
   }
@@ -4259,15 +4268,19 @@ export default function VideoExplorer({
                 marginBottom: "6px",
               }}
             >
-              {reconnectRequired
-                ? "YouTube connection expired"
-                : "Video Explorer error"}
+              {neverConnected
+                ? "Connect your YouTube channel"
+                : reconnectRequired
+                  ? "YouTube connection expired"
+                  : "Video Explorer error"}
             </strong>
 
             <span>
-              {reconnectRequired
-                ? "Reconnect YouTube to continue searching and watching videos."
-                : error}
+              {neverConnected
+                ? "Connect YouTube to start searching and watching videos."
+                : reconnectRequired
+                  ? "Reconnect YouTube to continue searching and watching videos."
+                  : error}
             </span>
 
             {reconnectRequired && (
@@ -4284,7 +4297,9 @@ export default function VideoExplorer({
                     textDecoration: "none",
                   }}
                 >
-                  Reconnect YouTube →
+                  {neverConnected
+                    ? "Connect YouTube →"
+                    : "Reconnect YouTube →"}
                 </a>
               </div>
             )}

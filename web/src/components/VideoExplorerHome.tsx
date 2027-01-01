@@ -222,6 +222,11 @@ export default function VideoExplorerHome({
   ] = useState(false);
 
   const [
+    neverConnected,
+    setNeverConnected,
+  ] = useState(false);
+
+  const [
     homeRefreshKey,
     setHomeRefreshKey,
   ] = useState(0);
@@ -306,6 +311,7 @@ export default function VideoExplorerHome({
         setLoading(true);
         setError("");
         setReconnectRequired(false);
+        setNeverConnected(false);
 
         // Persistent seed: reopening the site walks to a different
         // page of the chart instead of the same first page again.
@@ -349,6 +355,9 @@ export default function VideoExplorerHome({
               data?.reconnectRequired
             )
           );
+          setNeverConnected(
+            Boolean(data?.neverConnected)
+          );
 
           throw new Error(
             data?.error ??
@@ -357,6 +366,7 @@ export default function VideoExplorerHome({
         }
 
         setReconnectRequired(false);
+        setNeverConnected(false);
 
         // Skip videos already shown on earlier visits; keep fetching
         // further pages until enough fresh videos are collected.
@@ -1156,15 +1166,19 @@ export default function VideoExplorerHome({
           }}
         >
           <h3>
-            {reconnectRequired
-              ? "YouTube connection expired"
-              : "Home feed unavailable"}
+            {neverConnected
+              ? "Connect your YouTube channel"
+              : reconnectRequired
+                ? "YouTube connection expired"
+                : "Home feed unavailable"}
           </h3>
 
           <p>
-            {reconnectRequired
-              ? "Reconnect YouTube to refresh your Home feed."
-              : error}
+            {neverConnected
+              ? "Connect YouTube to see your Home feed here."
+              : reconnectRequired
+                ? "Reconnect YouTube to refresh your Home feed."
+                : error}
           </p>
 
           {reconnectRequired && (
@@ -1177,7 +1191,9 @@ export default function VideoExplorerHome({
                 textDecoration: "none",
               }}
             >
-              Reconnect YouTube →
+              {neverConnected
+                ? "Connect YouTube →"
+                : "Reconnect YouTube →"}
             </a>
           )}
         </div>
