@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   capabilityCoverage,
+  missingRequiredCapabilities,
   requiredCapabilitiesCovered,
   validateProviderToggle,
   validateRoutingAssignment,
@@ -117,5 +118,33 @@ test("ElevenLabs required for music but not for unlock", () => {
   assert.match(
     validateProviderToggle(withEleven, "elevenlabs", false, { music: "elevenlabs" }) ?? "",
     /background music is pinned to it/
+  );
+});
+
+test("missing capabilities honour alternatives and on/off", () => {
+  // Groq off but Gemini on: text is covered, nothing missing.
+  assert.deepEqual(
+    missingRequiredCapabilities([
+      state("groq", true, false),
+      state("gemini"),
+      state("pollinations"),
+      state("pexels", true, false),
+      state("pixabay"),
+    ]),
+    []
+  );
+  // Only text connected: image and footage reported, in order.
+  assert.deepEqual(missingRequiredCapabilities([state("gemini")]), [
+    "image",
+    "footage",
+  ]);
+  // Connected but switched off does not count as coverage.
+  assert.deepEqual(
+    missingRequiredCapabilities([
+      state("groq", true, false),
+      state("pollinations"),
+      state("pexels"),
+    ]),
+    ["text"]
   );
 });

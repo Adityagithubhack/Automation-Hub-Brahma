@@ -191,6 +191,16 @@ export function requiredCapabilitiesCovered(
   );
 }
 
+/** Required capabilities with no connected + enabled provider. */
+export function missingRequiredCapabilities(
+  states: ProviderState[]
+): ProviderCapability[] {
+  const coverage = capabilityCoverage(states);
+  return REQUIRED_CAPABILITIES.filter(
+    (capability) => !coverage[capability]
+  );
+}
+
 function alternativesFor(
   states: ProviderState[],
   providerId: ProviderId,

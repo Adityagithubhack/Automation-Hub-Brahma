@@ -1,5 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  CAPABILITY_LABELS,
+  missingRequiredCapabilities,
+  type ProviderCapability,
+} from "@/lib/ai-providers/routing-core";
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({
@@ -47,12 +52,25 @@ export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
   // Password recovery must return JSON to logged-out users, not redirect to /login.
-  // The learning cron has no user session either: it authenticates itself
-  // with CRON_SECRET inside the route, so it must reach the route.
+  // Cron routes have no user session either: they authenticate themselves
+  // with CRON_SECRET inside the route (fail closed when it is unset), so
+  // they must reach the route instead of dying here with a session 401.
+  // Desktop render-worker device calls likewise carry a device credential
+  // the route verifies against its stored hash; only those token calls are
+  // exempt — the session-based device list/pairing-code routes stay gated.
+  const isRenderWorkerDeviceCall =
+    (pathname === "/api/youtube/ai-studio/render-workers/pairing" &&
+      request.method === "PUT") ||
+    (pathname === "/api/youtube/ai-studio/render-workers/devices" &&
+      request.method === "POST") ||
+    pathname === "/api/youtube/ai-studio/render-workers/jobs" ||
+    pathname === "/api/youtube/ai-studio/render-workers/media";
   if (
     pathname === "/api/auth/forgot-password" ||
     pathname === "/api/auth/verify-recovery-otp" ||
-    pathname === "/api/youtube/ai-studio/learning-cron"
+    pathname === "/api/youtube/ai-studio/learning-cron" ||
+    pathname === "/api/cron/media-cleanup" ||
+    isRenderWorkerDeviceCall
   ) {
     return response;
   }
@@ -155,29 +173,38 @@ export async function updateSession(request: NextRequest) {
   }
 
 
-  const protectsRequiredProviders =
+  // Provider gate: only actions that actually spend provider quota are
+  // gated, and coverage follows the same rule the UI shows — one
+  // connected + switched-on provider per required capability, where an
+  // alternative (Gemini for text, Pixabay for footage, ...) counts and a
+  // switched-off provider does not. Reading existing projects, videos and
+  // render status is never gated, so disconnecting a provider cannot lock
+  // a user out of work they already made.
+  const generationPaths = new Set([
+    "/api/youtube/ai-studio/generate",
+    "/api/youtube/ai-studio/generate-script",
+    "/api/youtube/ai-studio/generate-metadata",
+    "/api/youtube/ai-studio/generate-thumbnail",
+    "/api/youtube/ai-studio/generate-voiceover",
+    "/api/youtube/ai-studio/generate-bgm",
+    "/api/youtube/ai-studio/scene-plan",
+    "/api/youtube/ai-studio/resolve-visuals",
+    "/api/youtube/ai-studio/thumbnail",
+  ]);
+  const needsFullCoverage =
+    request.method === "POST" && generationPaths.has(pathname);
+  const needsTextCoverage =
     pathname === "/api/youtube/growth" ||
-    pathname.startsWith("/api/youtube/trends") ||
-    (
-      pathname.startsWith("/api/youtube/ai-studio/") &&
-      pathname !==
-        "/api/youtube/ai-studio/learning-cron"
-    );
+    pathname.startsWith("/api/youtube/trends");
 
-  if (protectsRequiredProviders) {
+  if (needsFullCoverage || needsTextCoverage) {
     const {
       data: providerCredentials,
       error: providerError,
     } = await supabase
       .from("ai_provider_credentials")
-      .select(`
-        provider,
-        credential_type,
-        status,
-        expires_at
-      `)
-      .eq("user_id", user.id)
-      .in("provider", ["groq", "pollinations", "pexels"]);
+      .select("provider, status, expires_at, is_enabled")
+      .eq("user_id", user.id);
 
     if (providerError) {
       console.error(
@@ -188,70 +215,38 @@ export async function updateSession(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Unable to verify AI provider access.",
+            "We could not check your AI provider connections. Please try again.",
           code: "PROVIDER_CHECK_FAILED",
         },
         { status: 503 }
       );
     }
 
-    const groq = providerCredentials?.find(
-      (item) => item.provider === "groq"
+    const states = (providerCredentials ?? []).map((item) => ({
+      provider: item.provider as string,
+      connected:
+        item.status === "connected" &&
+        !(
+          item.expires_at &&
+          new Date(item.expires_at as string).getTime() <= Date.now()
+        ),
+      isEnabled: item.is_enabled !== false,
+    }));
+
+    const needed: ProviderCapability[] = needsFullCoverage
+      ? ["text", "image", "footage"]
+      : ["text"];
+    const missing = missingRequiredCapabilities(states).filter(
+      (capability) => needed.includes(capability)
     );
 
-    const pollinations =
-      providerCredentials?.find(
-        (item) => item.provider === "pollinations"
-      );
-
-    const pexels =
-      providerCredentials?.find(
-        (item) => item.provider === "pexels"
-      );
-
-    const groqConnected =
-      groq?.credential_type === "api_key" &&
-      groq.status === "connected";
-
-    const pollinationsExpired =
-      Boolean(pollinations?.expires_at) &&
-      new Date(
-        pollinations?.expires_at as string
-      ).getTime() <= Date.now();
-
-    const pollinationsConnected =
-      pollinations?.credential_type ===
-        "oauth_token" &&
-      pollinations.status === "connected" &&
-      !pollinationsExpired;
-
-    const pexelsConnected =
-      pexels?.credential_type === "api_key" &&
-      pexels.status === "connected";
-
-    if (
-      !groqConnected ||
-      !pollinationsConnected ||
-      !pexelsConnected
-    ) {
-      const missing: string[] = [];
-
-      if (!groqConnected) {
-        missing.push("groq");
-      }
-
-      if (!pollinationsConnected) {
-        missing.push("pollinations");
-      }
-
-      if (!pexelsConnected) {
-        missing.push("pexels");
-      }
-
+    if (missing.length > 0) {
+      const labels = missing
+        .map((capability) => CAPABILITY_LABELS[capability])
+        .join(", ");
       return NextResponse.json(
         {
-          error:
-            "Connect your personal Groq key, Pollinations account and Pexels key in AI Providers to use this feature.",
+          error: `Connect and turn on a provider for ${labels} in AI Providers to use this feature.`,
           code: "CORE_PROVIDERS_REQUIRED",
           missing,
         },
