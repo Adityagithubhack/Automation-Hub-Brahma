@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
@@ -20,12 +20,71 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [facebookNoticeOpen, setFacebookNoticeOpen] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
 
   const handleCaptchaToken = useCallback((token: string) => {
     setCaptchaToken(token);
+  }, []);
+
+  // Never show raw provider/database error text to users.
+  function friendlyAuthError(
+    raw: string | undefined,
+    fallback: string
+  ): string {
+    const text = (raw ?? "").toLowerCase();
+    if (text.includes("invalid login credentials")) {
+      return "That email or password does not match our records. Please check and try again.";
+    }
+    if (text.includes("email not confirmed")) {
+      return "Please verify your email first, then sign in.";
+    }
+    if (
+      text.includes("otp") ||
+      text.includes("token has expired") ||
+      text.includes("invalid token")
+    ) {
+      return "That code is incorrect or has expired. Please request a new code and try again.";
+    }
+    if (
+      text.includes("rate limit") ||
+      text.includes("too many requests") ||
+      text.includes("over_email_send_rate_limit")
+    ) {
+      return "Too many attempts. Please wait a few minutes and try again.";
+    }
+    if (text.includes("captcha")) {
+      return "Security verification failed. Please complete it again.";
+    }
+    if (
+      text.includes("password") &&
+      (text.includes("weak") || text.includes("short") || text.includes("at least"))
+    ) {
+      return "Please choose a stronger password with at least 8 characters.";
+    }
+    if (text.includes("already registered") || text.includes("already exists")) {
+      return "An account with this email already exists. Please sign in instead.";
+    }
+    if (
+      text.includes("fetch") ||
+      text.includes("network") ||
+      text.includes("failed to")
+    ) {
+      return "Connection problem. Please check your internet and try again.";
+    }
+    return fallback;
+  }
+
+  // OAuth failures return here with ?error=... — explain, never stay silent.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("error")) {
+      setError(
+        "Sign-in did not complete. Please try again, or continue with email below."
+      );
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }, []);
 
   function clearMessages() {
@@ -54,20 +113,20 @@ export default function LoginPage() {
           });
           const responseText = await response.text();
           let data: { error?: string; message?: string } = {};
-          try { data = JSON.parse(responseText); } catch { throw new Error("The recovery API returned a webpage instead of JSON. Check that the latest code is pulled and the dev server restarted."); }
+          try { data = JSON.parse(responseText); } catch { throw new Error("Unable to send the recovery code. Please try again."); }
           if (!response.ok) { setError(data?.error ?? "Unable to send the recovery code."); return; }
           setOtpSent(true); setMessage("If an account matches those details, a recovery code will be sent to its registered email."); return;
         }
         const cleanOtp = otpCode.replace(/\s/g, "");
         if (!/^\d{6,8}$/.test(cleanOtp)) { setError("Enter the recovery code sent to your email."); return; }
         const { error: verifyError } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: cleanOtp, type: "email", options: { captchaToken } });
-        if (verifyError) { setError(verifyError.message); return; }
+        if (verifyError) { setError(friendlyAuthError(verifyError.message, "That code could not be verified. Please request a new code and try again.")); return; }
         setMode("reset"); setOtpCode(""); setPassword(""); setMessage("Recovery code verified. Choose a new password."); return;
       }
       if (mode === "reset") {
         if (password.length < 8) { setError("Use a password with at least 8 characters."); return; }
         const { error: updateError } = await supabase.auth.updateUser({ password });
-        if (updateError) { setError(updateError.message); return; }
+        if (updateError) { setError(friendlyAuthError(updateError.message, "Unable to update your password. Please try again.")); return; }
         setMode("signin"); setOtpSent(false); setPassword(""); setOtpCode(""); setMessage("Password updated successfully. You can now sign in."); return;
       }
 
@@ -89,7 +148,7 @@ export default function LoginPage() {
           });
 
           if (error) {
-            setError(error.message);
+            setError(friendlyAuthError(error.message, "Unable to send the verification code. Please try again."));
             return;
           }
 
@@ -115,7 +174,7 @@ export default function LoginPage() {
         });
 
         if (error) {
-          setError(error.message);
+          setError(friendlyAuthError(error.message, "That code could not be verified. Please request a new code and try again."));
           return;
         }
 
@@ -146,7 +205,7 @@ export default function LoginPage() {
       window.location.href = "/dashboard";
     } catch (caught) {
       console.error("Email auth request failed:", caught);
-      setError(caught instanceof Error ? caught.message : "Something went wrong. Please try again.");
+      setError(friendlyAuthError(caught instanceof Error ? caught.message : undefined, "Something went wrong. Please try again."));
     } finally {
       setLoading(false);
       setCaptchaToken("");
@@ -155,7 +214,7 @@ export default function LoginPage() {
   }
 
   async function loginWithProvider(
-    provider: "google" | "facebook"
+    provider: "google"
   ) {
     setLoading(true);
     clearMessages();
@@ -170,11 +229,11 @@ export default function LoginPage() {
       });
 
       if (error) {
-        setError(error.message);
+        setError(friendlyAuthError(error.message, "Unable to start Google sign-in. Please try again or continue with email."));
         setLoading(false);
       }
     } catch {
-      setError("Unable to start social login.");
+      setError("Unable to start Google sign-in. Please try again or continue with email.");
       setLoading(false);
     }
   }
@@ -228,16 +287,6 @@ export default function LoginPage() {
             Continue with Google
           </button>
 
-          <button
-            className="socialButton"
-            type="button"
-            onClick={() => setFacebookNoticeOpen(true)}
-            disabled={loading}
-            aria-haspopup="dialog"
-          >
-            <span>f</span>
-            Continue with Facebook
-          </button>
         </div>}
 
         {/* Divider */}
@@ -274,7 +323,7 @@ export default function LoginPage() {
 
               <input
                 id="password"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 placeholder={mode === "reset" ? "Choose a new password" : "Enter your password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
@@ -282,6 +331,14 @@ export default function LoginPage() {
                 minLength={mode === "reset" ? 8 : 6}
                 required
               />
+              <button
+                type="button"
+                className="forgotButton"
+                onClick={() => setShowPassword((value) => !value)}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? "Hide password" : "Show password"}
+              </button>
             </>
           )}
 
@@ -362,32 +419,6 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {/* Facebook login is temporarily unavailable while provider setup is completed. */}
-        {facebookNoticeOpen && (
-          <div className="facebookNoticeBackdrop" style={{ position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", padding: 24, background: "rgba(5, 10, 25, 0.72)", backdropFilter: "blur(8px)" }} onClick={() => setFacebookNoticeOpen(false)}>
-            <section
-              className="facebookNoticeDialog"
-              style={{ width: "100%", maxWidth: 420, padding: 28, borderRadius: 20, border: "1px solid rgba(148, 163, 184, 0.28)", background: "#101827", color: "#f8fafc", boxShadow: "0 24px 80px rgba(0,0,0,.45)", textAlign: "center" }}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="facebookNoticeTitle"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <div className="facebookNoticeIcon" aria-hidden="true" style={{ width: 48, height: 48, margin: "0 auto 16px", display: "grid", placeItems: "center", borderRadius: 14, background: "#1877f2", color: "white", fontSize: 30, fontWeight: 700 }}>f</div>
-              <p className="facebookNoticeEyebrow" style={{ margin: "0 0 8px", color: "#93c5fd", fontSize: 12, fontWeight: 800, letterSpacing: "0.16em" }}>COMING SOON</p>
-              <h2 id="facebookNoticeTitle" style={{ margin: "0 0 12px", fontSize: 24, lineHeight: 1.25 }}>Facebook Login is on the way</h2>
-              <p style={{ margin: "0 0 24px", color: "#cbd5e1", fontSize: 14, lineHeight: 1.65 }}>We’re working on bringing Facebook sign-in to Brahma. For now, please continue with Google or email.</p>
-              <button
-                type="button"
-                className="primaryLoginButton"
-                onClick={() => setFacebookNoticeOpen(false)}
-              >
-                Got it
-              </button>
-            </section>
-          </div>
-        )}
-
         {/* Messages */}
         {message && <p className="loginMessage">{message}</p>}
 
@@ -425,6 +456,10 @@ export default function LoginPage() {
         {/* Safety */}
         <p className="loginFooter">
           AI prepares. You approve. Nothing is published automatically.
+          <br />
+          <a href="/terms">Terms of Service</a>
+          {" · "}
+          <a href="/privacy">Privacy Policy</a>
         </p>
       </section>
     </main>
