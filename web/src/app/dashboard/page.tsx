@@ -1547,6 +1547,7 @@ export default function Home() {
     youtubeVideosReconnectRequired,
     setYoutubeVideosReconnectRequired,
   ] = useState(false);
+  const [youtubeVideosNeverConnected, setYoutubeVideosNeverConnected] = useState(false);
 
   const [youtubeVideoSearch, setYoutubeVideoSearch] =
     useState("");
@@ -1645,6 +1646,7 @@ export default function Home() {
     youtubeVideoAnalyticsReconnectRequired,
     setYoutubeVideoAnalyticsReconnectRequired,
   ] = useState(false);
+  const [youtubeVideoAnalyticsNeverConnected, setYoutubeVideoAnalyticsNeverConnected] = useState(false);
 
   const [
     youtubeVideoAnalyticsRange,
@@ -1717,6 +1719,7 @@ export default function Home() {
 
   const [youtubeGrowthReconnectRequired, setYoutubeGrowthReconnectRequired] =
     useState(false);
+  const [youtubeGrowthNeverConnected, setYoutubeGrowthNeverConnected] = useState(false);
 
   const [youtubeGrowthTrends, setYoutubeGrowthTrends] =
     useState<TrendVideo[]>([]);
@@ -1769,6 +1772,7 @@ export default function Home() {
     trendReconnectRequired,
     setTrendReconnectRequired,
   ] = useState(false);
+  const [trendNeverConnected, setTrendNeverConnected] = useState(false);
 
   useEffect(() => {
     if (activeTab !== "growth") {
@@ -1837,6 +1841,7 @@ export default function Home() {
       setYoutubeGrowthLoading(true);
       setYoutubeGrowthError("");
       setYoutubeGrowthReconnectRequired(false);
+      setYoutubeGrowthNeverConnected(false);
 
       try {
         const response = await fetch(
@@ -1853,6 +1858,7 @@ export default function Home() {
           setYoutubeGrowthReconnectRequired(
             Boolean(data?.reconnectRequired)
           );
+          setYoutubeGrowthNeverConnected(Boolean(data?.neverConnected));
 
           throw new Error(
             data?.error ??
@@ -1899,6 +1905,7 @@ export default function Home() {
       setYoutubeVideosLoading(true);
       setYoutubeVideosError("");
       setYoutubeVideosReconnectRequired(false);
+    setYoutubeVideosNeverConnected(false);
 
       try {
         const response = await fetch(
@@ -1915,6 +1922,7 @@ export default function Home() {
           setYoutubeVideosReconnectRequired(
             Boolean(data?.reconnectRequired)
           );
+          setYoutubeVideosNeverConnected(Boolean(data?.neverConnected));
 
           throw new Error(
             data?.error ??
@@ -1966,6 +1974,7 @@ export default function Home() {
     setYoutubeVideoAIInsights(null);
     setYoutubeVideoAIInsightsError("");
     setYoutubeVideoAnalyticsReconnectRequired(false);
+    setYoutubeVideoAnalyticsNeverConnected(false);
     setYoutubeVideoAnalyticsLoading(true);
     setYoutubeVideoAnalyticsRange(range);
 
@@ -1985,6 +1994,7 @@ export default function Home() {
         setYoutubeVideoAnalyticsReconnectRequired(
           Boolean(data?.reconnectRequired)
         );
+        setYoutubeVideoAnalyticsNeverConnected(Boolean(data?.neverConnected));
 
         throw new Error(
           data?.error ??
@@ -2207,6 +2217,7 @@ export default function Home() {
     setYoutubeVideoAnalytics(null);
     setYoutubeVideoAnalyticsError("");
     setYoutubeVideoAnalyticsReconnectRequired(false);
+    setYoutubeVideoAnalyticsNeverConnected(false);
     setYoutubeVideoAnalyticsRange("28d");
     setYoutubeVideoAnalyticsChartMetric("views");
     setYoutubeVideoAnalyticsTab("overview");
@@ -2259,6 +2270,7 @@ export default function Home() {
             data.reconnectRequired
           )
         );
+        setYoutubeVideosNeverConnected(Boolean((data as { neverConnected?: boolean }).neverConnected));
 
         throw new Error(
           data.error ??
@@ -2316,6 +2328,7 @@ export default function Home() {
     setYoutubeVideosData(null);
     setYoutubeVideosError("");
     setYoutubeVideosReconnectRequired(false);
+    setYoutubeVideosNeverConnected(false);
     setYoutubeVideosRefreshKey(
       (current) => current + 1
     );
@@ -2868,6 +2881,7 @@ export default function Home() {
       setTrendLoading(true);
       setTrendError("");
       setTrendReconnectRequired(false);
+      setTrendNeverConnected(false);
 
       try {
         const trendsUrl =
@@ -2897,6 +2911,7 @@ export default function Home() {
               data?.reconnectRequired
             )
           );
+          setTrendNeverConnected(Boolean(data?.neverConnected));
 
           throw new Error(
             data?.error ||
@@ -2905,6 +2920,7 @@ export default function Home() {
         }
 
         setTrendReconnectRequired(false);
+        setTrendNeverConnected(false);
 
         setTrendVideos(
           data.videos ?? []
@@ -6363,7 +6379,9 @@ export default function Home() {
                     href="/api/connect/youtube"
                     className="primaryButton"
                   >
-                    Reconnect YouTube
+                    {youtubeGrowthNeverConnected
+                      ? "Connect YouTube"
+                      : "Reconnect YouTube"}
                   </a>
                 )}
               </div>
@@ -10728,7 +10746,9 @@ export default function Home() {
                     href="/api/connect/youtube"
                     className="primaryButton"
                   >
-                    Reconnect YouTube
+                    {youtubeVideosNeverConnected
+                      ? "Connect YouTube"
+                      : "Reconnect YouTube"}
                   </a>
                 )}
               </div>
@@ -12268,7 +12288,9 @@ export default function Home() {
                               href="/api/connect/youtube"
                               className="primaryButton"
                             >
-                              Reconnect YouTube
+                              {youtubeVideoAnalyticsNeverConnected
+                                ? "Connect YouTube"
+                                : "Reconnect YouTube"}
                             </a>
                           )}
                         </div>
@@ -13338,15 +13360,19 @@ export default function Home() {
                         marginBottom: "6px",
                       }}
                     >
-                      {trendReconnectRequired
-                        ? "YouTube connection expired"
-                        : "Trend intelligence unavailable"}
+                      {trendNeverConnected
+                        ? "Connect your YouTube channel"
+                        : trendReconnectRequired
+                          ? "YouTube connection expired"
+                          : "Trend intelligence unavailable"}
                     </strong>
 
                     <span>
-                      {trendReconnectRequired
-                        ? "Reconnect YouTube to load live Global and Regional trends."
-                        : trendError}
+                      {trendNeverConnected
+                        ? "Connect YouTube to load live Global and Regional trends."
+                        : trendReconnectRequired
+                          ? "Reconnect YouTube to load live Global and Regional trends."
+                          : trendError}
                     </span>
 
                     {trendReconnectRequired && (
@@ -13363,7 +13389,9 @@ export default function Home() {
                             textDecoration: "none",
                           }}
                         >
-                          Reconnect YouTube →
+                          {trendNeverConnected
+                            ? "Connect YouTube →"
+                            : "Reconnect YouTube →"}
                         </a>
                       </div>
                     )}

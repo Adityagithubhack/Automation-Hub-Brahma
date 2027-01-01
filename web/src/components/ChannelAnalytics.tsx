@@ -425,6 +425,7 @@ export default function ChannelAnalytics() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reconnectRequired, setReconnectRequired] = useState(false);
+  const [neverConnected, setNeverConnected] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [channelImageFailed, setChannelImageFailed] = useState(false);
   const analyticsRequestId = useRef(0);
@@ -535,6 +536,7 @@ export default function ChannelAnalytics() {
 
       if (!response.ok) {
         setReconnectRequired(Boolean(payload?.reconnectRequired));
+        setNeverConnected(Boolean(payload?.neverConnected));
         throw new Error(payload?.error ?? "Channel analytics could not be loaded.");
       }
 
@@ -885,7 +887,7 @@ export default function ChannelAnalytics() {
           <h3>Analytics could not be loaded</h3>
           <p>{error}</p>
           {reconnectRequired ? (
-            <a className="ca-tab active" href="/api/connect/youtube">Reconnect YouTube</a>
+            <a className="ca-tab active" href="/api/connect/youtube">{neverConnected ? "Connect YouTube" : "Reconnect YouTube"}</a>
           ) : (
             <button className="ca-button" type="button" onClick={() => setRefreshKey((value) => value + 1)}>Try again</button>
           )}
