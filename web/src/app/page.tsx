@@ -4,7 +4,7 @@ import "./public-home.css";
 export const metadata = {
   title: "Brahma — YouTube Creation & Growth Workspace",
   description:
-    "Brahma is a YouTube creation and growth workspace with an ad-free Video Explorer, a custom Shorts feed you describe in your own words, trend research, AI-assisted production, and channel analytics.",
+    "Brahma is a YouTube creation and growth workspace with a Video Explorer that adds no ads around its embedded player, a custom Shorts feed you describe in your own words, trend research, AI-assisted production, and channel analytics.",
   alternates: {
     canonical: "/",
   },
@@ -12,14 +12,14 @@ export const metadata = {
 
 const features = [
   {
-    title: "Video Explorer, with no ads",
+    title: "Video Explorer, with no added ads",
     description:
-      "Watch YouTube inside Brahma without ads interrupting you. Search videos, channels, and playlists, refresh for a fresh feed, and scroll endlessly. Videos you have seen do not repeat again and again.",
+      "Watch YouTube inside Brahma in an embedded player, with no ads added by Brahma. Search videos, channels, and playlists, refresh for a fresh feed, and keep scrolling. Videos you have seen are remembered and kept out of fresh feeds while new ones are available.",
   },
   {
     title: "A Shorts feed you describe",
     description:
-      "Write the type of Shorts you want, like funny cricket moments, and your feed becomes exactly that. Full-screen swipe, instant autoplay with sound, auto-next, and new Shorts that never run out.",
+      "Write the type of Shorts you want, like funny cricket moments, and your feed becomes exactly that. Full-screen swipe, instant autoplay with sound, auto-next, and fresh Shorts loaded as you scroll. When new Shorts run low, earlier ones may return so the feed never sits empty.",
   },
   {
     title: "Find your next idea",
@@ -71,14 +71,14 @@ export default function PublicHomePage() {
           <div className="publicEyebrow"><span className="publicStatusDot" /> YOUR YOUTUBE WORKSPACE</div>
           <h1>From video idea<br />to <span>smarter growth.</span></h1>
           <p className="publicHeroText">
-            Watch YouTube with no ads, build a Shorts feed in your own words, spot trends,
+            Watch YouTube in an embedded player with no ads added by Brahma, build a Shorts feed in your own words, spot trends,
             and create your next video — all in one workspace made for creators.
           </p>
           <div className="publicHeroActions">
             <Link className="publicButton publicButtonPrimary" href="/login">Open Brahma <span aria-hidden="true">→</span></Link>
             <a className="publicButton publicButtonSecondary" href="#features">Explore features</a>
           </div>
-          <p className="publicHeroNote">No ads in the Video Explorer. Your feed, your words.</p>
+          <p className="publicHeroNote">No ads added by Brahma in the Video Explorer. Your feed, your words.</p>
         </div>
         <div className="publicProductPreview" aria-label="Illustration of the Brahma workspace">
           <div className="publicPreviewTop">
@@ -101,7 +101,7 @@ export default function PublicHomePage() {
               <p>Research, create, and learn from every upload.</p>
               <div className="publicPreviewCards">
                 <div className="publicPreviewCard"><span className="previewIcon violet">✦</span><small>CUSTOM SHORTS FEED</small><strong>Describe it, watch it</strong><div className="previewLine long" /><div className="previewLine short" /></div>
-                <div className="publicPreviewCard"><span className="previewIcon blue">▣</span><small>VIDEO EXPLORER</small><strong>No ads, endless feed</strong><div className="previewLine long" /><div className="previewLine medium" /></div>
+                <div className="publicPreviewCard"><span className="previewIcon blue">▣</span><small>VIDEO EXPLORER</small><strong>Clean player, fresh feed</strong><div className="previewLine long" /><div className="previewLine medium" /></div>
                 <div className="publicPreviewCard publicPreviewWide"><span className="previewIcon green">↗</span><small>CHANNEL INSIGHTS</small><strong>Turn signals into your next step</strong><div className="previewChart"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></div>
               </div>
             </div>
@@ -131,17 +131,18 @@ export default function PublicHomePage() {
       <section className="publicExplorer" id="explorer">
         <div className="publicSectionIntro">
           <span className="publicSectionKicker">VIDEO EXPLORER</span>
-          <h2>Watch without ads.<br /><span>Scroll without repeats.</span></h2>
+          <h2>Watch without added ads.<br /><span>Scroll fresh, not repeated.</span></h2>
           <p>
-            The Explorer is a complete watching space inside Brahma. No ads
-            interrupt your videos, the feed never runs out, and what you have
-            already seen stays out of your way.
+            The Explorer is a complete watching space inside Brahma. Brahma
+            adds no ads around the embedded player, fresh videos keep loading
+            as you scroll, and what you have already seen is kept out of fresh
+            feeds while new videos are available.
           </p>
         </div>
         <div className="publicExplorerGrid">
           <article>
-            <h3>No ads, ever</h3>
-            <p>Videos and Shorts play clean, start to finish. Nothing interrupts you in the middle of watching.</p>
+            <h3>No ads added by Brahma</h3>
+            <p>Videos and Shorts play in the embedded player with nothing added around them by Brahma, so your watching is not interrupted by Brahma ads.</p>
           </article>
           <article>
             <h3>Your custom Shorts feed</h3>
@@ -149,7 +150,7 @@ export default function PublicHomePage() {
           </article>
           <article>
             <h3>Fresh, not repeated</h3>
-            <p>Refresh brings new videos, scrolling loads more, and seen videos and Shorts are remembered so your feed always feels new.</p>
+            <p>Refresh brings new videos, scrolling loads more, and seen videos and Shorts are remembered so repeats stay rare. If fresh supply runs low, earlier videos may return instead of an empty screen.</p>
           </article>
           <article>
             <h3>A player that keeps up</h3>
@@ -170,6 +171,13 @@ export default function PublicHomePage() {
         <div>
           <span className="publicSectionKicker">READY WHEN YOU ARE</span>
           <h2>Bring your next idea<br />into focus.</h2>
+          <p>
+            Watching in the Video Explorer needs no provider keys. AI
+            creation runs on your own provider connections: connect and turn
+            on one provider each for text, thumbnail image, and stock footage
+            in AI Providers to unlock Trends, AI Studio, and Growth. Free
+            provider options are listed there.
+          </p>
         </div>
         <Link className="publicButton publicButtonLight" href="/login">Sign in to Brahma <span aria-hidden="true">→</span></Link>
       </section>
