@@ -48,11 +48,7 @@ export default function PublicHomePage() {
     <main className="publicHome">
       <header className="publicNav">
         <Link className="publicBrand" href="/" aria-label="Brahma home">
-          <span className="publicBrandMark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </span>
+          <img className="publicBrandMark" src="/icons/icon-192.png?v=3" alt="" width={34} height={34} aria-hidden="true" />
           <span className="publicBrandName">BRAHMA</span>
         </Link>
         <nav className="publicNavLinks" aria-label="Main navigation">
@@ -88,7 +84,7 @@ export default function PublicHomePage() {
           </div>
           <div className="publicPreviewBody">
             <aside className="publicPreviewSidebar">
-              <div className="publicPreviewMiniBrand"><span className="publicMiniMark">B</span><span>BRAHMA</span></div>
+              <div className="publicPreviewMiniBrand"><img className="publicMiniMark" src="/icons/icon-192.png?v=3" alt="" width={23} height={23} aria-hidden="true" /><span>BRAHMA</span></div>
               <div className="publicPreviewNavItem active"><span>⌂</span> Overview</div>
               <div className="publicPreviewNavItem"><span>◈</span> AI Providers</div>
               <div className="publicPreviewNavItem"><span>▤</span> Video Explorer</div>
@@ -184,7 +180,7 @@ export default function PublicHomePage() {
 
       <footer className="publicFooter">
         <Link className="publicBrand" href="/" aria-label="Brahma home">
-          <span className="publicBrandMark" aria-hidden="true"><span /><span /><span /></span>
+          <img className="publicBrandMark" src="/icons/icon-192.png?v=3" alt="" width={34} height={34} aria-hidden="true" />
           <span className="publicBrandName">BRAHMA</span>
         </Link>
         <p>Tools for a more thoughtful YouTube workflow.</p>

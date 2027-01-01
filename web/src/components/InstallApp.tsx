@@ -88,7 +88,7 @@ export default function InstallApp() {
       }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/icons/icon-192.png" alt="" width={40} height={40} style={{ borderRadius: 10, flexShrink: 0 }} />
+      <img src="/icons/icon-192.png?v=3" alt="" width={40} height={40} style={{ borderRadius: 10, flexShrink: 0 }} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <strong style={{ display: "block", fontSize: 15 }}>Install Brahma</strong>
         <span style={{ opacity: 0.82 }}>
