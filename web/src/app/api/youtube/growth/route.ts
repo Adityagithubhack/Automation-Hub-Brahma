@@ -382,6 +382,7 @@ export async function GET() {
           error: error.message,
           reconnectRequired:
             error.reconnectRequired,
+            neverConnected: error.neverConnected,
         },
         {
           status: error.status,

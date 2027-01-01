@@ -777,6 +777,7 @@ export async function GET(request: NextRequest) {
         {
           error: error.message,
           reconnectRequired: error.reconnectRequired,
+          neverConnected: error.neverConnected,
         },
         { status: error.status || 500 }
       );

@@ -10,16 +10,19 @@ type YouTubeAccount = {
 export class YouTubeClientError extends Error {
   status: number;
   reconnectRequired: boolean;
+  neverConnected: boolean;
 
   constructor(
     message: string,
     status = 500,
-    reconnectRequired = false
+    reconnectRequired = false,
+    neverConnected = false
   ) {
     super(message);
     this.name = "YouTubeClientError";
     this.status = status;
     this.reconnectRequired = reconnectRequired;
+    this.neverConnected = neverConnected;
   }
 }
 
@@ -92,7 +95,11 @@ export async function createAuthenticatedYouTubeClient(
     throw new YouTubeClientError(
       "YouTube account is not connected.",
       401,
-      true
+      true,
+      // No account row at all means this user has never connected
+      // YouTube; an existing row without a token is an expired
+      // connection that needs reconnecting instead.
+      !error && !account
     );
   }
 

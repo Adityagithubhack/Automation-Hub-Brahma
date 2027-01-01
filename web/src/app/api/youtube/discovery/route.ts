@@ -369,6 +369,7 @@ export async function GET(
             "YouTube account is not connected.",
           reconnectRequired:
             true,
+          neverConnected: true,
         },
         {
           status: 401,

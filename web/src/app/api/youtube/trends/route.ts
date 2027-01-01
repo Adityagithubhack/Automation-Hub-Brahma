@@ -366,6 +366,7 @@ export async function GET(
 
           reconnectRequired:
             true,
+          neverConnected: true,
         },
         {
           status: 401,

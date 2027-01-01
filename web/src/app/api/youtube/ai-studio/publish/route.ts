@@ -742,6 +742,7 @@ export async function POST(request: Request) {
           error: error.message,
           reconnectRequired:
             error.reconnectRequired,
+            neverConnected: error.neverConnected,
         },
         {
           status:
