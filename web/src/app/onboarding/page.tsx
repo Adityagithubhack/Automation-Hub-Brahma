@@ -220,7 +220,7 @@ export default function OnboardingPage() {
           <input
             id="fullName"
             type="text"
-            placeholder="Aditya Singh"
+            placeholder="Your full name"
             value={fullName}
             onChange={(event) => setFullName(event.target.value)}
             autoComplete="name"
@@ -232,7 +232,7 @@ export default function OnboardingPage() {
           <input
             id="username"
             type="text"
-            placeholder="aditya_singh"
+            placeholder="your_username"
             value={username}
             onChange={(event) =>
               setUsername(event.target.value.toLowerCase())
@@ -283,7 +283,7 @@ export default function OnboardingPage() {
           <input
             id="age"
             type="number"
-            placeholder="21"
+            placeholder="Your age"
             value={age}
             onChange={(event) => setAge(event.target.value)}
             min={13}

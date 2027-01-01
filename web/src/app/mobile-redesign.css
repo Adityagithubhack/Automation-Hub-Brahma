@@ -2111,3 +2111,27 @@ html body .mainContent .veMiniMode .veViewport {
   font-weight: 700; text-align: left; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+
+/* Analytics dark theme on desktop too (was mobile-only, leaving white
+   panels in dark mode on larger screens) */
+html[data-brahma-theme="dark"] body .mainContent .ca-shell {
+  --ink: var(--text); --muted: #94a3b8; --line: var(--border); color: var(--text);
+}
+html[data-brahma-theme="dark"] body .mainContent :where(
+  .ca-metric-card, .ca-panel, .ca-toolbar, .ca-empty, .ca-skeleton
+) { background: var(--surface) !important; border-color: var(--border) !important; color: var(--text); }
+html[data-brahma-theme="dark"] body .mainContent :where(.ca-tab:not(.active), .ca-chip:not(.active), .ca-button, .ca-select, .ca-date) {
+  background: #0e1628 !important; color: var(--text) !important; border-color: var(--border) !important;
+}
+html[data-brahma-theme="dark"] body .mainContent .ca-content-row { background: #0e1628; color: var(--text); }
+html[data-brahma-theme="dark"] body .mainContent .ca-content-row:hover,
+html[data-brahma-theme="dark"] body .mainContent .ca-content-row.active { background: #16213a; }
+html[data-brahma-theme="dark"] body .mainContent .ca-video-detail {
+  background: #0e1628; border-color: var(--border); color: var(--text);
+}
+html[data-brahma-theme="dark"] body .mainContent .ca-detail-grid div { background: #16213a; }
+html[data-brahma-theme="dark"] body .mainContent .ca-note {
+  background: #0e1628; border-color: var(--border); color: var(--muted);
+}
+html[data-brahma-theme="dark"] body .mainContent .ca-bar-track { background: #1e293b; }
+html[data-brahma-theme="dark"] body .mainContent .ca-revenue .ca-metric-card { color: var(--text); }
