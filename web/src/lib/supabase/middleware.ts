@@ -55,22 +55,11 @@ export async function updateSession(request: NextRequest) {
   // Cron routes have no user session either: they authenticate themselves
   // with CRON_SECRET inside the route (fail closed when it is unset), so
   // they must reach the route instead of dying here with a session 401.
-  // Desktop render-worker device calls likewise carry a device credential
-  // the route verifies against its stored hash; only those token calls are
-  // exempt — the session-based device list/pairing-code routes stay gated.
-  const isRenderWorkerDeviceCall =
-    (pathname === "/api/youtube/ai-studio/render-workers/pairing" &&
-      request.method === "PUT") ||
-    (pathname === "/api/youtube/ai-studio/render-workers/devices" &&
-      request.method === "POST") ||
-    pathname === "/api/youtube/ai-studio/render-workers/jobs" ||
-    pathname === "/api/youtube/ai-studio/render-workers/media";
   if (
     pathname === "/api/auth/forgot-password" ||
     pathname === "/api/auth/verify-recovery-otp" ||
     pathname === "/api/youtube/ai-studio/learning-cron" ||
-    pathname === "/api/cron/media-cleanup" ||
-    isRenderWorkerDeviceCall
+    pathname === "/api/cron/media-cleanup"
   ) {
     return response;
   }

@@ -17,11 +17,6 @@ Tracks Issue #30 and PRs #24/#31/#33/#34, integrated into `main`.
   deployed the UI falls back to synchronous rendering instead of leaving
   jobs queued forever, and a missing FFmpeg returns a clear
   `ffmpeg_unavailable` error.
-- **Desktop render worker foundation (PR #34):** per-user device enrollment,
-  pairing codes, claim/heartbeat, scoped media grants, experimental desktop
-  worker. Migration `20261026140000_create_render_worker_devices.sql` is
-  **not** applied live yet; do not distribute until pairing UI, OS credential
-  storage, and E2E tests pass (see `web/scripts/DISTRIBUTED_DESKTOP_RENDER_WORKERS.md`).
 - **TTS/BGM production paths:** hosted-first ElevenLabs → OpenAI TTS; edge-tts
   and MLX Stable Audio are local-only opt-ins, never on Vercel; structured
   503s when no provider is connected. No Mac-only FFmpeg paths remain.
@@ -42,7 +37,7 @@ Tracks Issue #30 and PRs #24/#31/#33/#34, integrated into `main`.
 ## Still needs the owner (Acha)
 
 1. **Supabase:** review + apply the new migrations in order (bucket, queue,
-   atomic completion; devices + RLS hardening after review). Export the live
+   atomic completion; RLS hardening after review). Export the live
    schema as a baseline first — base tables are not in this repo. Confirm
    Auth rate limits/CAPTCHA and OTP expiry in the dashboard.
 2. **Render worker host (free, no card): GitHub Actions.** This repo is
@@ -64,8 +59,8 @@ Tracks Issue #30 and PRs #24/#31/#33/#34, integrated into `main`.
    request (ElevenLabs/OpenAI) before queueing. The Actions worker also has
    a free edge-tts fallback: if a scene's audio file is missing from storage
    but narration text exists, the worker generates it free on the runner.
-   Alternatives if Actions limits bite: Docker worker on a persistent Linux
-   host (`web/Dockerfile.render-worker`) or the desktop worker.
+   Alternative if Actions limits bite: Docker worker on a persistent Linux
+   host (`web/Dockerfile.render-worker`).
 3. **AI providers:** connect ElevenLabs (voiceover + BGM) or OpenAI (speech)
    in AI Providers; without either, production voice/BGM returns a clear 503.
 4. **Verify end-to-end with real keys:** short render → queue progress → MP4

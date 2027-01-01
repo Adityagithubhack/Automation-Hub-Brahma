@@ -209,11 +209,10 @@ npm run build
 
 ## Current Scope
 
-The full pipeline — discovery, script, visuals, voice, music, thumbnail, render and publish — is live and working on desktop and mobile. Background music requires a connected ElevenLabs account; videos without music work fully on the free path. A desktop render-worker foundation exists in the codebase but is not yet distributed.
+The full pipeline — discovery, script, visuals, voice, music, thumbnail, render and publish — is live and working on desktop and mobile. Background music requires a connected ElevenLabs account; videos without music work fully on the free path. Rendering runs on the free GitHub Actions worker.
 
 ## Roadmap
 
-- Desktop render worker distribution with device pairing
 - Direct-to-storage large uploads
 - Rate limiting on auth routes
 - Encrypted YouTube OAuth token storage with backfill
