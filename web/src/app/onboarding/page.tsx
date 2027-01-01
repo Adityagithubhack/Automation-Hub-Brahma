@@ -121,6 +121,25 @@ export default function OnboardingPage() {
         return;
       }
 
+      // First-time password setup also triggers Supabase's
+      // "password changed" security email. Mark it beforehand so the
+      // email template can send the welcome version instead. The mark
+      // is cleared once setup completes, so a later real password
+      // change still gets the security version.
+      const { data: existingProfile } = await supabase
+        .from("profiles")
+        .select("has_brahma_password")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      const isFirstPassword = !existingProfile?.has_brahma_password;
+
+      if (isFirstPassword) {
+        await supabase.auth.updateUser({
+          data: { brahma_first_password: "yes" },
+        });
+      }
+
       const { error: passwordError } =
         await supabase.auth.updateUser({ password });
 
@@ -160,6 +179,14 @@ export default function OnboardingPage() {
           "Your profile was saved, but setup could not be completed. Please try again."
         );
         return;
+      }
+
+      if (isFirstPassword) {
+        // Best effort: setup is already complete, so a failure here
+        // must not block entering Brahma.
+        await supabase.auth.updateUser({
+          data: { brahma_first_password: "" },
+        });
       }
 
       router.replace("/");
