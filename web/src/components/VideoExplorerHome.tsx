@@ -376,8 +376,16 @@ export default function VideoExplorerHome({
         );
         let token: string | null =
           typeof data.nextPageToken === "string" ? data.nextPageToken : null;
+        // Show the first videos straight away; any top-up pages load
+        // behind them instead of keeping Refresh waiting.
+        if (fresh.length >= 12) {
+          markSeen("videos", fresh.map((v) => v.id));
+          setVideos(fresh);
+          setNextPageToken(token);
+          setLoading(false);
+        }
         let attempts = 0;
-        while (fresh.length < 30 && token && attempts < 8 && !controller.signal.aborted) {
+        while (fresh.length < 30 && token && attempts < 2 && !controller.signal.aborted) {
           attempts += 1;
           const moreParams = new URLSearchParams({
             home: "1",
@@ -398,6 +406,12 @@ export default function VideoExplorerHome({
           );
           fresh = [...fresh, ...moreFresh];
           token = typeof moreData.nextPageToken === "string" ? moreData.nextPageToken : null;
+          if (moreFresh.length > 0) {
+            markSeen("videos", moreFresh.map((v) => v.id));
+            setVideos(fresh);
+            setNextPageToken(token);
+            setLoading(false);
+          }
         }
         if (fresh.length < 24) {
           // Thin unseen pool: top up with earlier videos so Refresh

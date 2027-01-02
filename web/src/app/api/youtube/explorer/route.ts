@@ -718,9 +718,11 @@ export async function GET(
           : "IN"
       );
 
+      // One larger page in a single call. Refresh used to walk up to
+      // 20 chart pages one by one, which made it very slow.
       homeUrl.searchParams.set(
         "maxResults",
-        "24"
+        pageToken ? "24" : "50"
       );
 
       if (pageToken) {
@@ -739,41 +741,12 @@ export async function GET(
         );
       }
 
-      let homeData =
+      const homeData =
         await requestJson(
           youtube,
           homeUrl,
           "YouTube Home feed failed."
         );
-
-      // Walk forward `refreshSeed` pages for a fresh set on Refresh.
-      // If the chart runs out, wrap back to the first page.
-      if (!pageToken && refreshSeed > 0) {
-        let token =
-          typeof homeData.nextPageToken === "string"
-            ? homeData.nextPageToken
-            : null;
-        for (let step = 0; step < refreshSeed && token; step += 1) {
-          homeUrl.searchParams.set("pageToken", token);
-          homeData = await requestJson(
-            youtube,
-            homeUrl,
-            "YouTube Home feed failed."
-          );
-          token =
-            typeof homeData.nextPageToken === "string"
-              ? homeData.nextPageToken
-              : null;
-        }
-        if (!Array.isArray(homeData.items) || homeData.items.length === 0) {
-          homeUrl.searchParams.delete("pageToken");
-          homeData = await requestJson(
-            youtube,
-            homeUrl,
-            "YouTube Home feed failed."
-          );
-        }
-      }
 
       const videos = await enrichChannelThumbnails(
         youtube,
@@ -790,6 +763,19 @@ export async function GET(
           )
       );
 
+      // Rotate the single fetched page by the refresh seed so each
+      // Refresh starts at a different point with different videos,
+      // without extra YouTube calls. Load-more still uses the real
+      // next page token below.
+      const rotated =
+        !pageToken && refreshSeed > 0 && videos.length > 1
+          ? [
+              ...videos.slice((refreshSeed * 11) % videos.length),
+              ...videos.slice(0, (refreshSeed * 11) % videos.length),
+            ]
+          : videos;
+      const pageVideos = pageToken ? rotated : rotated.slice(0, 36);
+
       return NextResponse.json({
         mode: "home",
         regionCode:
@@ -798,8 +784,8 @@ export async function GET(
             : "IN",
         categoryId:
           homeCategoryId || null,
-        results: videos,
-        videos,
+        results: pageVideos,
+        videos: pageVideos,
         nextPageToken:
           typeof homeData.nextPageToken ===
             "string"
