@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   buildLoginAlertEmail,
   describeDevice,
+  loginMethodFromUser,
+  shouldAlertEmailCodeSignIn,
   smtpConfigFromEnv,
 } from "../src/lib/login-alert-email.ts";
 
@@ -44,4 +46,66 @@ test("smtp config needs both user and password", () => {
   assert.equal(config?.host, "smtp.gmail.com");
   assert.equal(config?.port, 465);
   assert.equal(config?.from, "Brahma <a@gmail.com>");
+});
+
+test("method comes from the identity used most recently", () => {
+  // Account created with email, signed in with Google just now.
+  assert.equal(
+    loginMethodFromUser({
+      app_metadata: { provider: "email" },
+      identities: [
+        { provider: "email", last_sign_in_at: "2027-01-01T10:00:00Z" },
+        { provider: "google", last_sign_in_at: "2027-01-02T10:00:00Z" },
+      ],
+    }),
+    "google"
+  );
+  assert.equal(
+    loginMethodFromUser({
+      app_metadata: { provider: "google" },
+      identities: [
+        { provider: "google", last_sign_in_at: "2027-01-01T10:00:00Z" },
+        { provider: "email", last_sign_in_at: "2027-01-02T10:00:00Z" },
+      ],
+    }),
+    "email code"
+  );
+  assert.equal(loginMethodFromUser({}), "sign-in");
+});
+
+test("email-code alert fires for existing accounts, not new ones", () => {
+  const now = new Date("2027-01-02T15:44:00+05:30");
+  // Existing account (YouTube not connected yet) signing in by code.
+  assert.equal(
+    shouldAlertEmailCodeSignIn(
+      {
+        created_at: "2026-12-30T10:00:00+05:30",
+        last_sign_in_at: "2027-01-02T15:43:30+05:30",
+      },
+      now
+    ),
+    true
+  );
+  // Brand-new account: welcome email covers it, no login alert.
+  assert.equal(
+    shouldAlertEmailCodeSignIn(
+      {
+        created_at: "2027-01-02T15:43:00+05:30",
+        last_sign_in_at: "2027-01-02T15:43:30+05:30",
+      },
+      now
+    ),
+    false
+  );
+  // Stale session re-calling the endpoint later: no alert spam.
+  assert.equal(
+    shouldAlertEmailCodeSignIn(
+      {
+        created_at: "2026-12-30T10:00:00+05:30",
+        last_sign_in_at: "2027-01-02T10:00:00+05:30",
+      },
+      now
+    ),
+    false
+  );
 });

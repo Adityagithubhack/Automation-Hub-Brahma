@@ -58,6 +58,56 @@ export function describeDevice(userAgent?: string | null): string {
   return browser ? `${device} · ${browser}` : device;
 }
 
+/**
+ * Which method actually signed this user in just now. The account's
+ * primary provider (app_metadata.provider) stays whatever created the
+ * account, so an account created with email that later signs in with
+ * Google would be mislabelled. The identity used most recently is the
+ * truthful one.
+ */
+export function loginMethodFromUser(user: {
+  app_metadata?: { provider?: string } | null;
+  identities?: Array<{
+    provider?: string;
+    last_sign_in_at?: string | null;
+  }> | null;
+}): LoginMethod {
+  const latest = [...(user.identities ?? [])]
+    .filter((identity) => identity.provider)
+    .sort((a, b) =>
+      String(b.last_sign_in_at ?? "").localeCompare(
+        String(a.last_sign_in_at ?? "")
+      )
+    )[0];
+  const provider = latest?.provider ?? user.app_metadata?.provider;
+  if (provider === "google") return "google";
+  if (provider === "facebook") return "facebook";
+  if (provider === "email") return "email code";
+  return "sign-in";
+}
+
+/**
+ * The email-code form doubles as sign-up: a brand-new account gets the
+ * welcome email instead of a login alert, but an account that already
+ * existed signing in with a code must still get the alert. Only fire
+ * for a fresh sign-in (last_sign_in_at just updated) on an account
+ * that was not created moments ago. The freshness window also stops
+ * a signed-in session from re-triggering alerts by calling the
+ * endpoint again later.
+ */
+export function shouldAlertEmailCodeSignIn(
+  user: { created_at?: string | null; last_sign_in_at?: string | null },
+  now: Date = new Date()
+): boolean {
+  const created = Date.parse(user.created_at ?? "");
+  const lastSignIn = Date.parse(user.last_sign_in_at ?? "");
+  if (!Number.isFinite(created) || !Number.isFinite(lastSignIn)) return false;
+  const fiveMinutes = 5 * 60 * 1000;
+  const freshSignIn = now.getTime() - lastSignIn <= fiveMinutes;
+  const existingAccount = now.getTime() - created > fiveMinutes;
+  return freshSignIn && existingAccount;
+}
+
 export function methodLabel(method: LoginMethod): string {
   switch (method) {
     case "password":
