@@ -718,3 +718,39 @@ html body .publicHome .publicFeatures { scroll-margin-top: 84px; }
     color: #ffffff !important;
   }
 }
+
+/* One clear Back button everywhere it was missing: dashboard tabs
+   (web header; mobile already has its top-bar Back), login,
+   onboarding and update-password. */
+.brahmaBackButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 38px;
+  padding: 8px 14px 8px 10px;
+  border: 1px solid var(--border, rgba(148, 163, 184, .35));
+  border-radius: 999px;
+  background: var(--surface, rgba(148, 163, 184, .08));
+  color: var(--text, inherit);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.brahmaBackButton svg { width: 18px; height: 18px; }
+.brahmaBackButton:hover { border-color: rgba(99, 102, 241, .55); }
+.brahmaBackButton:disabled { opacity: .55; cursor: wait; }
+.loginCard > .brahmaBackButton { margin-bottom: 18px; }
+@media (max-width: 820px) {
+  /* Mobile already has the top-bar Back; do not show two. */
+  .desktopBackButton { display: none !important; }
+}
+@media (min-width: 821px) {
+  .mainContent .greetingRow:has(.desktopBackButton) {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+  }
+}

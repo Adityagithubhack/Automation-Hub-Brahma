@@ -224,6 +224,10 @@ export default function OnboardingPage() {
   return (
     <main className="loginPage">
       <section className="loginCard onboardingCard">
+        <button type="button" className="brahmaBackButton" aria-label="Go back" onClick={handleSignOut} disabled={signingOut || saving}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          <span>Back</span>
+        </button>
         <div className="loginBrand">
           <BrahmaMark />
 

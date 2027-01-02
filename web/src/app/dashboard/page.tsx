@@ -6257,7 +6257,7 @@ export default function Home() {
       )}
       {/* Mobile app chrome: compact top bar + bottom tabs (CSS shows <=820px) */}
       <header className="mobileTopBar">
-        {["videos", "providers", "growth", "analytics", "provider-controls", "settings", "help-support", "how-to-use"].includes(activeTab) && (
+        {activeTab !== "overview" && (
           <button type="button" className="mobileBackButton" aria-label="Go back" onClick={goBackTab}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
             <span>Back</span>
@@ -6317,6 +6317,12 @@ export default function Home() {
           }`}
         >
           <div className="greetingRow">
+            {activeTab !== "overview" && (
+              <button type="button" className="brahmaBackButton desktopBackButton" aria-label="Go back" onClick={goBackTab}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+                <span>Back</span>
+              </button>
+            )}
             <div className="greetingText">
             <span className="eyebrow">Automation workspace</span>
             <h1>
