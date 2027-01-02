@@ -52,6 +52,9 @@ const MAX_LISTEN_MS = 15000;
 
 type Props = {
   onResult: (text: string) => void;
+  // Words as they are heard, so the search bar itself fills in
+  // while the person is speaking, like YouTube voice search.
+  onTranscript?: (text: string) => void;
   onMessage?: (message: string) => void;
   label?: string;
   size?: number;
@@ -94,6 +97,7 @@ function isIosInstalledApp(): boolean {
 
 export default function VoiceSearchButton({
   onResult,
+  onTranscript,
   onMessage,
   label = "Search by voice",
   size = 44,
@@ -158,6 +162,7 @@ export default function VoiceSearchButton({
     gotResultRef.current = true;
     setState("idle");
     say("");
+    onTranscript?.(clean);
     onResult(clean);
   }
 
@@ -455,7 +460,9 @@ export default function VoiceSearchButton({
       }
       if (interim.trim()) {
         clearNoVoiceTimer();
-        say(`Listening… “${interim.trim()}”`);
+        // Show the words in the search bar itself as they arrive.
+        onTranscript?.(interim.trim());
+        say("Listening… speak now.");
         // Do not wait for the browser to declare the result final:
         // if the words stop changing for a moment, search with them.
         if (interimTimerRef.current) {

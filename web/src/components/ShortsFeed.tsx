@@ -618,7 +618,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
           {(query || searchedQuery) && (
             <button type="button" aria-label="Clear search and go back to the normal feed" title="Clear search" disabled={searching} onClick={() => void clearSearch()} style={{ flex: "0 0 auto", width: "44px", height: "44px", padding: 0, borderRadius: "999px", display: "grid", placeItems: "center", fontSize: "16px" }}>✕</button>
           )}
-          <VoiceSearchButton size={40} label="Search Shorts by voice" onMessage={setMessage} onResult={(text) => { setQuery(text); void runSearch(text); }} />
+          <VoiceSearchButton size={40} label="Search Shorts by voice" onMessage={setMessage} onTranscript={setQuery} onResult={(text) => { setQuery(text); void runSearch(text); }} />
           <button type="submit" disabled={searching || !query.trim()}>{searching ? "Searching…" : "Search"}</button>
         </form>
       )}
@@ -628,7 +628,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
           <span>Write or speak the type of Shorts you want. Your feed will change to match, and it stays saved for you.</span>
           <div style={{ display: "flex", gap: "8px", alignItems: "center", minWidth: 0 }}>
             <input value={promptDraft} onChange={(e) => setPromptDraft(e.target.value)} placeholder="e.g. funny cricket moments, cooking hacks" aria-label="Type of Shorts you want" autoFocus style={{ flex: "1 1 auto", minWidth: 0 }} />
-            <VoiceSearchButton size={40} label="Speak the type of Shorts you want" onMessage={setMessage} onResult={(text) => { setPromptDraft(text); void applyFeedPromptText(text); }} />
+            <VoiceSearchButton size={40} label="Speak the type of Shorts you want" onMessage={setMessage} onTranscript={setPromptDraft} onResult={(text) => { setPromptDraft(text); void applyFeedPromptText(text); }} />
           </div>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             <button type="submit" disabled={searching || !promptDraft.trim()}>{searching ? "Building your feed…" : "Apply to my feed"}</button>

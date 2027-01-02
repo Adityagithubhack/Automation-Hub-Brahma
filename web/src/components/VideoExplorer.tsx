@@ -4285,6 +4285,7 @@ export default function VideoExplorer({
             )}
             <VoiceSearchButton
               size={42}
+              onTranscript={setQuery}
               onMessage={setVoiceMessage}
               onResult={(text) => {
                 setQuery(text);
