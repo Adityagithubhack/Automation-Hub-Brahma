@@ -9,7 +9,19 @@ export const metadata: Metadata = {
 export default function TermsPage() {
   return (
     <main className={styles.page}>
-      <a href="/login">← Back to Brahma</a>
+      <header className={styles.header}>
+        <a className={styles.brand} href="/" aria-label="Brahma home">
+          <img
+            className={styles.logo}
+            src="/icons/icon-192.png?v=4"
+            alt=""
+            width={38}
+            height={38}
+          />
+          <span>BRAHMA</span>
+        </a>
+        <a href="/login">← Back to Brahma</a>
+      </header>
       <h1>Terms of Service</h1>
       <p><strong>Last updated:</strong> 31 December 2026</p>
       <p>
