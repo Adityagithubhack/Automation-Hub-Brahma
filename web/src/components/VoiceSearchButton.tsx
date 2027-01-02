@@ -30,25 +30,76 @@ type SpeechRecognitionLike = {
   onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
   onspeechstart: (() => void) | null;
+  onspeechend: (() => void) | null;
   onstart: (() => void) | null;
   onaudiostart: (() => void) | null;
   onsoundstart: (() => void) | null;
+};
+
+type SpeechAlternativeLike = {
+  transcript: string;
+  confidence?: number;
 };
 
 type SpeechResultEventLike = {
   resultIndex: number;
   results: ArrayLike<{
     isFinal: boolean;
-    0: { transcript: string };
+    length: number;
+    0: SpeechAlternativeLike;
+    1?: SpeechAlternativeLike;
+    2?: SpeechAlternativeLike;
   }>;
 };
 
-// Listening stays on for 3 seconds. Only a human voice keeps it
-// going past that; silence or background noise stops it, and once
-// the person stops speaking the search runs by itself.
+// The 3 seconds are ONLY for silence before any speech: if nobody
+// speaks, listening stops. Once a person is speaking there is no
+// fixed cut-off - the mic stays on and keeps writing their words
+// for as long as they keep talking, like YouTube voice search.
+// It ends only after they have actually stopped speaking for a
+// short pause, then the search runs by itself. The long cap below
+// is just a safety net, never the normal end.
 const NO_VOICE_MS = 3000;
-const QUIET_AFTER_VOICE_MS = 500;
-const MAX_LISTEN_MS = 15000;
+const QUIET_AFTER_VOICE_MS = 1300;
+const MAX_LISTEN_MS = 30000;
+
+// Tidy what was heard without changing its meaning: clean spacing
+// and punctuation, and fix a few names recognisers split apart.
+// The real vocabulary fix is waiting for the recogniser's final
+// words instead of searching its first rough guess.
+function cleanTranscript(text: string): string {
+  return text
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.!?])/g, "$1")
+    .replace(/^[\s"']+|[\s"'.]+$/g, "")
+    .replace(/\byou tube\b/gi, "YouTube")
+    .replace(/\bwhats app\b/gi, "WhatsApp")
+    .replace(/\binsta gram\b/gi, "Instagram")
+    .trim();
+}
+
+// Join a restarted recogniser session onto the words already
+// heard, dropping any overlap it repeats.
+function mergeTranscript(base: string, next: string): string {
+  const a = cleanTranscript(base);
+  const b = cleanTranscript(next);
+  if (!a) return b;
+  if (!b) return a;
+  if (b.toLowerCase().startsWith(a.toLowerCase())) return b;
+  const aWords = a.split(" ");
+  const bWords = b.split(" ");
+  const maxOverlap = Math.min(aWords.length, bWords.length);
+  for (let overlap = maxOverlap; overlap > 0; overlap -= 1) {
+    const tail = aWords.slice(-overlap).join(" ").toLowerCase();
+    const head = bWords.slice(0, overlap).join(" ").toLowerCase();
+    if (tail === head) {
+      return cleanTranscript(
+        [...aWords, ...bWords.slice(overlap)].join(" ")
+      );
+    }
+  }
+  return cleanTranscript(`${a} ${b}`);
+}
 
 type Props = {
   onResult: (text: string) => void;
@@ -113,6 +164,7 @@ export default function VoiceSearchButton({
   const silenceTimerRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const gotResultRef = useRef(false);
+  const latestTranscriptRef = useRef("");
   const interimTimerRef = useRef<number | null>(null);
   const noVoiceTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
@@ -153,7 +205,8 @@ export default function VoiceSearchButton({
       window.clearTimeout(interimTimerRef.current);
       interimTimerRef.current = null;
     }
-    const clean = text.trim().replace(/\s+/g, " ");
+    if (gotResultRef.current) return;
+    const clean = cleanTranscript(text);
     if (!clean) {
       say("I could not hear that. Tap the mic and try again.");
       setState("idle");
@@ -226,6 +279,8 @@ export default function VoiceSearchButton({
       }
       streamRef.current = stream;
       chunksRef.current = [];
+      gotResultRef.current = false;
+      latestTranscriptRef.current = "";
       const mimeType = [
         "audio/mp4",
         "audio/webm;codecs=opus",
@@ -238,11 +293,11 @@ export default function VoiceSearchButton({
           return false;
         }
       });
-      // Low bitrate keeps the upload tiny, so transcription starts
-      // sooner on slow connections. Speech stays clear at 24 kbps.
+      // 48 kbps keeps speech clear enough for correct words while
+      // the upload stays tiny, so transcription still starts fast.
       const recorder = new MediaRecorder(stream, {
         ...(mimeType ? { mimeType } : {}),
-        audioBitsPerSecond: 24000,
+        audioBitsPerSecond: 48000,
       });
       recorderRef.current = recorder;
       let discardRecording = false;
@@ -282,12 +337,14 @@ export default function VoiceSearchButton({
       recorder.start();
       setState("listening");
       say("Listening… speak now.");
-      // Human-voice detection: listening lasts 3 seconds, and only
-      // a real voice keeps it going. Voice means a clear level with
-      // most energy in the human speech band (about 100-3400 Hz),
+      // Human-voice detection: 3 seconds of silence before any
+      // speech stops listening, but while the person keeps talking
+      // there is no cut-off. Voice means a clear level with most
+      // energy in the human speech band (about 100-3400 Hz),
       // sustained for a few frames - a fan, traffic or a knock does
-      // not count. Once the person stops speaking for half a
-      // second, recording stops by itself and the search runs.
+      // not count. Once speech has started, a softer threshold
+      // keeps it alive through quieter words, and only a real
+      // pause after speaking stops the recording and searches.
       let voiceDetectionOn = false;
       try {
         const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -336,16 +393,18 @@ export default function VoiceSearchButton({
             }
             const voiceRatio =
               totalEnergy > 0 ? voiceEnergy / totalEnergy : 0;
-            const soundsHuman =
-              peak > 16 && rms > 4.5 && voiceRatio > 0.5;
+            const soundsHuman = heardVoice
+              ? peak > 10 && rms > 2.5 && voiceRatio > 0.35
+              : peak > 16 && rms > 4.5 && voiceRatio > 0.5;
             if (soundsHuman) {
               voiceFrames += 1;
+              if (heardVoice) quietSince = 0;
               if (voiceFrames >= 3) {
                 heardVoice = true;
                 quietSince = 0;
               }
             } else {
-              voiceFrames = 0;
+              voiceFrames = Math.max(0, voiceFrames - 1);
               if (heardVoice) {
                 if (!quietSince) quietSince = Date.now();
                 else if (Date.now() - quietSince > QUIET_AFTER_VOICE_MS) {
@@ -402,33 +461,66 @@ export default function VoiceSearchButton({
     }
     recognitionRef.current = recognition;
     gotResultRef.current = false;
-    recognition.lang =
-      typeof navigator !== "undefined" && navigator.language
-        ? navigator.language
-        : "en-IN";
+    latestTranscriptRef.current = "";
+    // Indian English hears Indian names and Hinglish song/movie
+    // titles far more accurately than a US-English default.
+    const deviceLanguage =
+      typeof navigator !== "undefined" ? navigator.language : "";
+    recognition.lang = /^(en|hi)\b/i.test(deviceLanguage)
+      ? "en-IN"
+      : deviceLanguage || "en-IN";
     recognition.interimResults = true;
-    recognition.continuous = false;
-    recognition.maxAlternatives = 1;
+    // Continuous is the YouTube behaviour: keep listening and
+    // writing while the person keeps speaking, across pauses
+    // between phrases. Non-continuous ended after the first
+    // phrase, which felt like a fixed few-seconds cut-off.
+    recognition.continuous = true;
+    recognition.maxAlternatives = 3;
 
-    // Three seconds with no human voice and listening stops.
-    // The browser reporting speech, or words arriving, is the
-    // proof a person is talking, so only then does it stay on.
-    // The three seconds count from when audio actually starts, not
-    // from the tap: on Android the permission prompt and recogniser
-    // start-up can eat the whole window, which aborted listening
-    // before the person could speak. Android Chrome also often
-    // never fires onspeechstart, so sound start counts too.
+    let heardSpeech = false;
+    let baseText = "";
+    let latestText = "";
+    let lastWordsAt = 0;
+    let restarts = 0;
+    const startedAt = Date.now();
+
     const clearNoVoiceTimer = () => {
       if (noVoiceTimerRef.current) {
         window.clearTimeout(noVoiceTimerRef.current);
         noVoiceTimerRef.current = null;
       }
     };
+    const clearEndpointTimer = () => {
+      if (interimTimerRef.current) {
+        window.clearTimeout(interimTimerRef.current);
+        interimTimerRef.current = null;
+      }
+    };
+    // Search only after the person has stopped speaking: every
+    // new word pushes this back, so talking keeps the mic on.
+    const scheduleEndpoint = (delay = QUIET_AFTER_VOICE_MS) => {
+      clearEndpointTimer();
+      if (!latestText) return;
+      interimTimerRef.current = window.setTimeout(() => {
+        interimTimerRef.current = null;
+        if (gotResultRef.current || !mountedRef.current) return;
+        try {
+          recognition.stop();
+        } catch {
+          /* already stopped */
+        }
+        finishWith(latestText);
+      }, delay);
+    };
+    // 3 seconds applies only before any speech. Sound alone does
+    // not keep listening alive forever; speech or words do.
     const armNoVoiceTimer = (ms: number) => {
+      if (heardSpeech || latestText) return;
       clearNoVoiceTimer();
       noVoiceTimerRef.current = window.setTimeout(() => {
         noVoiceTimerRef.current = null;
         if (gotResultRef.current || !mountedRef.current) return;
+        if (heardSpeech || latestText) return;
         try {
           recognition.abort();
         } catch {
@@ -440,52 +532,72 @@ export default function VoiceSearchButton({
       }, ms);
     };
     // Generous first window for the permission prompt / start-up;
-    // once audio is flowing, the real 3-second rule applies.
+    // once audio is flowing, the real 3-second silence rule applies.
     armNoVoiceTimer(NO_VOICE_MS + 4000);
     recognition.onstart = () => armNoVoiceTimer(NO_VOICE_MS + 1500);
     recognition.onaudiostart = () => armNoVoiceTimer(NO_VOICE_MS);
-    recognition.onsoundstart = clearNoVoiceTimer;
-    recognition.onspeechstart = clearNoVoiceTimer;
+    recognition.onsoundstart = () => armNoVoiceTimer(NO_VOICE_MS);
+    recognition.onspeechstart = () => {
+      heardSpeech = true;
+      clearNoVoiceTimer();
+      // Speaking again pushes the pending search well back; new
+      // words then keep pushing it, so it cannot fire mid-speech.
+      if (latestText) scheduleEndpoint(2500);
+      else clearEndpointTimer();
+      say("Listening… speak now.");
+    };
+    recognition.onspeechend = () => {
+      // A pause: give a moment for the final words to arrive and
+      // for the person to continue, then search by itself.
+      if (latestText) scheduleEndpoint(1100);
+    };
 
     recognition.onresult = (event) => {
-      let interim = "";
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      // Rebuild the whole sentence every time, final and interim
+      // together, so words keep being written live in the search
+      // bar and earlier phrases are never dropped.
+      const parts: string[] = [];
+      for (let i = 0; i < event.results.length; i += 1) {
         const result = event.results[i];
-        const transcript = result[0]?.transcript ?? "";
-        if (result.isFinal) {
-          finishWith(transcript);
-          return;
-        }
-        interim += transcript;
-      }
-      if (interim.trim()) {
-        clearNoVoiceTimer();
-        // Show the words in the search bar itself as they arrive.
-        onTranscript?.(interim.trim());
-        say("Listening… speak now.");
-        // Do not wait for the browser to declare the result final:
-        // if the words stop changing for a moment, search with them.
-        if (interimTimerRef.current) {
-          window.clearTimeout(interimTimerRef.current);
-        }
-        const spoken = interim.trim();
-        interimTimerRef.current = window.setTimeout(() => {
-          if (gotResultRef.current || !mountedRef.current) return;
-          try {
-            recognition.stop();
-          } catch {
-            /* already stopped */
+        let best = result[0];
+        for (const alternative of [result[1], result[2]]) {
+          if (
+            alternative &&
+            (alternative.confidence ?? 0) > (best?.confidence ?? 0)
+          ) {
+            best = alternative;
           }
-          finishWith(spoken);
-        }, 400);
+        }
+        const transcript = best?.transcript?.trim();
+        if (transcript) parts.push(transcript);
       }
+      const heard = mergeTranscript(baseText, parts.join(" "));
+      if (!heard) return;
+      heardSpeech = true;
+      clearNoVoiceTimer();
+      latestText = heard;
+      latestTranscriptRef.current = heard;
+      lastWordsAt = Date.now();
+      onTranscript?.(heard);
+      say("Listening… speak now.");
+      // Never search on the first rough interim guess: wait until
+      // the words stop changing because the person stopped
+      // talking. While they talk, this keeps being pushed back.
+      scheduleEndpoint();
     };
 
     recognition.onerror = (event) => {
-      clearNoVoiceTimer();
       const error = event.error ?? "";
-      recognitionRef.current = null;
       if (gotResultRef.current || !mountedRef.current) return;
+      // Words already heard are never thrown away.
+      if (latestText && error !== "not-allowed") {
+        clearNoVoiceTimer();
+        finishWith(latestText);
+        return;
+      }
+      clearNoVoiceTimer();
+      clearEndpointTimer();
+      recognitionRef.current = null;
       if (error === "no-speech") {
         setState("idle");
         say("I could not hear that. Tap the mic and try again.");
@@ -512,10 +624,38 @@ export default function VoiceSearchButton({
 
     recognition.onend = () => {
       clearNoVoiceTimer();
-      recognitionRef.current = null;
-      if (!gotResultRef.current && mountedRef.current) {
-        setState((current) => (current === "listening" ? "idle" : current));
+      if (gotResultRef.current || !mountedRef.current) {
+        recognitionRef.current = null;
+        return;
       }
+      // Some Android browsers end the session after one phrase
+      // even in continuous mode. If words were just arriving, the
+      // person may still be speaking, so restart and keep writing
+      // instead of cutting them off. The endpoint timer still
+      // searches once they actually stop.
+      const wordsJustArrived =
+        latestText && Date.now() - lastWordsAt < QUIET_AFTER_VOICE_MS;
+      if (
+        wordsJustArrived &&
+        restarts < 8 &&
+        Date.now() - startedAt < MAX_LISTEN_MS
+      ) {
+        restarts += 1;
+        baseText = latestText;
+        try {
+          recognition.start();
+          scheduleEndpoint();
+          return;
+        } catch {
+          /* fall through and search with what was heard */
+        }
+      }
+      recognitionRef.current = null;
+      if (latestText) {
+        finishWith(latestText);
+        return;
+      }
+      setState((current) => (current === "listening" ? "idle" : current));
     };
 
     try {
@@ -544,8 +684,12 @@ export default function VoiceSearchButton({
       } catch {
         /* already stopped */
       }
-      setState("idle");
-      say("");
+      if (latestTranscriptRef.current) {
+        finishWith(latestTranscriptRef.current);
+      } else {
+        setState("idle");
+        say("");
+      }
       return;
     }
     say("");
