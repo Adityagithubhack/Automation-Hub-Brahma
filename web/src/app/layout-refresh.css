@@ -779,3 +779,24 @@ html body .publicHome .publicFeatures { scroll-margin-top: 84px; }
   html body .mainContent .veHomeToolbar { gap: 8px !important; }
   html body .mainContent .veHomeToolbar .veRefreshButton { padding-inline: 14px !important; }
 }
+
+/* Shorts opens smooth, like Reels: the feed fades in while the video
+   stage rises and settles, controls follow a beat later. */
+@keyframes brahmaShortsOpen { from { opacity: 0; } to { opacity: 1; } }
+@keyframes brahmaShortsStageIn {
+  from { opacity: 0; transform: translateY(28px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes brahmaShortsControlsIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.shortsFeedOverlay { animation: brahmaShortsOpen .28s ease-out both; }
+.shortsFeedStage { animation: brahmaShortsStageIn .38s cubic-bezier(.22,1,.36,1) both; will-change: transform, opacity; }
+.shortsFeedTop { animation: brahmaShortsControlsIn .34s cubic-bezier(.22,1,.36,1) .06s both; }
+.shortsFeedMeta { animation: brahmaShortsControlsIn .34s cubic-bezier(.22,1,.36,1) .1s both; }
+.shortsFeedActions { animation: brahmaShortsControlsIn .34s cubic-bezier(.22,1,.36,1) .14s both; }
+@media (prefers-reduced-motion: reduce) {
+  .shortsFeedOverlay, .shortsFeedStage, .shortsFeedTop,
+  .shortsFeedMeta, .shortsFeedActions { animation: none; }
+}
