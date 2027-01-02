@@ -422,7 +422,14 @@ export async function sendLoginAlertEmail(
   }
   try {
     await sendViaSmtp(config, details.to, buildLoginAlertEmail(details));
-    console.info("Brahma login alert sent:", details.method);
+    // Masked recipient so a missing alert can be traced to the exact
+    // inbox it went to, without logging a full address.
+    const [localPart, domainPart] = details.to.split("@");
+    console.info(
+      "Brahma login alert sent:",
+      details.method,
+      `to ${localPart.slice(0, 2)}***@${domainPart ?? ""}`
+    );
     return "sent";
   } catch (error) {
     console.error(
