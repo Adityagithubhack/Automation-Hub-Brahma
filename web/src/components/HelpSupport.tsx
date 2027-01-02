@@ -54,7 +54,9 @@ export default function HelpSupport() {
       <div className={styles.layout}>
         <section className={styles.formCard}>
           <div className={styles.cardHeading}>
-            <span className={styles.icon}>✉</span>
+            <span className={styles.icon} aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
+            </span>
             <div>
               <h2>Contact support</h2>
               <p>Describe your question or feedback below.</p>
@@ -115,7 +117,9 @@ export default function HelpSupport() {
 
         <aside className={styles.side}>
           <section className={styles.infoCard}>
-            <span className={styles.infoIcon}>◎</span>
+            <span className={styles.infoIcon} aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.3a2.6 2.6 0 1 1 3.4 2.4c-.6.25-.9.7-.9 1.3" /><path d="M12 17h.01" /></svg>
+            </span>
             <h2>What can we help with?</h2>
             <ul>
               <li>Account and workspace questions</li>
@@ -127,7 +131,9 @@ export default function HelpSupport() {
           </section>
 
           <section className={styles.infoCard}>
-            <span className={styles.infoIcon}>↗</span>
+            <span className={styles.infoIcon} aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4" /><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" /></svg>
+            </span>
             <h2>Email support</h2>
             <p>Prefer to contact us directly?</p>
             <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>

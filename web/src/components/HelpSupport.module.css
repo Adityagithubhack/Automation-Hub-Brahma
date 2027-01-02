@@ -68,13 +68,20 @@
 .infoIcon {
   display: grid;
   place-items: center;
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(98, 91, 223, 0.22);
   border-radius: 12px;
-  background: #eeefff;
-  color: #625bdf;
-  font-size: 21px;
+  background: #e3e6ff;
+  color: #4f46c8;
+}
+
+.icon svg,
+.infoIcon svg {
+  display: block;
+  width: 24px;
+  height: 24px;
 }
 
 .cardHeading h2,
@@ -332,6 +339,12 @@
 }
 :global(html[data-brahma-theme="dark"]) :where(.cardHeading, .header h1, .header h2) { color: #f1f5f9; }
 :global(html[data-brahma-theme="dark"]) :where(.footnote, .counter) { color: #94a3b8; }
+:global(html[data-brahma-theme="dark"]) .icon,
+:global(html[data-brahma-theme="dark"]) .infoIcon {
+  background: rgba(98, 91, 223, 0.22);
+  border-color: rgba(165, 180, 252, 0.35);
+  color: #c7d2fe;
+}
 @media (max-width: 820px) {
   .layout { grid-template-columns: 1fr !important; }
   .formCard, .infoCard { padding: 16px !important; border-radius: 18px; }
