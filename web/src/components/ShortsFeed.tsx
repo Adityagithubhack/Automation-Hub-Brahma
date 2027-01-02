@@ -85,6 +85,12 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const playingRef = useRef<Set<number>>(new Set());
+  const playerStateRef = useRef<Map<number, number>>(new Map());
+  const endedHandledRef = useRef<{ key: string; at: number }>({ key: "", at: 0 });
+  const activationRef = useRef(0);
+  const videosLengthRef = useRef(initialVideos.length);
+  const startActiveRef = useRef<(index: number) => void>(() => {});
+  videosLengthRef.current = videos.length;
   const [quality, setQuality] = useState("large");
   const qualityRef = useRef(quality);
   qualityRef.current = quality;
@@ -186,12 +192,22 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       ) {
         state = 0;
       }
+      if (typeof state === "number") playerStateRef.current.set(endedIndex, state);
       if (data.event === "onReady" || state === 5 || state === -1) {
-        // Player is ready but not playing: start it muted (the only
-        // autoplay phones allow without a tap), sound comes after.
+        // Player is ready but not playing. Only the active Short may
+        // start; neighbours stay cued/paused at 0 in both directions.
+        // Starting a neighbour muted (the old preload) consumed its
+        // "playing" transition while it was off-screen, so when the
+        // user scrolled to it there was no fresh playing event left
+        // to hang the unmute on and it ran muted to the end, then
+        // repeated with sound. A fresh start for the active Short
+        // avoids that entirely.
         if (endedIndex === activeRef.current && !pausedRef.current) {
+          startActiveRef.current(endedIndex);
+        } else {
+          command(endedIndex, "pauseVideo");
           command(endedIndex, "mute");
-          command(endedIndex, "playVideo");
+          command(endedIndex, "seekTo", [0, true]);
         }
         return;
       }
@@ -200,6 +216,13 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       // whenever onStateChange did not arrive.
       if (data.event !== "onStateChange" && data.event !== "infoDelivery") return;
       if (state === 1) {
+        if (endedIndex !== activeRef.current) {
+          // A neighbour must never keep playing, in either direction.
+          playingRef.current.delete(endedIndex);
+          command(endedIndex, "pauseVideo");
+          command(endedIndex, "mute");
+          return;
+        }
         playingRef.current.add(endedIndex);
         if (endedIndex === activeRef.current) {
           setStarted(true);
@@ -218,20 +241,48 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       }
       if (state === 2) {
         playingRef.current.delete(endedIndex);
-        // Paused by the browser before it ever played: retry muted play.
-        if (endedIndex === activeRef.current && !pausedRef.current) {
+        // Paused by the browser before it ever played (unmuted
+        // autoplay refused): fall back to muted play once, then the
+        // unmute retry below turns sound on while it is playing.
+        // Guard by time since activation so a deliberate pause or a
+        // neighbour pause never restarts anything.
+        if (
+          endedIndex === activeRef.current &&
+          !pausedRef.current &&
+          Date.now() - activeSinceRef.current < 2500
+        ) {
           command(endedIndex, "mute");
           command(endedIndex, "playVideo");
+          window.setTimeout(() => {
+            if (endedIndex === activeRef.current && !mutedRef.current && !pausedRef.current) {
+              command(endedIndex, "unMute");
+              command(endedIndex, "setVolume", [100]);
+            }
+          }, 600);
         }
         return;
       }
       if (state !== 0) return;
       playingRef.current.delete(endedIndex);
       if (endedIndex !== activeRef.current) return;
-      if (autoScrollRef.current) {
+      // onStateChange and infoDelivery can both report the end;
+      // handle it once so auto-next never skips a Short.
+      const endKey = `${endedIndex}:${activationRef.current}`;
+      if (endedHandledRef.current.key === endKey && Date.now() - endedHandledRef.current.at < 2000) return;
+      endedHandledRef.current = { key: endKey, at: Date.now() };
+      if (autoScrollRef.current && activeRef.current < videosLengthRef.current - 1) {
         goToRef.current(activeRef.current + 1);
       } else {
+        // Loop (or last Short while more load): restart WITH sound
+        // explicitly instead of relying on the next state event.
+        activationRef.current += 1;
+        activeSinceRef.current = Date.now();
+        actualMutedRef.current = true;
         command(endedIndex, "seekTo", [0, true]);
+        if (!mutedRef.current) {
+          command(endedIndex, "unMute");
+          command(endedIndex, "setVolume", [100]);
+        }
         command(endedIndex, "playVideo");
       }
     }
@@ -251,42 +302,85 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     });
   }, []);
 
-  // Preloaded neighbours stay paused+muted; the active Short plays with sound.
+  // One activation path for every direction: scroll down to the
+  // next Short, scroll back up to the previous one, auto-next at
+  // the end, search/feed replacement and first open all restart
+  // the active Short from 0 WITH sound. Neighbours are only cued
+  // (iframe loaded, paused, muted, at 0) - never played muted in
+  // the background. Playing the next Short muted as a "preload"
+  // was the bug: its playing transition happened off-screen, the
+  // unmute that hangs off that transition never fired on screen,
+  // and it ran muted to the end before repeating with sound.
+  const activeVideoId = videos[active]?.id ?? "";
+  function startActive(index: number) {
+    if (index !== activeRef.current || pausedRef.current) return;
+    listen(index);
+    command(index, "seekTo", [0, true]);
+    if (mutedRef.current) {
+      command(index, "mute");
+    } else {
+      // Try to start with sound straight away: the swipe/tap that
+      // brought this Short on screen is a user gesture, and the
+      // previous Short was already playing with sound.
+      command(index, "unMute");
+      command(index, "setVolume", [100]);
+    }
+    command(index, "playVideo");
+  }
+  startActiveRef.current = startActive;
+
   useEffect(() => {
-    const timers: number[] = [];
-    [0, 300, 700, 1300, 2200, 3500].forEach((delay) => {
-      timers.push(window.setTimeout(() => {
-        frameRefs.current.forEach((frame, index) => {
-          listen(index);
-          if (index === active) {
-            if (paused) {
-              command(index, "pauseVideo");
-            } else if (playingRef.current.has(index)) {
-              command(index, muted ? "mute" : "unMute");
-              if (!muted) command(index, "setVolume", [100]);
-              command(index, "playVideo");
-            } else {
-              // Start muted so autoplay is allowed; the state-change
-              // handler unmutes as soon as playback really begins.
-              command(index, "mute");
-              command(index, "playVideo");
-            }
-          } else if (index === active + 1 && delay < 1800 && playingRef.current.has(active)) {
-            // Preload the next Shorts muted at low quality so a swipe
-            // starts instantly instead of buffering with a spinner.
-            command(index, "mute");
-            command(index, "setPlaybackQuality", ["small"]);
-            command(index, "playVideo");
-          } else {
-            command(index, "pauseVideo");
-            command(index, "mute");
-            if (index === active + 1 && delay === 2200) command(index, "seekTo", [0, true]);
-          }
-        });
-      }, delay));
+    activationRef.current += 1;
+    const activation = activationRef.current;
+    setPaused(false); setProgress(0); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false); progressAnchorRef.current = null;
+    activeSinceRef.current = Date.now();
+    // Silence and reset every other Short right away, above and
+    // below, so scrolling either way lands on a fresh start and
+    // two Shorts never play at once.
+    frameRefs.current.forEach((frame, index) => {
+      listen(index);
+      if (index !== active) {
+        playingRef.current.delete(index);
+        command(index, "pauseVideo");
+        command(index, "mute");
+        command(index, "seekTo", [0, true]);
+      }
     });
+    startActive(active);
+    const timers = [
+      // Player may not have been ready for the first commands.
+      window.setTimeout(() => { if (activation === activationRef.current && !playingRef.current.has(active)) startActive(active); }, 500),
+      // Unmuted start refused and still not playing: muted start,
+      // then sound is turned on while it plays (retry loop below).
+      window.setTimeout(() => {
+        if (activation !== activationRef.current || pausedRef.current) return;
+        if (!playingRef.current.has(active) && playerStateRef.current.get(active) !== 1) {
+          command(active, "mute");
+          command(active, "playVideo");
+        }
+      }, 1200),
+      // Never leave the frame hidden if the playing event is missed.
+      window.setTimeout(() => { if (activation === activationRef.current) setStarted(true); }, 3500),
+    ];
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [active, muted, paused, videos, started]);
+    // activeVideoId: restart when search/feed replaces the list at
+    // the same index, but not when load-more appends below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, activeVideoId]);
+
+  // Mute toggle applies to the active Short immediately, without
+  // restarting it or touching neighbours.
+  useEffect(() => {
+    if (muted) {
+      command(activeRef.current, "mute");
+      setSoundBlocked(false);
+    } else if (!pausedRef.current) {
+      command(activeRef.current, "unMute");
+      command(activeRef.current, "setVolume", [100]);
+      if (playingRef.current.has(activeRef.current)) command(activeRef.current, "playVideo");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [muted]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -297,32 +391,6 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    setPaused(false); setProgress(0); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false); progressAnchorRef.current = null;
-    activeSinceRef.current = Date.now();
-    // Silence every other Short right away, and restart the one
-    // scrolled to from the beginning: it was preloaded playing
-    // muted, so without this it was already part-way through and
-    // its sound never came on.
-    frameRefs.current.forEach((frame, index) => {
-      if (index !== active) {
-        command(index, "pauseVideo");
-        command(index, "mute");
-      }
-    });
-    if (playingRef.current.has(active)) {
-      command(active, "seekTo", [0, true]);
-      if (!mutedRef.current) {
-        command(active, "unMute");
-        command(active, "setVolume", [100]);
-      }
-      command(active, "playVideo");
-    }
-    // Safety: never leave the frame hidden if the playing event is missed.
-    const timer = window.setTimeout(() => setStarted(true), 3500);
-    return () => window.clearTimeout(timer);
-  }, [active]);
-
   // If the Short is playing but the player is STILL really muted
   // (iPhone refused the programmatic unmute), keep retrying and
   // surface a tap-for-sound button - a real tap always unmutes.
@@ -332,17 +400,22 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       if (playing && !mutedRef.current && !pausedRef.current) {
         const frame = frameRefs.current.get(activeRef.current);
         listen(activeRef.current);
-        if (actualMutedRef.current || Date.now() - activeSinceRef.current < 4000) {
+        // Keep trying for as long as this Short is on screen and
+        // really muted - stopping after a few seconds was how a
+        // Short could stay silent for its whole first play and
+        // only get sound on the repeat. Once the player confirms
+        // it is unmuted, this stops and never re-mutes it.
+        if (actualMutedRef.current) {
           command(activeRef.current, "unMute");
           command(activeRef.current, "setVolume", [100]);
-          if (actualMutedRef.current && Date.now() - activeSinceRef.current >= 2500) setSoundBlocked(true);
+          if (Date.now() - activeSinceRef.current >= 2500) setSoundBlocked(true);
         } else {
           setSoundBlocked(false);
         }
       } else if (mutedRef.current) {
         setSoundBlocked(false);
       }
-    }, 900);
+    }, 600);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -401,6 +474,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
 
   function replaceVideos(found: ShortsFeedVideo[]) {
     playingRef.current.clear();
+    playerStateRef.current.clear();
+    endedHandledRef.current = { key: "", at: 0 };
     progressAnchorRef.current = null;
     watchedRef.current = "";
     actualMutedRef.current = true;
@@ -560,13 +635,18 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
                   ref={(el) => { if (el) frameRefs.current.set(index, el); else frameRefs.current.delete(index); }}
                   className="shortsFeedFrame"
                   style={{ opacity: index === active && !started ? 0 : 1 }}
-                  src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&controls=0&modestbranding=1&vq=small&cc_load_policy=0&iv_load_policy=3&origin=${typeof window !== "undefined" ? encodeURIComponent(window.location.origin) : ""}`}
+                  src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=0&mute=1&playsinline=1&rel=0&enablejsapi=1&controls=0&modestbranding=1&vq=small&cc_load_policy=0&iv_load_policy=3&origin=${typeof window !== "undefined" ? encodeURIComponent(window.location.origin) : ""}`}
                   title={video.title}
                   onLoad={() => {
                     listen(index);
                     if (index === activeRef.current && !pausedRef.current) {
+                      startActiveRef.current(index);
+                    } else {
+                      // Neighbour above/below: cued and silent at 0,
+                      // ready for a fresh start with sound either way.
+                      command(index, "pauseVideo");
                       command(index, "mute");
-                      command(index, "playVideo");
+                      command(index, "seekTo", [0, true]);
                     }
                   }}
                   allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
