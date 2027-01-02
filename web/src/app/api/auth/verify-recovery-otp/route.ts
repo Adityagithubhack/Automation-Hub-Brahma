@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  clientIpFromHeaders,
+  sendLoginAlertEmail,
+} from "@/lib/login-alert-email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -30,6 +34,14 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ error: "The code is invalid or expired. Request a new one." }, { status: 400 });
     }
+    // A recovery code signs the account in, so it gets the same
+    // security alert as every other sign-in. Never blocks recovery.
+    await sendLoginAlertEmail({
+      to: email,
+      method: "email code",
+      userAgent: request.headers.get("user-agent"),
+      ip: clientIpFromHeaders(request.headers),
+    });
     return NextResponse.json({ verified: true });
   } catch (error) {
     console.error("Brahma recovery OTP verification failed:", error);
