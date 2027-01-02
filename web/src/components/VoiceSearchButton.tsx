@@ -29,6 +29,7 @@ type SpeechRecognitionLike = {
   onresult: ((event: SpeechResultEventLike) => void) | null;
   onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
+  onspeechstart: (() => void) | null;
 };
 
 type SpeechResultEventLike = {
@@ -38,6 +39,13 @@ type SpeechResultEventLike = {
     0: { transcript: string };
   }>;
 };
+
+// Listening stays on for 3 seconds. Only a human voice keeps it
+// going past that; silence or background noise stops it, and once
+// the person stops speaking the search runs by itself.
+const NO_VOICE_MS = 3000;
+const QUIET_AFTER_VOICE_MS = 500;
+const MAX_LISTEN_MS = 15000;
 
 type Props = {
   onResult: (text: string) => void;
@@ -84,6 +92,7 @@ export default function VoiceSearchButton({
   const audioContextRef = useRef<AudioContext | null>(null);
   const gotResultRef = useRef(false);
   const interimTimerRef = useRef<number | null>(null);
+  const noVoiceTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -104,6 +113,7 @@ export default function VoiceSearchButton({
       if (stopTimerRef.current) window.clearTimeout(stopTimerRef.current);
       if (silenceTimerRef.current) window.clearInterval(silenceTimerRef.current);
       if (interimTimerRef.current) window.clearTimeout(interimTimerRef.current);
+      if (noVoiceTimerRef.current) window.clearTimeout(noVoiceTimerRef.current);
       void audioContextRef.current?.close().catch(() => undefined);
     };
   }, []);
@@ -113,6 +123,10 @@ export default function VoiceSearchButton({
   }
 
   function finishWith(text: string) {
+    if (noVoiceTimerRef.current) {
+      window.clearTimeout(noVoiceTimerRef.current);
+      noVoiceTimerRef.current = null;
+    }
     if (interimTimerRef.current) {
       window.clearTimeout(interimTimerRef.current);
       interimTimerRef.current = null;
@@ -202,12 +216,13 @@ export default function VoiceSearchButton({
         }
       });
       // Low bitrate keeps the upload tiny, so transcription starts
-      // sooner on slow connections. Speech stays clear at 32 kbps.
+      // sooner on slow connections. Speech stays clear at 24 kbps.
       const recorder = new MediaRecorder(stream, {
         ...(mimeType ? { mimeType } : {}),
-        audioBitsPerSecond: 32000,
+        audioBitsPerSecond: 24000,
       });
       recorderRef.current = recorder;
+      let discardRecording = false;
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunksRef.current.push(event.data);
       };
@@ -229,6 +244,11 @@ export default function VoiceSearchButton({
         });
         chunksRef.current = [];
         if (!mountedRef.current) return;
+        if (discardRecording) {
+          setState("idle");
+          say("I could not hear that. Tap the mic and try again.");
+          return;
+        }
         if (blob.size < 1200) {
           setState("idle");
           say("I could not hear that. Tap the mic and try again.");
@@ -239,42 +259,94 @@ export default function VoiceSearchButton({
       recorder.start();
       setState("listening");
       say("Listening… speak now.");
-      // Auto-search: once the user has spoken and then goes quiet
-      // for a moment, stop by itself and search - no second tap.
+      // Human-voice detection: listening lasts 3 seconds, and only
+      // a real voice keeps it going. Voice means a clear level with
+      // most energy in the human speech band (about 100-3400 Hz),
+      // sustained for a few frames - a fan, traffic or a knock does
+      // not count. Once the person stops speaking for half a
+      // second, recording stops by itself and the search runs.
+      let voiceDetectionOn = false;
       try {
         const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (AudioCtor) {
           const context = new AudioCtor();
           audioContextRef.current = context;
+          // On iPhone the context can start suspended, which would
+          // make the analyser read pure silence forever.
+          void context.resume().catch(() => undefined);
           const analyser = context.createAnalyser();
-          analyser.fftSize = 512;
+          analyser.fftSize = 1024;
+          analyser.smoothingTimeConstant = 0.35;
           context.createMediaStreamSource(stream).connect(analyser);
           const samples = new Uint8Array(analyser.fftSize);
-          let heardSpeech = false;
+          const spectrum = new Uint8Array(analyser.frequencyBinCount);
+          const binHz = context.sampleRate / analyser.fftSize;
+          const voiceLowBin = Math.max(1, Math.floor(100 / binHz));
+          const voiceHighBin = Math.min(
+            analyser.frequencyBinCount - 1,
+            Math.ceil(3400 / binHz)
+          );
+          const startedAt = Date.now();
+          let heardVoice = false;
+          let voiceFrames = 0;
           let quietSince = 0;
+          voiceDetectionOn = true;
           silenceTimerRef.current = window.setInterval(() => {
+            if (recorder.state !== "recording") return;
             analyser.getByteTimeDomainData(samples);
             let peak = 0;
-            for (const value of samples) peak = Math.max(peak, Math.abs(value - 128));
-            if (peak > 14) {
-              heardSpeech = true;
-              quietSince = 0;
-            } else if (heardSpeech) {
-              if (!quietSince) quietSince = Date.now();
-              else if (Date.now() - quietSince > 650 && recorder.state === "recording") {
-                try { recorder.stop(); } catch { /* already stopped */ }
+            let sumSquares = 0;
+            for (const value of samples) {
+              const centred = value - 128;
+              peak = Math.max(peak, Math.abs(centred));
+              sumSquares += centred * centred;
+            }
+            const rms = Math.sqrt(sumSquares / samples.length);
+            analyser.getByteFrequencyData(spectrum);
+            let voiceEnergy = 0;
+            let totalEnergy = 0;
+            for (let i = 1; i < spectrum.length; i += 1) {
+              totalEnergy += spectrum[i];
+              if (i >= voiceLowBin && i <= voiceHighBin) {
+                voiceEnergy += spectrum[i];
               }
             }
-          }, 80);
+            const voiceRatio =
+              totalEnergy > 0 ? voiceEnergy / totalEnergy : 0;
+            const soundsHuman =
+              peak > 16 && rms > 4.5 && voiceRatio > 0.5;
+            if (soundsHuman) {
+              voiceFrames += 1;
+              if (voiceFrames >= 3) {
+                heardVoice = true;
+                quietSince = 0;
+              }
+            } else {
+              voiceFrames = 0;
+              if (heardVoice) {
+                if (!quietSince) quietSince = Date.now();
+                else if (Date.now() - quietSince > QUIET_AFTER_VOICE_MS) {
+                  try { recorder.stop(); } catch { /* already stopped */ }
+                  return;
+                }
+              } else if (Date.now() - startedAt > NO_VOICE_MS) {
+                // Three seconds with no human voice: stop, do not
+                // waste time transcribing silence or noise.
+                discardRecording = true;
+                try { recorder.stop(); } catch { /* already stopped */ }
+                return;
+              }
+            }
+          }, 50);
         }
-      } catch { /* tap-to-stop and the 15s cap still work */ }
+      } catch { /* tap-to-stop and the cap below still work */ }
       stopTimerRef.current = window.setTimeout(() => {
         try {
           recorder.stop();
         } catch {
           /* already stopped */
         }
-      }, 15000);
+      }, voiceDetectionOn ? MAX_LISTEN_MS : NO_VOICE_MS + 5000);
     } catch {
       setState("idle");
       say(
@@ -314,6 +386,29 @@ export default function VoiceSearchButton({
     recognition.continuous = false;
     recognition.maxAlternatives = 1;
 
+    // Three seconds with no human voice and listening stops.
+    // The browser reporting speech, or words arriving, is the
+    // proof a person is talking, so only then does it stay on.
+    const clearNoVoiceTimer = () => {
+      if (noVoiceTimerRef.current) {
+        window.clearTimeout(noVoiceTimerRef.current);
+        noVoiceTimerRef.current = null;
+      }
+    };
+    noVoiceTimerRef.current = window.setTimeout(() => {
+      noVoiceTimerRef.current = null;
+      if (gotResultRef.current || !mountedRef.current) return;
+      try {
+        recognition.abort();
+      } catch {
+        /* already stopped */
+      }
+      recognitionRef.current = null;
+      setState("idle");
+      say("I could not hear that. Tap the mic and try again.");
+    }, NO_VOICE_MS);
+    recognition.onspeechstart = clearNoVoiceTimer;
+
     recognition.onresult = (event) => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
@@ -326,6 +421,7 @@ export default function VoiceSearchButton({
         interim += transcript;
       }
       if (interim.trim()) {
+        clearNoVoiceTimer();
         say(`Listening… “${interim.trim()}”`);
         // Do not wait for the browser to declare the result final:
         // if the words stop changing for a moment, search with them.
@@ -341,11 +437,12 @@ export default function VoiceSearchButton({
             /* already stopped */
           }
           finishWith(spoken);
-        }, 550);
+        }, 400);
       }
     };
 
     recognition.onerror = (event) => {
+      clearNoVoiceTimer();
       const error = event.error ?? "";
       recognitionRef.current = null;
       if (gotResultRef.current || !mountedRef.current) return;
@@ -374,6 +471,7 @@ export default function VoiceSearchButton({
     };
 
     recognition.onend = () => {
+      clearNoVoiceTimer();
       recognitionRef.current = null;
       if (!gotResultRef.current && mountedRef.current) {
         setState((current) => (current === "listening" ? "idle" : current));
