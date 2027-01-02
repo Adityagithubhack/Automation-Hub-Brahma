@@ -2190,6 +2190,14 @@ export default function VideoExplorer({
     }
   }
 
+  // Opening Shorts must silence the main player: a music video left
+  // playing behind the feed meant two audios at once.
+  useEffect(() => {
+    if (shortsFeed) {
+      try { youtubePlayerRef.current?.pauseVideo?.(); } catch { /* player transitioning */ }
+    }
+  }, [shortsFeed]);
+
   function openShortsFeed(videos: ExplorerVideo[], index: number) {
     const shorts = videos.filter((v) => isShortVideo(v));
     const all = shorts.length > 0 ? shorts : videos;

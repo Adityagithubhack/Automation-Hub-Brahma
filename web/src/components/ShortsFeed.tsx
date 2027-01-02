@@ -49,6 +49,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   }
   useEffect(() => { showLabels(); }, [active]);
   const actualMutedRef = useRef(true);
+  const activeSinceRef = useRef(Date.now());
 
   // "My feed" pill: show briefly, then get out of the way.
   useEffect(() => {
@@ -298,6 +299,25 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
 
   useEffect(() => {
     setPaused(false); setProgress(0); setStarted(false); actualMutedRef.current = true; setSoundBlocked(false); progressAnchorRef.current = null;
+    activeSinceRef.current = Date.now();
+    // Silence every other Short right away, and restart the one
+    // scrolled to from the beginning: it was preloaded playing
+    // muted, so without this it was already part-way through and
+    // its sound never came on.
+    frameRefs.current.forEach((frame, index) => {
+      if (index !== active) {
+        command(index, "pauseVideo");
+        command(index, "mute");
+      }
+    });
+    if (playingRef.current.has(active)) {
+      command(active, "seekTo", [0, true]);
+      if (!mutedRef.current) {
+        command(active, "unMute");
+        command(active, "setVolume", [100]);
+      }
+      command(active, "playVideo");
+    }
     // Safety: never leave the frame hidden if the playing event is missed.
     const timer = window.setTimeout(() => setStarted(true), 3500);
     return () => window.clearTimeout(timer);
@@ -312,10 +332,10 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       if (playing && !mutedRef.current && !pausedRef.current) {
         const frame = frameRefs.current.get(activeRef.current);
         listen(activeRef.current);
-        if (actualMutedRef.current) {
+        if (actualMutedRef.current || Date.now() - activeSinceRef.current < 4000) {
           command(activeRef.current, "unMute");
           command(activeRef.current, "setVolume", [100]);
-          setSoundBlocked(true);
+          if (actualMutedRef.current && Date.now() - activeSinceRef.current >= 2500) setSoundBlocked(true);
         } else {
           setSoundBlocked(false);
         }
