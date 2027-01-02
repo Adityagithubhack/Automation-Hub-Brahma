@@ -65,6 +65,13 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning>
+      <head>
+        {/* Thumbnails and the YouTube player come from these hosts on
+            almost every screen; connecting early saves waiting later. */}
+        <link rel="preconnect" href="https://i.ytimg.com" />
+        <link rel="preconnect" href="https://yt3.ggpht.com" />
+        <link rel="preconnect" href="https://www.youtube.com" />
+      </head>
       <body>
         <script
           dangerouslySetInnerHTML={{

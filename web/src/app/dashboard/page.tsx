@@ -1,17 +1,26 @@
 "use client";
 
-import VideoExplorer from "@/components/VideoExplorer";
-import ChannelAnalytics from "@/components/ChannelAnalytics";
 import BrahmaOverview from "@/components/BrahmaOverview";
 import BrahmaMark from "@/components/BrahmaMark";
-import WorkspaceSettings from "@/components/WorkspaceSettings";
-import HelpSupport from "@/components/HelpSupport";
-import HowToUse from "@/components/HowToUse";
 import ThemeToggle from "@/components/ThemeToggle";
 
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
+
+// Heavy tab screens load only when their tab is first opened, so the
+// dashboard itself opens much faster. Nothing is removed: each screen
+// still mounts the same way and stays mounted where it did before.
+const VideoExplorer = dynamic(() => import("@/components/VideoExplorer"), {
+  loading: () => <div className="youtubeComingSoon"><h3>Loading Explorer...</h3></div>,
+});
+const ChannelAnalytics = dynamic(() => import("@/components/ChannelAnalytics"));
+const WorkspaceSettings = dynamic(() => import("@/components/WorkspaceSettings"));
+const HelpSupport = dynamic(() => import("@/components/HelpSupport"));
+const HowToUse = dynamic(() => import("@/components/HowToUse"));
+const ProviderControls = dynamic(() => import("@/components/ProviderControls"));
+const ProviderHub = dynamic(() => import("@/components/ProviderHub"));
 import { createClient } from "@/lib/supabase/client";
 import { youtubeLearningCheckpointWindows } from "@/lib/youtube/learning-config";
 import { requiredCapabilitiesCovered } from "@/lib/ai-providers/routing-core";
@@ -1175,8 +1184,6 @@ type StudioSourceStatusProject = {
   updated_at?: string | null;
 };
 
-import ProviderControls from "@/components/ProviderControls";
-import ProviderHub from "@/components/ProviderHub";
 import YouTubeChannelMenu from "@/components/YouTubeChannelMenu";
 
 const EXTENDED_AI_PROVIDERS = [
