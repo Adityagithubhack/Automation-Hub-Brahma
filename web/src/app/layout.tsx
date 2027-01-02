@@ -27,7 +27,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Brahma \u2014 Creator Workspace",
+  title: "Brahma — Creator Workspace",
   description: "Your YouTube creation and analytics workspace.",
   manifest: "/manifest.webmanifest",
   applicationName: "Brahma",
@@ -53,6 +53,9 @@ export const metadata: Metadata = {
     title: "Brahma — Creator Workspace",
     description: "Your YouTube creation and analytics workspace.",
     images: ["/icons/icon-512.png?v=4"],
+  },
+  verification: {
+    google: "thqydUm_xHfbgQb4FZ0I5AbyInSGneaP-PSnFikiNLI",
   },
   other: {
     "mobile-web-app-capable": "yes",
