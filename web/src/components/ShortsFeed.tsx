@@ -34,6 +34,7 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
   const [promptDraft, setPromptDraft] = useState("");
   const [promptOpen, setPromptOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [searchedQuery, setSearchedQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [message, setMessage] = useState("");
   const [toast, setToast] = useState("");
@@ -506,9 +507,36 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
         return;
       }
       replaceVideos(found);
+      setSearchedQuery(value);
       setSearchOpen(false);
     } catch {
       setMessage("Shorts search failed. Try again.");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  // Clearing a Shorts search goes back to the normal feed: the
+  // saved "Make your feed" type if there is one, otherwise
+  // trending Shorts. Just typed text with no search yet only
+  // empties the box, without loading anything.
+  async function clearSearch() {
+    setQuery("");
+    setMessage("");
+    if (!searchedQuery || searching) return;
+    setSearchedQuery("");
+    setSearchOpen(false);
+    setSearching(true);
+    try {
+      const found = await onSearch(feedPrompt || "trending");
+      if (found.length > 0) {
+        replaceVideos(found);
+        setToast("Back to your normal feed.");
+      } else {
+        setMessage("Normal feed could not load. Swipe to keep watching.");
+      }
+    } catch {
+      setMessage("Normal feed could not load. Swipe to keep watching.");
     } finally {
       setSearching(false);
     }
@@ -532,6 +560,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       }
       try { window.localStorage.setItem("brahma-shorts-feed-prompt-v1", value); } catch { /* optional */ }
       setFeedPrompt(value);
+      setSearchedQuery("");
+      setQuery("");
       replaceVideos(found);
       setPromptOpen(false);
     } catch {
@@ -545,6 +575,8 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
     try { window.localStorage.removeItem("brahma-shorts-feed-prompt-v1"); } catch { /* optional */ }
     setFeedPrompt("");
     setPromptDraft("");
+    setSearchedQuery("");
+    setQuery("");
     setPromptOpen(false);
     setMessage("");
     // Trending Shorts start right now, not next time. The line
@@ -583,6 +615,9 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       {searchOpen && (
         <form className="shortsFeedSearch" onSubmit={submitSearch}>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search Shorts" aria-label="Search Shorts" autoFocus />
+          {(query || searchedQuery) && (
+            <button type="button" aria-label="Clear search and go back to the normal feed" title="Clear search" disabled={searching} onClick={() => void clearSearch()} style={{ flex: "0 0 auto", width: "44px", height: "44px", padding: 0, borderRadius: "999px", display: "grid", placeItems: "center", fontSize: "16px" }}>✕</button>
+          )}
           <VoiceSearchButton size={40} label="Search Shorts by voice" onMessage={setMessage} onResult={(text) => { setQuery(text); void runSearch(text); }} />
           <button type="submit" disabled={searching || !query.trim()}>{searching ? "Searching…" : "Search"}</button>
         </form>
