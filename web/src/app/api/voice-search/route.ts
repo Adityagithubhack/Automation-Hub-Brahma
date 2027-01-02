@@ -55,6 +55,16 @@ export async function POST(request: Request) {
     form.append("file", file, file.name || "voice-search.webm");
     form.append("model", "whisper-large-v3-turbo");
     form.append("response_format", "json");
+    // Deterministic, clear vocabulary: Indian English / Hinglish
+    // search words in Roman script, with names and song/movie
+    // titles spelled properly, and nothing added.
+    form.append("temperature", "0");
+    form.append(
+      "prompt",
+      "A YouTube search query spoken in Indian English or Hinglish. " +
+        "Transcribe only the words spoken, in Roman script, with " +
+        "clear correct spelling of names, song titles and movie titles."
+    );
 
     const { response } = await groq.request(
       "https://api.groq.com/openai/v1/audio/transcriptions",
