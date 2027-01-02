@@ -2172,3 +2172,80 @@ html[data-brahma-theme="dark"] body .mainContent .ca-revenue .ca-metric-card { c
     transform: none !important;
   }
 }
+
+/* Explorer search: one clean pill bar. Mic and search are equal round
+   buttons inside it; the input has no box of its own. */
+html body .mainContent .veSearchForm { width: 100%; }
+html body .mainContent .veSearchBar { box-sizing: border-box; }
+html body .mainContent .veSearchBar .veSearchInput {
+  min-height: 0 !important;
+  padding: 10px 2px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html body .mainContent .veSearchBar .veSearchSubmit {
+  flex: 0 0 auto;
+  width: 42px !important;
+  height: 42px !important;
+  min-width: 42px !important;
+  min-height: 42px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  display: grid;
+  place-items: center;
+  color: #ffffff !important;
+  cursor: pointer;
+}
+html body .mainContent .veSearchBar .veSearchSubmit svg {
+  width: 20px; height: 20px; display: block;
+}
+html body .mainContent .veSearchBar .veSearchSubmit:disabled {
+  opacity: .55; cursor: default;
+}
+html body .mainContent .veSearchSpinner {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2.5px solid rgba(255,255,255,.35);
+  border-top-color: #ffffff;
+  animation: veSearchSpin .7s linear infinite;
+}
+@keyframes veSearchSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  html body .mainContent .veSearchSpinner { animation: none; }
+}
+
+/* Previous searches replace the old suggestion chips: tap a term to
+   search it again, tap its ✕ to remove just that one. */
+html body .mainContent .vePreviousSearches {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin-top: 14px; min-width: 0;
+}
+html body .mainContent .vePreviousSearchesLabel {
+  font-size: 12px; font-weight: 800; color: var(--muted);
+}
+html body .mainContent .vePreviousSearchChip {
+  display: inline-flex; align-items: center; max-width: 100%;
+  border: 1px solid rgba(148,163,184,.35); border-radius: 999px;
+  background: var(--surface); overflow: hidden;
+}
+html body .mainContent .vePreviousSearchTerm {
+  min-width: 0; max-width: 220px; padding: 8px 4px 8px 14px;
+  border: 0; background: transparent; color: var(--text);
+  font-size: 13px; font-weight: 700; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html body .mainContent .vePreviousSearchRemove {
+  flex: 0 0 auto; width: 30px; height: 30px; margin-right: 3px;
+  border: 0; border-radius: 50%; background: transparent;
+  color: var(--muted); font-size: 12px; font-weight: 800; cursor: pointer;
+  display: grid; place-items: center;
+}
+html body .mainContent .vePreviousSearchRemove:hover {
+  color: #f87171; background: rgba(248,113,113,.12);
+}
+html body .mainContent .vePreviousSearchClear {
+  padding: 6px 4px; border: 0; background: transparent; color: #f87171;
+  font-size: 12.5px; font-weight: 800; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; white-space: nowrap;
+}

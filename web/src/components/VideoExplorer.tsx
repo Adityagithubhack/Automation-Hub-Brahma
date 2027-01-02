@@ -4222,6 +4222,7 @@ export default function VideoExplorer({
         </p>
 
         <form
+          className="veSearchForm"
           onSubmit={submitSearch}
           role="search"
           style={{
@@ -4233,19 +4234,21 @@ export default function VideoExplorer({
           }}
         >
           <div
+            className="veSearchBar"
             style={{
               flex: "1 1 auto",
               minWidth: 0,
               display: "flex",
               alignItems: "center",
-              gap: "4px",
-              padding: "5px 6px 5px 18px",
+              gap: "6px",
+              padding: "4px 4px 4px 18px",
               borderRadius: "999px",
               border: "1px solid rgba(148,163,184,0.4)",
               background: "var(--surface)",
             }}
           >
             <input
+              className="veSearchInput"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search"
@@ -4292,43 +4295,70 @@ export default function VideoExplorer({
                 void searchVideos(text);
               }}
             />
+            <button
+              type="submit"
+              className="primaryButton veSearchSubmit"
+              aria-label="Search"
+              title="Search"
+              disabled={loading || !query.trim()}
+            >
+              {loading ? (
+                <span className="veSearchSpinner" aria-hidden="true" />
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.8-3.8" />
+                </svg>
+              )}
+            </button>
           </div>
-
-          <button
-            type="submit"
-            className="primaryButton"
-            aria-label="Search"
-            disabled={loading || !query.trim()}
-            style={{
-              flex: "0 0 auto",
-              minWidth: "52px",
-              minHeight: "52px",
-              borderRadius: "999px",
-              fontSize: "19px",
-            }}
-          >
-            {loading ? "…" : "⌕"}
-          </button>
         </form>
         {voiceMessage && (
           <p role="status" style={{ margin: "10px 4px 0", fontSize: "13.5px", fontWeight: 700, color: "var(--muted)" }}>
             {voiceMessage}
           </p>
         )}
-        {!query.trim() && searchHistory.length === 0 && (
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "14px", alignItems: "center", minWidth: 0 }}>
-            {["Music", "Cricket", "Cooking", "Comedy", "Study"].map((term) => (
-              <button key={term} type="button" style={{ padding: "8px 14px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "13px", fontWeight: 700, cursor: "pointer" }} onClick={() => { setQuery(term); void searchVideos(term); }}>{term}</button>
-            ))}
-          </div>
-        )}
         {searchHistory.length > 0 && (
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "12px", alignItems: "center", minWidth: 0 }}>
-            <span style={{ fontSize: "12px", fontWeight: 800, color: "var(--muted)" }}>Recent searches</span>
+          <div className="vePreviousSearches">
+            <span className="vePreviousSearchesLabel">Previous searches</span>
             {searchHistory.map((term) => (
-              <button key={term} type="button" style={{ padding: "7px 12px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => { setQuery(term); void searchVideos(term); }}>{term}</button>
+              <span key={term} className="vePreviousSearchChip">
+                <button
+                  type="button"
+                  className="vePreviousSearchTerm"
+                  title={term}
+                  onClick={() => { setQuery(term); void searchVideos(term); }}
+                >
+                  {term}
+                </button>
+                <button
+                  type="button"
+                  className="vePreviousSearchRemove"
+                  aria-label={`Remove ${term} from previous searches`}
+                  title="Remove"
+                  onClick={() => {
+                    setSearchHistory((prev) => {
+                      const next = prev.filter((x) => x !== term);
+                      try {
+                        if (next.length) window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+                        else window.localStorage.removeItem(SEARCH_HISTORY_KEY);
+                      } catch { /* optional */ }
+                      return next;
+                    });
+                  }}
+                >
+                  ✕
+                </button>
+              </span>
             ))}
-            <button type="button" aria-label="Clear all recent searches" style={{ padding: "6px 4px", border: 0, background: "transparent", color: "#f87171", fontSize: "12.5px", fontWeight: 800, cursor: "pointer", textDecoration: "underline", textUnderlineOffset: "3px", whiteSpace: "nowrap" }} onClick={() => { setSearchHistory([]); try { window.localStorage.removeItem(SEARCH_HISTORY_KEY); } catch {} }}>🗑 Clear all</button>
+            <button
+              type="button"
+              className="vePreviousSearchClear"
+              aria-label="Clear all previous searches"
+              onClick={() => { setSearchHistory([]); try { window.localStorage.removeItem(SEARCH_HISTORY_KEY); } catch {} }}
+            >
+              🗑 Clear all
+            </button>
           </div>
         )}
 
