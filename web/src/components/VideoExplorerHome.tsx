@@ -1030,7 +1030,7 @@ export default function VideoExplorerHome({
 
           <button
             type="button"
-            className="secondaryButton"
+            className="secondaryButton veRefreshButton"
             disabled={loading}
             onClick={() =>
               setHomeRefreshKey(

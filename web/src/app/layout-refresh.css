@@ -54,11 +54,10 @@
 
 /* ---------- Desktop workspace (>=821px) ---------- */
 @media (min-width: 821px) {
-  /* Sticky glass header instead of a title that scrolls away */
+  /* The greeting header scrolls away with the page on desktop and
+     comes back at the top, like a professional workspace. */
   .mainContent .topbar:not(.topbarOverview) {
-    position: sticky;
-    top: 0;
-    z-index: 40;
+    position: static;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -411,11 +410,9 @@
 
 /* ---------- Inside app, desktop: workspace layouts, not one stack ---------- */
 @media (min-width: 1101px) {
-  /* Overview header sticks like every other tab */
+  /* Overview header also scrolls away on desktop */
   .mainContent .topbar.topbarOverview {
-    position: sticky;
-    top: 0;
-    z-index: 40;
+    position: static;
     margin: -6px -10px 20px;
     padding: 14px 10px 13px;
     border-bottom: 1px solid rgba(148, 163, 184, .16);
@@ -631,4 +628,10 @@ html body .publicHome .publicFeatures { scroll-margin-top: 84px; }
     white-space: normal;
   }
   html body .mainContent .draftActions > .primaryButton { flex-basis: 100%; }
+}
+
+/* Explorer Refresh is for web and mobile both: keep it obvious. */
+.veHomeHeader .veRefreshButton { display: inline-flex; align-items: center; justify-content: center; }
+@media (min-width: 821px) {
+  .veHomeHeader .veRefreshButton { min-width: 128px; font-weight: 800; }
 }
