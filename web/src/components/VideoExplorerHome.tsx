@@ -974,161 +974,105 @@ export default function VideoExplorerHome({
       </div>
 
       <div
-        className="veHomeHeader"
+        className="veHomeToolbar"
         style={{
           display: "flex",
-          justifyContent:
-            "space-between",
-          alignItems: "end",
-          gap: "14px",
-          marginTop: "12px",
-          marginBottom: "16px",
-          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "10px",
+          marginTop: "4px",
+          marginBottom: "18px",
           minWidth: 0,
         }}
       >
-        <div>
-          <span className="cardEyebrow">
-            VIDEO EXPLORER HOME
-          </span>
-
-          <h2
-            style={{
-              margin:
-                "7px 0 4px",
-            }}
-          >
-            Recommended for you
-          </h2>
-
-          <p
-            style={{
-              margin: 0,
-              opacity: 0.68,
-            }}
-          >
-            Popular videos from YouTube
-            in India.
-          </p>
-        </div>
-
         <div
+          role="tablist"
+          aria-label="Videos or Shorts"
           style={{
             display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            gap: "10px",
-            flexWrap: "wrap",
+            gap: "8px",
+            flex: "1 1 auto", minWidth: 0, maxWidth: "340px",
+            padding: "5px",
+            borderRadius: "999px",
+            border: "1px solid var(--border)",
+            background: "var(--surface)",
+            boxSizing: "border-box",
           }}
         >
-          {homeLastUpdatedAt && (
-            <span
-              style={{
-                fontSize: "12px",
-                opacity: 0.58,
-                whiteSpace: "normal",
-              }}
-            >
-              Updated{" "}
-              {new Date(
-                homeLastUpdatedAt
-              ).toLocaleTimeString(
-                [],
-                {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }
-              )}
-            </span>
-          )}
-
-          <button
-            type="button"
-            className="secondaryButton veRefreshButton"
-            disabled={loading}
-            onClick={() =>
-              setHomeRefreshKey(
-                (current) =>
-                  current + 1
-              )
-            }
-            style={{
-              minWidth: "108px",
-              minHeight: "38px",
-            }}
-          >
-            {loading
-              ? "Refreshing..."
-              : "↻ Refresh"}
-          </button>
-        </div>
-      </div>
-
-      <div
-        role="tablist"
-        aria-label="Videos or Shorts"
-        style={{
-          display: "flex",
-          gap: "8px",
-          marginBottom: "16px",
-          padding: "5px",
-          borderRadius: "999px",
-          border: "1px solid var(--border)",
-          background: "var(--surface)",
-          maxWidth: "340px",
-          boxSizing: "border-box",
-        }}
-      >
-        {(
-          [
-            ["videos", "Videos"],
-            ["shorts", "Shorts"],
-          ] as const
-        ).map(([id, label]) => {
-          const active =
-            id === "shorts"
-              ? shortsFeedActive
-              : !shortsFeedActive;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={active ? "active" : ""}
-              onClick={() => {
-                if (id === "shorts") {
-                  if (onPlayShorts && allShorts.length > 0) {
-                    onPlayShorts(allShorts, 0);
-                  } else {
-                    onOpenShortsFeed?.();
+          {(
+            [
+              ["videos", "Videos"],
+              ["shorts", "Shorts"],
+            ] as const
+          ).map(([id, label]) => {
+            const active =
+              id === "shorts"
+                ? shortsFeedActive
+                : !shortsFeedActive;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={active ? "active" : ""}
+                onClick={() => {
+                  if (id === "shorts") {
+                    if (onPlayShorts && allShorts.length > 0) {
+                      onPlayShorts(allShorts, 0);
+                    } else {
+                      onOpenShortsFeed?.();
+                    }
                   }
-                }
-              }}
-              style={{
-                flex: "1 1 0",
-                minWidth: 0,
-                minHeight: "40px",
-                padding: "9px 14px",
-                borderRadius: "999px",
-                border: active
-                  ? "1px solid transparent"
-                  : "1px solid transparent",
-                color: active ? "#ffffff" : "var(--text)",
-                background: active
-                  ? "linear-gradient(135deg, #2563eb, #7c3aed)"
-                  : "transparent",
-                fontWeight: 800,
-                fontSize: "13px",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {active ? "✓ " : ""}
-              {label}
-            </button>
-          );
-        })}
+                }}
+                style={{
+                  flex: "1 1 0",
+                  minWidth: 0,
+                  minHeight: "34px",
+                  padding: "7px 14px",
+                  borderRadius: "999px",
+                  border: active
+                    ? "1px solid transparent"
+                    : "1px solid transparent",
+                  color: active ? "#ffffff" : "var(--text)",
+                  background: active
+                    ? "linear-gradient(135deg, #2563eb, #7c3aed)"
+                    : "transparent",
+                  fontWeight: 800,
+                  fontSize: "13px",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {active ? "✓ " : ""}
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          className="secondaryButton veRefreshButton"
+          disabled={loading}
+          onClick={() =>
+            setHomeRefreshKey(
+              (current) =>
+                current + 1
+            )
+          }
+          style={{
+            flex: "0 0 auto",
+            minHeight: "44px",
+            padding: "10px 18px",
+            borderRadius: "999px",
+            fontWeight: 800,
+            fontSize: "13px",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {loading
+            ? "Refreshing..."
+            : "↻ Refresh"}
+        </button>
       </div>
 
       {loading && (
@@ -1229,6 +1173,8 @@ export default function VideoExplorerHome({
                 <button
                   key={video.id}
                   type="button"
+                  className="veVideoCard"
+                  title={video.title}
                   onClick={() =>
                     onPlay(video)
                   }
@@ -1245,6 +1191,7 @@ export default function VideoExplorerHome({
                   }}
                 >
                   <div
+                    className="veVideoThumb"
                     style={{
                       position:
                         "relative",
@@ -1312,6 +1259,7 @@ export default function VideoExplorerHome({
                   </div>
 
                   <strong
+                    className="veVideoTitle"
                     style={{
                       display:
                         "-webkit-box",
@@ -1335,6 +1283,7 @@ export default function VideoExplorerHome({
                   </strong>
 
                   <span
+                    className="veVideoChannel"
                     style={{
                       display:
                         "block",
@@ -1352,6 +1301,7 @@ export default function VideoExplorerHome({
                   </span>
 
                   <span
+                    className="veVideoMeta"
                     style={{
                       display:
                         "block",
