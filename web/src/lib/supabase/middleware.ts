@@ -77,6 +77,7 @@ export async function updateSession(request: NextRequest) {
     pathname === "/" ||
     pathname === "/auth/callback" ||
     pathname === "/api/auth/sign-in" ||
+    pathname === "/api/auth/login-alert" ||
     pathname === "/forgot-password" ||
     pathname === "/privacy" ||
     pathname === "/terms";
@@ -138,11 +139,15 @@ export async function updateSession(request: NextRequest) {
     onboardingState?.completed_at && requiredProfileFieldsComplete
   );
 
-  // Logged-in user with incomplete profile
+  // Logged-in user with incomplete profile. The login-alert endpoint
+  // is exempt: an account that has not finished onboarding (for
+  // example YouTube not connected yet) must still get its sign-in
+  // alert email.
   if (
     !profileComplete &&
     !isOnboardingPage &&
-    !isPasswordRecoveryPage
+    !isPasswordRecoveryPage &&
+    pathname !== "/api/auth/login-alert"
   ) {
     if (isApiPath && !isApiNavigation) {
       return NextResponse.json(

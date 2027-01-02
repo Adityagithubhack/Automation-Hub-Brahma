@@ -122,6 +122,8 @@ export default function LoginPage() {
         if (!/^\d{6,8}$/.test(cleanOtp)) { setError("Enter the recovery code sent to your email."); return; }
         const { error: verifyError } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: cleanOtp, type: "email", options: { captchaToken } });
         if (verifyError) { setError(friendlyAuthError(verifyError.message, "That code could not be verified. Please request a new code and try again.")); return; }
+        // Recovery code sign-in gets the login alert too; never block on it.
+        await fetch("/api/auth/login-alert", { method: "POST" }).catch(() => undefined);
         setMode("reset"); setOtpCode(""); setPassword(""); setMessage("Recovery code verified. Choose a new password."); return;
       }
       if (mode === "reset") {
@@ -178,6 +180,15 @@ export default function LoginPage() {
           setError(friendlyAuthError(error.message, "That code could not be verified. Please request a new code and try again."));
           return;
         }
+
+        // This form is also how an existing account signs in with an
+        // email code, and that sign-in happens in the browser, so ask
+        // the server to send the login alert. A brand-new account is
+        // skipped there (it gets the welcome email). Never block the
+        // sign-in on this.
+        await fetch("/api/auth/login-alert", { method: "POST" }).catch(
+          () => undefined
+        );
 
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full navigation so stale in-memory/session state is cleared
         window.location.assign("/dashboard");
