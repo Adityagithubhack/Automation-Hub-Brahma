@@ -83,6 +83,7 @@ export default function VoiceSearchButton({
   const silenceTimerRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const gotResultRef = useRef(false);
+  const interimTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -102,6 +103,7 @@ export default function VoiceSearchButton({
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (stopTimerRef.current) window.clearTimeout(stopTimerRef.current);
       if (silenceTimerRef.current) window.clearInterval(silenceTimerRef.current);
+      if (interimTimerRef.current) window.clearTimeout(interimTimerRef.current);
       void audioContextRef.current?.close().catch(() => undefined);
     };
   }, []);
@@ -111,6 +113,10 @@ export default function VoiceSearchButton({
   }
 
   function finishWith(text: string) {
+    if (interimTimerRef.current) {
+      window.clearTimeout(interimTimerRef.current);
+      interimTimerRef.current = null;
+    }
     const clean = text.trim().replace(/\s+/g, " ");
     if (!clean) {
       say("I could not hear that. Tap the mic and try again.");
@@ -171,7 +177,11 @@ export default function VoiceSearchButton({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
       });
       if (!mountedRef.current) {
         stream.getTracks().forEach((track) => track.stop());
@@ -191,10 +201,12 @@ export default function VoiceSearchButton({
           return false;
         }
       });
-      const recorder = new MediaRecorder(
-        stream,
-        mimeType ? { mimeType } : undefined
-      );
+      // Low bitrate keeps the upload tiny, so transcription starts
+      // sooner on slow connections. Speech stays clear at 32 kbps.
+      const recorder = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        audioBitsPerSecond: 32000,
+      });
       recorderRef.current = recorder;
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunksRef.current.push(event.data);
@@ -249,11 +261,11 @@ export default function VoiceSearchButton({
               quietSince = 0;
             } else if (heardSpeech) {
               if (!quietSince) quietSince = Date.now();
-              else if (Date.now() - quietSince > 1300 && recorder.state === "recording") {
+              else if (Date.now() - quietSince > 650 && recorder.state === "recording") {
                 try { recorder.stop(); } catch { /* already stopped */ }
               }
             }
-          }, 120);
+          }, 80);
         }
       } catch { /* tap-to-stop and the 15s cap still work */ }
       stopTimerRef.current = window.setTimeout(() => {
@@ -272,6 +284,14 @@ export default function VoiceSearchButton({
   }
 
   function startRecognition() {
+    setState("listening");
+    say("Listening… speak now.");
+    // The installed iPhone app cannot use browser speech recognition;
+    // trying it first only adds a dead wait before recording starts.
+    if (isInstalledApp()) {
+      void startRecording();
+      return;
+    }
     const Ctor = recognitionConstructor();
     if (!Ctor) {
       void startRecording();
@@ -305,7 +325,24 @@ export default function VoiceSearchButton({
         }
         interim += transcript;
       }
-      if (interim.trim()) say(`Listening… “${interim.trim()}”`);
+      if (interim.trim()) {
+        say(`Listening… “${interim.trim()}”`);
+        // Do not wait for the browser to declare the result final:
+        // if the words stop changing for a moment, search with them.
+        if (interimTimerRef.current) {
+          window.clearTimeout(interimTimerRef.current);
+        }
+        const spoken = interim.trim();
+        interimTimerRef.current = window.setTimeout(() => {
+          if (gotResultRef.current || !mountedRef.current) return;
+          try {
+            recognition.stop();
+          } catch {
+            /* already stopped */
+          }
+          finishWith(spoken);
+        }, 550);
+      }
     };
 
     recognition.onerror = (event) => {
