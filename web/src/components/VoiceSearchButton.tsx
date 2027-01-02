@@ -30,6 +30,9 @@ type SpeechRecognitionLike = {
   onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
   onspeechstart: (() => void) | null;
+  onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
+  onsoundstart: (() => void) | null;
 };
 
 type SpeechResultEventLike = {
@@ -71,6 +74,21 @@ function isInstalledApp(): boolean {
   return (
     nav.standalone === true ||
     window.matchMedia?.("(display-mode: standalone)").matches === true
+  );
+}
+
+// Only the installed iPhone app blocks browser speech recognition.
+// The installed Android app (Chrome) can use it, and must: the
+// recording route needs a connected Groq key, which a new Android
+// user does not have, so sending Android there made voice search
+// simply not work.
+function isIosInstalledApp(): boolean {
+  if (typeof window === "undefined" || !isInstalledApp()) return false;
+  const ua = window.navigator.userAgent;
+  return (
+    /iphone|ipad|ipod/i.test(ua) ||
+    (window.navigator.platform === "MacIntel" &&
+      window.navigator.maxTouchPoints > 1)
   );
 }
 
@@ -360,7 +378,8 @@ export default function VoiceSearchButton({
     say("Listening… speak now.");
     // The installed iPhone app cannot use browser speech recognition;
     // trying it first only adds a dead wait before recording starts.
-    if (isInstalledApp()) {
+    // Android keeps browser recognition, installed or not.
+    if (isIosInstalledApp()) {
       void startRecording();
       return;
     }
@@ -389,24 +408,38 @@ export default function VoiceSearchButton({
     // Three seconds with no human voice and listening stops.
     // The browser reporting speech, or words arriving, is the
     // proof a person is talking, so only then does it stay on.
+    // The three seconds count from when audio actually starts, not
+    // from the tap: on Android the permission prompt and recogniser
+    // start-up can eat the whole window, which aborted listening
+    // before the person could speak. Android Chrome also often
+    // never fires onspeechstart, so sound start counts too.
     const clearNoVoiceTimer = () => {
       if (noVoiceTimerRef.current) {
         window.clearTimeout(noVoiceTimerRef.current);
         noVoiceTimerRef.current = null;
       }
     };
-    noVoiceTimerRef.current = window.setTimeout(() => {
-      noVoiceTimerRef.current = null;
-      if (gotResultRef.current || !mountedRef.current) return;
-      try {
-        recognition.abort();
-      } catch {
-        /* already stopped */
-      }
-      recognitionRef.current = null;
-      setState("idle");
-      say("I could not hear that. Tap the mic and try again.");
-    }, NO_VOICE_MS);
+    const armNoVoiceTimer = (ms: number) => {
+      clearNoVoiceTimer();
+      noVoiceTimerRef.current = window.setTimeout(() => {
+        noVoiceTimerRef.current = null;
+        if (gotResultRef.current || !mountedRef.current) return;
+        try {
+          recognition.abort();
+        } catch {
+          /* already stopped */
+        }
+        recognitionRef.current = null;
+        setState("idle");
+        say("I could not hear that. Tap the mic and try again.");
+      }, ms);
+    };
+    // Generous first window for the permission prompt / start-up;
+    // once audio is flowing, the real 3-second rule applies.
+    armNoVoiceTimer(NO_VOICE_MS + 4000);
+    recognition.onstart = () => armNoVoiceTimer(NO_VOICE_MS + 1500);
+    recognition.onaudiostart = () => armNoVoiceTimer(NO_VOICE_MS);
+    recognition.onsoundstart = clearNoVoiceTimer;
     recognition.onspeechstart = clearNoVoiceTimer;
 
     recognition.onresult = (event) => {
@@ -457,7 +490,7 @@ export default function VoiceSearchButton({
       }
       if (
         (error === "not-allowed" || error === "service-not-allowed") &&
-        !isInstalledApp()
+        !isIosInstalledApp()
       ) {
         setState("idle");
         say(
