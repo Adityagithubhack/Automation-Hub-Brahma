@@ -210,12 +210,13 @@ export default function OnboardingPage() {
 
   if (loading) {
     return (
-      <main className="loginPage">
+      <main className="loginPage workspaceLoading" aria-busy="true">
         <section className="loginCard">
-          <div className="loginHeader">
-            <h1>Loading your profile...</h1>
-            <p>Please wait a moment.</p>
-          </div>
+          <BrahmaMark />
+          <span className="cardEyebrow">BRAHMA WORKSPACE</span>
+          <h1>Loading your profile…</h1>
+          <p>Please wait a moment.</p>
+          <span className="workspaceLoadingSpinner" aria-hidden="true" />
         </section>
       </main>
     );

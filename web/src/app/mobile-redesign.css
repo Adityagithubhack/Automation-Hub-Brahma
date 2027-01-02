@@ -22,13 +22,26 @@ html[data-brahma-theme="dark"] body .publicHome .publicNav {
 
 /* ---------- Loading state: centred, balanced, both themes ---------- */
 .workspaceLoading {
+  /* Fixed to the visible screen so the card is always centred in
+     what the person can see. In normal flow the card could sit at
+     the end of a taller page on phones (browser bars, dvh quirks)
+     and look half cut off at the bottom. */
+  position: fixed;
+  inset: 0;
+  z-index: 60;
   display: grid !important;
   place-items: center;
-  min-height: 100dvh;
+  width: 100%;
+  height: 100svh;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  overflow-y: auto;
   padding: 24px 20px calc(24px + env(safe-area-inset-bottom)) !important;
 }
 .workspaceLoading .loginCard {
-  width: min(360px, 100%);
+  width: min(360px, calc(100vw - 40px));
+  margin: auto;
   max-height: none;
   overflow: visible;
   display: grid;
