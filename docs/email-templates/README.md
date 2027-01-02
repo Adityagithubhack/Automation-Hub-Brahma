@@ -18,9 +18,9 @@ keep the subject shown, and save.
 | Magic link or OTP | `magic-link.html` | Your Brahma sign-in code |
 | Change email address | `change-email.html` | Confirm your new email for Brahma |
 | Reset password | `reset-password.html` | Reset your Brahma password |
-| Reauthentication | `reauthentication.html` | Confirm it is you |
+| Reauthentication | `reauthentication.html` | Confirm it is you for Brahma |
 | Password changed (security notification) | `password-changed.html` | See the subject line at the top of the file — it switches between the welcome and password-changed versions |
-| Email address changed (security notification) | `email-changed.html` | Your email address was changed |
+| Email address changed (security notification) | `email-changed.html` | Your Brahma email address was changed |
 
 Security notifications only send when switched on for the project
 (Authentication → Emails → security notifications). The password-changed
