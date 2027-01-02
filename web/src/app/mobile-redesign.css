@@ -32,6 +32,10 @@ html[data-brahma-theme="dark"] body .publicHome .publicNav {
   max-height: none;
   overflow: visible;
   display: grid;
+  /* One column only: the desktop login split panel (300px + form) must
+     not leak into this narrow loading card and crush the text. */
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 0;
   justify-items: center;
   gap: 10px;
   padding: 36px 26px 32px;
@@ -40,6 +44,11 @@ html[data-brahma-theme="dark"] body .publicHome .publicNav {
   animation: none;
 }
 .workspaceLoading .loginCard::before { display: none; }
+.workspaceLoading .loginCard > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
 .workspaceLoading .loginCard h1 {
   margin: 4px 0 0;
   font-size: 20px !important;
