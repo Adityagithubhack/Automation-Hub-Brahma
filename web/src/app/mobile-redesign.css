@@ -89,6 +89,8 @@ html[data-brahma-theme="dark"] body .publicHome .publicNav {
 }
 /* Floating theme toggle never overlaps the loading screen */
 body:has(.workspaceLoading) .brahmaThemeFloating { display: none; }
+/* Install banner waits until loading finishes, then shows */
+body:has(.workspaceLoading) .brahmaInstallBanner { display: none !important; }
 
 @media (max-width: 820px) {
   /* ---------- Design tokens ---------- */

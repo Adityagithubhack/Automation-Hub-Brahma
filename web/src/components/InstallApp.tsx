@@ -88,7 +88,7 @@ export default function InstallApp() {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         if (!cancelled && !installedConfirmed && !dismissedThisSession && !isStandaloneApp()) setVisible(true);
-      }, 1200);
+      }, 600);
     };
 
     // Chrome only offers installation when the app is NOT installed, so this
@@ -107,31 +107,34 @@ export default function InstallApp() {
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
 
-    // On Android Chrome this can confirm Brahma is already installed even
-    // when the person is looking at a normal browser tab. Wait for that
-    // answer (briefly) before showing, so installed users never see it.
+    // Show promptly on every fresh open. On Android Chrome,
+    // getInstalledRelatedApps() can confirm Brahma is already
+    // installed even in a normal browser tab; that check runs
+    // alongside and hides the banner if it proves installation,
+    // instead of delaying the banner for everyone (the old wait
+    // meant a new person could tap through sign-up before the
+    // banner ever appeared, and never see it).
+    showSoon();
     const nav = navigator as NavigatorWithInstall;
     if (isAndroid && typeof nav.getInstalledRelatedApps === "function") {
-      Promise.race([
-        nav.getInstalledRelatedApps().catch(() => null),
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 900)),
-      ]).then((apps) => {
-        if (cancelled) return;
-        if (apps && apps.length > 0) {
-          markInstalled();
-          return;
-        }
-        if (apps && apps.length === 0) {
-          // Chrome checked and Brahma is not installed on this device.
-          installedConfirmed = false;
-          try {
-            localStorage.removeItem(INSTALLED_KEY);
-          } catch {}
-        }
-        showSoon();
-      });
-    } else {
-      showSoon();
+      nav
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (cancelled) return;
+          if (apps && apps.length > 0) {
+            markInstalled();
+            return;
+          }
+          if (apps && apps.length === 0) {
+            // Chrome checked and Brahma is not installed on this device.
+            installedConfirmed = false;
+            try {
+              localStorage.removeItem(INSTALLED_KEY);
+            } catch {}
+            showSoon();
+          }
+        })
+        .catch(() => {});
     }
 
     return () => {
@@ -175,15 +178,27 @@ export default function InstallApp() {
         ? "Open the browser menu and tap “Install app” or “Add to Home screen”."
         : "Use the install icon in the address bar, or your browser menu’s “Install Brahma” option.";
 
+  // Inside the app the banner sits above the mobile tab bar; on the
+  // home, login and other public pages there is no tab bar, so it
+  // sits at the bottom of the screen where a new person sees it.
+  const inApp =
+    typeof window !== "undefined" &&
+    window.location.pathname.startsWith("/dashboard");
+
   return (
     <div
       role="dialog"
       aria-label="Install Brahma"
+      className="brahmaInstallBanner"
       style={{
         position: "fixed",
         left: 12,
         right: 12,
-        bottom: "calc(92px + env(safe-area-inset-bottom))",
+        bottom: inApp
+          ? "calc(92px + env(safe-area-inset-bottom))"
+          : "calc(16px + env(safe-area-inset-bottom))",
+        visibility: "visible",
+        opacity: 1,
         zIndex: 9999,
         display: "flex",
         alignItems: "center",
