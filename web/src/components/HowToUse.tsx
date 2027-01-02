@@ -128,7 +128,7 @@ const sections: Section[] = [
     steps: [
       {
         title: "Search anything",
-        text: "Search videos, channels, and playlists, or paste a YouTube link. Recent searches are saved on your device and can be cleared at any time.",
+        text: "Type what you want, tap the mic and speak, or paste a YouTube link. Recent searches are saved on your device and can be cleared at any time.",
       },
       {
         title: "Scroll the Videos feed",

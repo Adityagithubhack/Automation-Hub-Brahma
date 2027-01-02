@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import VoiceSearchButton from "./VoiceSearchButton";
 
 export type ShortsFeedVideo = {
   id: string;
@@ -395,7 +396,11 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
 
   async function submitSearch(event: React.FormEvent) {
     event.preventDefault();
-    const value = query.trim();
+    await runSearch(query);
+  }
+
+  async function runSearch(raw: string) {
+    const value = raw.trim();
     if (!value || searching) return;
     setSearching(true);
     setMessage("");
@@ -479,14 +484,18 @@ export default function ShortsFeed({ videos: initialVideos, initialIndex, onClos
       {searchOpen && (
         <form className="shortsFeedSearch" onSubmit={submitSearch}>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search Shorts" aria-label="Search Shorts" autoFocus />
+          <VoiceSearchButton size={40} label="Search Shorts by voice" onMessage={setMessage} onResult={(text) => { setQuery(text); void runSearch(text); }} />
           <button type="submit" disabled={searching || !query.trim()}>{searching ? "Searching…" : "Search"}</button>
         </form>
       )}
       {promptOpen && (
         <form className="shortsFeedPromptPanel" onSubmit={applyFeedPrompt}>
           <strong>My Shorts feed</strong>
-          <span>Write the type of Shorts you want. Your feed will change to match, and it stays saved for you.</span>
-          <input value={promptDraft} onChange={(e) => setPromptDraft(e.target.value)} placeholder="e.g. funny cricket moments, cooking hacks" aria-label="Type of Shorts you want" autoFocus />
+          <span>Write or speak the type of Shorts you want. Your feed will change to match, and it stays saved for you.</span>
+          <div style={{ display: "flex", gap: "8px", alignItems: "center", minWidth: 0 }}>
+            <input value={promptDraft} onChange={(e) => setPromptDraft(e.target.value)} placeholder="e.g. funny cricket moments, cooking hacks" aria-label="Type of Shorts you want" autoFocus style={{ flex: "1 1 auto", minWidth: 0 }} />
+            <VoiceSearchButton size={40} label="Speak the type of Shorts you want" onMessage={setMessage} onResult={(text) => setPromptDraft(text)} />
+          </div>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             <button type="submit" disabled={searching || !promptDraft.trim()}>{searching ? "Building your feed…" : "Apply to my feed"}</button>
             {feedPrompt && <button type="button" className="shortsFeedPromptClear" onClick={clearFeedPrompt}>Clear my feed</button>}
