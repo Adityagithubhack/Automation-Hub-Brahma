@@ -291,13 +291,13 @@ export default function WorkspaceSettings({ onNavigate }: Props) {
           <p className={styles.description}>Where Brahma opens.</p>
           <div className={`${styles.settingList} mSettingList`}>
             <label className={`${styles.setting} mSettingRow`}>
-              <div><strong>Default start page</strong><span>First page you see</span></div>
-              <select className={styles.select} value={draft.startTab} disabled={loading} onChange={(event) => setDraft((current) => ({ ...current, startTab: event.target.value as WorkspaceTab }))}>
+              <div><strong>Default start page</strong><span>Opens first when you sign in</span></div>
+              <select className={styles.select} value={draft.startTab} disabled={loading} onChange={(event) => setDraft((current) => ({ ...current, startTab: event.target.value as WorkspaceTab, rememberLastTab: false }))}>
                 {START_TABS.map((tab) => <option value={tab.value} key={tab.value}>{tab.label}</option>)}
               </select>
             </label>
             <div className={`${styles.setting} mSettingRow`}>
-              <div><strong>Remember the last open tab</strong><span>Restore after refresh</span></div>
+              <div><strong>Remember the last open tab</strong><span>Refresh restores where you were</span></div>
               <button type="button" className={`${styles.toggle} ${draft.rememberLastTab ? styles.toggleOn : ""}`} role="switch" aria-checked={draft.rememberLastTab} aria-label="Remember the last open tab" disabled={loading} onClick={() => setDraft((current) => ({ ...current, rememberLastTab: !current.rememberLastTab }))} />
             </div>
           </div>

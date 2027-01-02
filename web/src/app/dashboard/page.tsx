@@ -24,6 +24,7 @@ import {
   isWorkspaceTab,
   normalizeWorkspacePreferences,
   readCachedWorkspacePreferences,
+  resolveOpeningTab,
 } from "@/lib/workspace-preferences";
 
 
@@ -1331,15 +1332,21 @@ export default function Home() {
 
       if (cancelled) return;
 
-      const requestedTab = new URLSearchParams(window.location.search).get("tab");
-      const rememberedTab = preferences.rememberLastTab
-        ? window.sessionStorage.getItem(WORKSPACE_LAST_TAB_KEY)
-        : null;
-      const openingTab = isWorkspaceTab(requestedTab)
-        ? requestedTab
-        : isWorkspaceTab(rememberedTab)
-          ? rememberedTab
-          : preferences.startTab;
+      const params = new URLSearchParams(window.location.search);
+      const navigation = window.performance?.getEntriesByType?.(
+        "navigation"
+      )[0] as PerformanceNavigationTiming | undefined;
+      const openingTab = resolveOpeningTab({
+        preferences,
+        requestedTab: params.get("tab"),
+        rememberedTab: window.sessionStorage.getItem(
+          WORKSPACE_LAST_TAB_KEY
+        ),
+        navigationType: navigation?.type ?? null,
+        returningFromProvider:
+          params.get("channel_switched") === "1" ||
+          params.has("youtube_error"),
+      });
 
       setWorkspacePreferences(preferences);
       applyWorkspaceAppearance(preferences);
@@ -3998,29 +4005,13 @@ export default function Home() {
 
     const params = new URLSearchParams(window.location.search);
 
-    const tab = params.get("tab");
     const channelSwitched =
       params.get("channel_switched") === "1";
     const youtubeError = params.get("youtube_error");
 
-    const youtubeTabs = [
-      "overview",
-      "providers",
-      "provider-controls",
-      "videos",
-      "trends",
-      "ai-studio",
-      "growth",
-      "comments",
-      "analytics",
-      "settings",
-    ];
-
-    if (isWorkspaceTab(tab) && youtubeTabs.includes(tab)) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing state from an external system (browser storage / network / URL) after mount; this app has no data-fetching library
-      setActiveTab(tab);
-    }
-
+    // The opening tab is decided once, from the saved preferences, in
+    // loadWorkspacePreferences (resolveOpeningTab). Forcing the URL tab
+    // here as well made the Default start page setting do nothing.
     if (channelSwitched) {
       window.history.scrollRestoration = "manual";
       params.delete("channel_switched");
@@ -4082,6 +4073,7 @@ export default function Home() {
 
     if (
       !activeTabHydrated ||
+      !workspacePreferences ||
       !youtubeTabs.includes(activeTab)
     ) {
       return;
@@ -4104,7 +4096,7 @@ export default function Home() {
     } else {
       window.history.replaceState(window.history.state, "", nextUrl);
     }
-  }, [activeTab, activeTabHydrated]);
+  }, [activeTab, activeTabHydrated, workspacePreferences]);
 
   useEffect(() => {
     const onPopState = () => {

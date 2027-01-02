@@ -595,3 +595,19 @@
     .legalLinks > * { min-width: 0; overflow-wrap: anywhere; }
   .error, .success { overflow-wrap: anywhere; }
 }
+
+/* Interface preferences apply app-wide, not only on this page. The
+   dashboard loads this module, and applyWorkspaceAppearance sets the
+   data attributes on <html> from the saved preferences. */
+:global(html[data-brahma-density="compact"]) {
+  font-size: 15px;
+}
+
+:global(html[data-brahma-reduce-motion="true"]) *,
+:global(html[data-brahma-reduce-motion="true"]) *::before,
+:global(html[data-brahma-reduce-motion="true"]) *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

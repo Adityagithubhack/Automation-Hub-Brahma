@@ -5,6 +5,7 @@ import {
   DEFAULT_WORKSPACE_PREFERENCES,
   isWorkspaceTab,
   normalizeWorkspacePreferences,
+  resolveOpeningTab,
 } from "../src/lib/workspace-preferences.ts";
 
 test("isWorkspaceTab accepts known tabs only", () => {
@@ -53,4 +54,89 @@ test("normalize keeps valid values, repairs invalid ones", () => {
     DEFAULT_WORKSPACE_PREFERENCES.startTab
   );
   assert.equal(repaired.density, "comfortable");
+});
+
+test("default start page opens on a fresh sign-in", () => {
+  const preferences = {
+    ...DEFAULT_WORKSPACE_PREFERENCES,
+    startTab: "trends" as const,
+    rememberLastTab: false,
+  };
+  assert.equal(
+    resolveOpeningTab({
+      preferences,
+      requestedTab: null,
+      rememberedTab: "settings",
+      navigationType: "navigate",
+      returningFromProvider: false,
+    }),
+    "trends"
+  );
+  // Refreshing on Settings must not reopen Settings either.
+  assert.equal(
+    resolveOpeningTab({
+      preferences,
+      requestedTab: "settings",
+      rememberedTab: "settings",
+      navigationType: "reload",
+      returningFromProvider: false,
+    }),
+    "trends"
+  );
+});
+
+test("remember last tab restores after refresh only", () => {
+  const preferences = {
+    ...DEFAULT_WORKSPACE_PREFERENCES,
+    startTab: "trends" as const,
+    rememberLastTab: true,
+  };
+  assert.equal(
+    resolveOpeningTab({
+      preferences,
+      requestedTab: "settings",
+      rememberedTab: "settings",
+      navigationType: "reload",
+      returningFromProvider: false,
+    }),
+    "settings"
+  );
+  assert.equal(
+    resolveOpeningTab({
+      preferences,
+      requestedTab: "settings",
+      rememberedTab: "settings",
+      navigationType: "navigate",
+      returningFromProvider: false,
+    }),
+    "trends"
+  );
+});
+
+test("deep link and provider return still land on their tab", () => {
+  const preferences = {
+    ...DEFAULT_WORKSPACE_PREFERENCES,
+    startTab: "trends" as const,
+    rememberLastTab: false,
+  };
+  assert.equal(
+    resolveOpeningTab({
+      preferences,
+      requestedTab: "videos",
+      rememberedTab: null,
+      navigationType: "navigate",
+      returningFromProvider: false,
+    }),
+    "videos"
+  );
+  assert.equal(
+    resolveOpeningTab({
+      preferences,
+      requestedTab: "videos",
+      rememberedTab: "settings",
+      navigationType: "navigate",
+      returningFromProvider: true,
+    }),
+    "videos"
+  );
 });

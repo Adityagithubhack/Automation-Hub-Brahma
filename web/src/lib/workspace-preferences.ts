@@ -59,6 +59,68 @@ export function normalizeWorkspacePreferences(
   };
 }
 
+export type OpeningTabInput = {
+  preferences: WorkspacePreferences;
+  requestedTab: string | null;
+  rememberedTab: string | null;
+  navigationType: string | null;
+  returningFromProvider: boolean;
+};
+
+/**
+ * Which tab Brahma opens on.
+ *
+ * The URL always carries ?tab= once the app has run, so treating it as an
+ * explicit request made the Default start page setting do nothing: a
+ * refresh on Settings reopened Settings whatever start page was saved.
+ * The two settings now mean what their labels say:
+ *
+ * - Default start page: the first page on a fresh open / sign-in.
+ * - Remember the last open tab: a refresh restores where you were.
+ *
+ * A provider return (YouTube connect / channel switch) and browser
+ * back/forward still land on the tab in the URL, and a fresh deep link
+ * with no remembered tab opens the linked tab.
+ */
+export function resolveOpeningTab({
+  preferences,
+  requestedTab,
+  rememberedTab,
+  navigationType,
+  returningFromProvider,
+}: OpeningTabInput): WorkspaceTab {
+  if (returningFromProvider && isWorkspaceTab(requestedTab)) {
+    return requestedTab;
+  }
+
+  if (navigationType === "back_forward" && isWorkspaceTab(requestedTab)) {
+    return requestedTab;
+  }
+
+  if (navigationType === "reload") {
+    if (preferences.rememberLastTab && isWorkspaceTab(rememberedTab)) {
+      return rememberedTab;
+    }
+    if (preferences.rememberLastTab && isWorkspaceTab(requestedTab)) {
+      return requestedTab;
+    }
+    return preferences.startTab;
+  }
+
+  // Fresh open or sign-in. A remembered tab means this browser session
+  // already ran Brahma, so the saved start page wins over the stale
+  // ?tab= left in the address bar. With no remembered tab, a ?tab= link
+  // is a genuine deep link and is honoured.
+  if (
+    !isWorkspaceTab(rememberedTab) &&
+    isWorkspaceTab(requestedTab)
+  ) {
+    return requestedTab;
+  }
+
+  return preferences.startTab;
+}
+
 export function applyWorkspaceAppearance(preferences: WorkspacePreferences) {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.brahmaDensity = preferences.density;
