@@ -14,6 +14,7 @@ import { clearSeen, filterUnseen, loadSeen, markSeen } from "@/lib/seen-feed";
 import VideoExplorerHome from "./VideoExplorerHome";
 import VideoExplorerLibrary from "./VideoExplorerLibrary";
 import ShortsFeed from "./ShortsFeed";
+import VoiceSearchButton from "./VoiceSearchButton";
 
 
 /** Minimal YouTube IFrame Player API shapes (only what Brahma calls). */
@@ -592,6 +593,7 @@ export default function VideoExplorer({
 } = {}) {
   const [query, setQuery] =
     useState("");
+  const [voiceMessage, setVoiceMessage] = useState("");
 
   const [results, setResults] =
     useState<ExplorerResult[]>([]);
@@ -4181,69 +4183,114 @@ export default function VideoExplorer({
       <div
         className="pageIntro brahmaPageHero veHero"
       >
-        <span className="cardEyebrow">
-          BRAHMA VIDEO EXPLORER
-        </span>
-
         <h2>
-          Search videos, channels and
-          playlists
+          What do you want to watch?
         </h2>
 
         <p>
-          Search YouTube or paste a video,
-          channel or playlist link.
+          Type it, tap the mic and speak, or paste a YouTube link.
         </p>
 
         <form
           onSubmit={submitSearch}
+          role="search"
           style={{
             display: "flex",
             gap: "10px",
-            marginTop: "20px",
-            flexWrap: "wrap",
+            marginTop: "18px",
+            alignItems: "center",
+            minWidth: 0,
           }}
         >
-          
-
-          <input
-            value={query}
-            onChange={(event) =>
-              setQuery(
-                event.target.value
-              )
-            }
-            placeholder="Search YouTube or paste a link"
-            aria-label="Search YouTube"
+          <div
             style={{
-              flex: "1 1 420px",
+              flex: "1 1 auto",
               minWidth: 0,
-              padding: "14px 16px",
-              borderRadius: "13px",
-              border:
-                "1px solid rgba(148,163,184,0.28)",
+              display: "flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "5px 6px 5px 18px",
+              borderRadius: "999px",
+              border: "1px solid rgba(148,163,184,0.4)",
               background: "var(--surface)",
-              fontSize: "15px",
-              outline: "none",
             }}
-          />
+          >
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search"
+              aria-label="Search videos, channels and playlists"
+              enterKeyHint="search"
+              style={{
+                flex: "1 1 auto",
+                minWidth: 0,
+                padding: "10px 4px",
+                border: 0,
+                background: "transparent",
+                color: "var(--text)",
+                fontSize: "16px",
+                outline: "none",
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                title="Clear"
+                onClick={() => setQuery("")}
+                style={{
+                  flex: "0 0 auto",
+                  width: "38px",
+                  height: "38px",
+                  borderRadius: "999px",
+                  border: 0,
+                  background: "transparent",
+                  color: "var(--muted)",
+                  fontSize: "17px",
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            )}
+            <VoiceSearchButton
+              size={42}
+              onMessage={setVoiceMessage}
+              onResult={(text) => {
+                setQuery(text);
+                void searchVideos(text);
+              }}
+            />
+          </div>
 
           <button
             type="submit"
             className="primaryButton"
-            disabled={
-              loading ||
-              !query.trim()
-            }
+            aria-label="Search"
+            disabled={loading || !query.trim()}
             style={{
-              minWidth: "150px",
+              flex: "0 0 auto",
+              minWidth: "52px",
+              minHeight: "52px",
+              borderRadius: "999px",
+              fontSize: "19px",
             }}
           >
-            {loading
-              ? "Loading..."
-              : "Search YouTube"}
+            {loading ? "…" : "⌕"}
           </button>
         </form>
+        {voiceMessage && (
+          <p role="status" style={{ margin: "10px 4px 0", fontSize: "13.5px", fontWeight: 700, color: "var(--muted)" }}>
+            {voiceMessage}
+          </p>
+        )}
+        {!query.trim() && searchHistory.length === 0 && (
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "14px", alignItems: "center", minWidth: 0 }}>
+            {["Music", "Cricket", "Cooking", "Comedy", "Study"].map((term) => (
+              <button key={term} type="button" style={{ padding: "8px 14px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.35)", background: "var(--surface)", color: "var(--text)", fontSize: "13px", fontWeight: 700, cursor: "pointer" }} onClick={() => { setQuery(term); void searchVideos(term); }}>{term}</button>
+            ))}
+          </div>
+        )}
         {searchHistory.length > 0 && (
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "12px", alignItems: "center", minWidth: 0 }}>
             <span style={{ fontSize: "12px", fontWeight: 800, color: "var(--muted)" }}>Recent searches</span>
