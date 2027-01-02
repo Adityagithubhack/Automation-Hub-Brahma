@@ -80,6 +80,8 @@ export default function VoiceSearchButton({
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const stopTimerRef = useRef<number | null>(null);
+  const silenceTimerRef = useRef<number | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
   const gotResultRef = useRef(false);
   const mountedRef = useRef(true);
 
@@ -99,6 +101,8 @@ export default function VoiceSearchButton({
       }
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (stopTimerRef.current) window.clearTimeout(stopTimerRef.current);
+      if (silenceTimerRef.current) window.clearInterval(silenceTimerRef.current);
+      void audioContextRef.current?.close().catch(() => undefined);
     };
   }, []);
 
@@ -202,6 +206,12 @@ export default function VoiceSearchButton({
           window.clearTimeout(stopTimerRef.current);
           stopTimerRef.current = null;
         }
+        if (silenceTimerRef.current) {
+          window.clearInterval(silenceTimerRef.current);
+          silenceTimerRef.current = null;
+        }
+        void audioContextRef.current?.close().catch(() => undefined);
+        audioContextRef.current = null;
         const blob = new Blob(chunksRef.current, {
           type: recorder.mimeType || mimeType || "audio/webm",
         });
@@ -216,7 +226,36 @@ export default function VoiceSearchButton({
       };
       recorder.start();
       setState("listening");
-      say("Listening… speak now, then tap the mic again.");
+      say("Listening… speak now.");
+      // Auto-search: once the user has spoken and then goes quiet
+      // for a moment, stop by itself and search - no second tap.
+      try {
+        const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtor) {
+          const context = new AudioCtor();
+          audioContextRef.current = context;
+          const analyser = context.createAnalyser();
+          analyser.fftSize = 512;
+          context.createMediaStreamSource(stream).connect(analyser);
+          const samples = new Uint8Array(analyser.fftSize);
+          let heardSpeech = false;
+          let quietSince = 0;
+          silenceTimerRef.current = window.setInterval(() => {
+            analyser.getByteTimeDomainData(samples);
+            let peak = 0;
+            for (const value of samples) peak = Math.max(peak, Math.abs(value - 128));
+            if (peak > 14) {
+              heardSpeech = true;
+              quietSince = 0;
+            } else if (heardSpeech) {
+              if (!quietSince) quietSince = Date.now();
+              else if (Date.now() - quietSince > 1300 && recorder.state === "recording") {
+                try { recorder.stop(); } catch { /* already stopped */ }
+              }
+            }
+          }, 120);
+        }
+      } catch { /* tap-to-stop and the 15s cap still work */ }
       stopTimerRef.current = window.setTimeout(() => {
         try {
           recorder.stop();
@@ -376,6 +415,8 @@ export default function VoiceSearchButton({
         alignItems: "center",
         justifyContent: "center",
         cursor: working ? "wait" : "pointer",
+        position: "relative",
+        overflow: "visible",
         boxShadow: listening
           ? "0 0 0 6px rgba(220,38,38,0.22)"
           : "none",
@@ -383,6 +424,13 @@ export default function VoiceSearchButton({
         WebkitTapHighlightColor: "transparent",
       }}
     >
+      {listening && (
+        <>
+          <span aria-hidden="true" className="brahmaMicRing" />
+          <span aria-hidden="true" className="brahmaMicRing brahmaMicRingDelay" />
+        </>
+      )}
+      {working && <span aria-hidden="true" className="brahmaMicSpinner" />}
       <svg
         width={Math.round(size * 0.5)}
         height={Math.round(size * 0.5)}
@@ -405,7 +453,17 @@ export default function VoiceSearchButton({
         <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0" />
         <path d="M12 18v3.5" />
       </svg>
-      <style>{`@keyframes brahmaMicPulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.14); opacity: 0.72; } }`}</style>
+      <style>{`
+        @keyframes brahmaMicPulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.18); opacity: 0.75; } }
+        @keyframes brahmaMicRingExpand { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.85); opacity: 0; } }
+        @keyframes brahmaMicSpin { to { transform: rotate(360deg); } }
+        .brahmaMicRing { position: absolute; inset: 0; border-radius: 999px; border: 2px solid rgba(220,38,38,0.65); pointer-events: none; animation: brahmaMicRingExpand 1.5s ease-out infinite; }
+        .brahmaMicRingDelay { animation-delay: 0.75s; }
+        .brahmaMicSpinner { position: absolute; inset: -3px; border-radius: 999px; border: 2.5px solid rgba(148,163,184,0.3); border-top-color: #7c3aed; pointer-events: none; animation: brahmaMicSpin 0.8s linear infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .brahmaMicRing, .brahmaMicSpinner { animation: none; }
+        }
+      `}</style>
     </button>
   );
 }
