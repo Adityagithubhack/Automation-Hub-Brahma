@@ -635,3 +635,86 @@ html body .publicHome .publicFeatures { scroll-margin-top: 84px; }
 @media (min-width: 821px) {
   .veHomeHeader .veRefreshButton { min-width: 128px; font-weight: 800; }
 }
+
+/* ---------- Growth, web view only: full-width panels, readable dark ----------
+   The two-column bento squeezed the Growth tabs into the left column and
+   the open panel (e.g. Channel x Market Fit) into the right column, leaving
+   a big empty hole under the tabs. Growth panels are designed full width,
+   so on web they stack full width again; their inner grids still spread
+   out. Mobile keeps its own design untouched. */
+@media (min-width: 821px) {
+  .mainContent .growthWorkspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mainContent .growthWorkspace > .growthViewTabs {
+    grid-column: 1 / -1;
+    margin-top: 0 !important;
+    margin-bottom: 2px !important;
+  }
+  .mainContent .growthWorkspace > .contentSection,
+  .mainContent .growthWorkspace > section {
+    grid-column: 1 / -1;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Dark web: Growth panels carried hard-coded white gradients from the
+     light design, so they stayed white (with near-white headings) on the
+     dark page. Give them the same deep-navy surface as the rest of Brahma. */
+  html[data-brahma-theme="dark"] .mainContent .growthWorkspace
+    :where(.channelMarketFitPanel, .rankedOpportunitiesPanel,
+      .nextUploadBriefPanel, .growthTopPerformersPanel,
+      .growthDistributionPanel, .learningProfilePanel,
+      .recentLearningPanel, .growthEngagementCard,
+      .growthOpportunityCard, .growthPerformerCard) {
+    background:
+      radial-gradient(circle at 96% 0%, rgba(124, 58, 237, 0.14), transparent 32%),
+      linear-gradient(145deg, #141e36, #10182c) !important;
+    border-color: var(--border) !important;
+    color: var(--text);
+    box-shadow: var(--shadow-sm) !important;
+  }
+  html[data-brahma-theme="dark"] .mainContent .growthWorkspace
+    :where(.channelMarketFitPanel, .rankedOpportunitiesPanel,
+      .nextUploadBriefPanel, .growthTopPerformersPanel,
+      .growthDistributionPanel, .learningProfilePanel,
+      .recentLearningPanel)
+    :where(h2, h3, strong) {
+    color: var(--text) !important;
+  }
+  html[data-brahma-theme="dark"] .mainContent .growthWorkspace
+    :where(.channelMarketFitPanel, .rankedOpportunitiesPanel,
+      .nextUploadBriefPanel, .growthTopPerformersPanel,
+      .growthDistributionPanel, .learningProfilePanel,
+      .recentLearningPanel)
+    :where(p, li) {
+    color: var(--text-soft) !important;
+  }
+  /* Inner "best match" box and closing note inside Market Fit */
+  html[data-brahma-theme="dark"] .mainContent .channelMarketFitPanel > div:nth-child(3) {
+    background: rgba(148, 163, 184, 0.07) !important;
+    border-color: var(--border) !important;
+  }
+  html[data-brahma-theme="dark"] .mainContent .channelMarketFitPanel > p:last-child {
+    background: rgba(148, 163, 184, 0.07) !important;
+    border-color: var(--border) !important;
+    color: var(--text-soft) !important;
+  }
+  html[data-brahma-theme="dark"] .mainContent .channelMarketFitPanel select {
+    background: #0e1628 !important;
+    color: var(--text) !important;
+    border-color: var(--border-strong) !important;
+  }
+  html[data-brahma-theme="dark"] .mainContent .growthOpportunityNavigation {
+    background: rgba(148, 163, 184, 0.07) !important;
+    border-color: var(--border) !important;
+  }
+  /* Inactive Growth tabs were dark slate on the dark page */
+  html[data-brahma-theme="dark"] .mainContent .growthViewTab:not(.active) {
+    color: #cbd5e1 !important;
+  }
+  html[data-brahma-theme="dark"] .mainContent .growthViewTab:not(.active):hover {
+    background: rgba(99, 102, 241, 0.16) !important;
+    color: #ffffff !important;
+  }
+}
