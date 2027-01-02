@@ -3131,6 +3131,28 @@ export default function VideoExplorer({
     setCopied(false);
   }
 
+  // Clearing the search goes straight back to the normal feed:
+  // results, filters and any open channel/playlist page close, and
+  // the home feed shows again. A video that is playing keeps
+  // playing above the feed instead of being stopped.
+  function clearSearch() {
+    setQuery("");
+    setVoiceMessage("");
+    setLastSearchQuery("");
+    setResults([]);
+    setPreviewResults([]);
+    setNextPageToken(null);
+    setPreviewNextPageToken(null);
+    setResultFilter("all");
+    setFullResultsView(null);
+    setActiveFilterQuery("");
+    setChannelPage(null);
+    setPlaylistPage(null);
+    setError("");
+    setCopied(false);
+    setLibraryView("home");
+  }
+
   function submitSearch(
     event: FormEvent<HTMLFormElement>
   ) {
@@ -4244,8 +4266,8 @@ export default function VideoExplorer({
               <button
                 type="button"
                 aria-label="Clear search"
-                title="Clear"
-                onClick={() => setQuery("")}
+                title="Clear search and go back to the feed"
+                onClick={clearSearch}
                 style={{
                   flex: "0 0 auto",
                   width: "38px",
