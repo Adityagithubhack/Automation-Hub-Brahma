@@ -29,7 +29,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ sent: false }, { status: 401 });
     }
 
-    if (!shouldAlertEmailCodeSignIn(user)) {
+    // A profile row means onboarding already happened, so this is an
+    // existing account signing in again, however young the account is.
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (!shouldAlertEmailCodeSignIn(user, new Date(), Boolean(profile))) {
+      console.info(
+        "Brahma login alert not sent: brand-new or stale sign-in",
+        { hasProfile: Boolean(profile) }
+      );
       return NextResponse.json({ sent: false });
     }
 

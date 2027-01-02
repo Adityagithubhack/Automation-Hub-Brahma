@@ -97,6 +97,20 @@ test("email-code alert fires for existing accounts, not new ones", () => {
     ),
     false
   );
+  // Young existing account: signed up minutes ago, finished
+  // onboarding (profile exists), logged out and back in by code.
+  // This must alert even though the account is under five minutes old.
+  assert.equal(
+    shouldAlertEmailCodeSignIn(
+      {
+        created_at: "2027-01-02T15:41:00+05:30",
+        last_sign_in_at: "2027-01-02T15:43:30+05:30",
+      },
+      now,
+      true
+    ),
+    true
+  );
   // Stale session re-calling the endpoint later: no alert spam.
   assert.equal(
     shouldAlertEmailCodeSignIn(

@@ -90,22 +90,40 @@ export function loginMethodFromUser(user: {
  * The email-code form doubles as sign-up: a brand-new account gets the
  * welcome email instead of a login alert, but an account that already
  * existed signing in with a code must still get the alert. Only fire
- * for a fresh sign-in (last_sign_in_at just updated) on an account
- * that was not created moments ago. The freshness window also stops
+ * for a fresh sign-in (last_sign_in_at just updated), and only skip
+ * the brand-new first sign-in that the welcome email already covers.
+ * The freshness window also stops
  * a signed-in session from re-triggering alerts by calling the
  * endpoint again later.
  */
 export function shouldAlertEmailCodeSignIn(
   user: { created_at?: string | null; last_sign_in_at?: string | null },
-  now: Date = new Date()
+  now: Date = new Date(),
+  hasProfile = false
 ): boolean {
   const created = Date.parse(user.created_at ?? "");
   const lastSignIn = Date.parse(user.last_sign_in_at ?? "");
-  if (!Number.isFinite(created) || !Number.isFinite(lastSignIn)) return false;
-  const fiveMinutes = 5 * 60 * 1000;
-  const freshSignIn = now.getTime() - lastSignIn <= fiveMinutes;
-  const existingAccount = now.getTime() - created > fiveMinutes;
-  return freshSignIn && existingAccount;
+  if (!Number.isFinite(created) || !Number.isFinite(lastSignIn)) {
+    // The endpoint is only called right after a code verification, so
+    // an account that already has a profile is a returning sign-in
+    // even if Supabase did not stamp the timestamps we expected.
+    return hasProfile;
+  }
+  const twoMinutes = 2 * 60 * 1000;
+  const tenMinutes = 10 * 60 * 1000;
+  const freshSignIn =
+    now.getTime() - lastSignIn <= tenMinutes &&
+    lastSignIn - now.getTime() <= twoMinutes;
+  // Brand-new means: created moments ago, this is that first sign-in,
+  // and onboarding has not created a profile yet. An account created
+  // a few minutes ago that already has a profile (for example a user
+  // who signed up, logged out and logged back in) is an existing
+  // account and must get the alert.
+  const brandNewAccount =
+    !hasProfile &&
+    now.getTime() - created <= twoMinutes &&
+    lastSignIn - created <= twoMinutes;
+  return freshSignIn && !brandNewAccount;
 }
 
 export function methodLabel(method: LoginMethod): string {
@@ -395,9 +413,16 @@ export async function sendLoginAlertEmail(
   details: LoginAlertDetails
 ): Promise<"sent" | "skipped" | "failed"> {
   const config = smtpConfigFromEnv();
-  if (!config || !details.to.includes("@")) return "skipped";
+  if (!config || !details.to.includes("@")) {
+    console.error(
+      "Brahma login alert skipped:",
+      !config ? "SMTP is not configured" : "recipient is not an email"
+    );
+    return "skipped";
+  }
   try {
     await sendViaSmtp(config, details.to, buildLoginAlertEmail(details));
+    console.info("Brahma login alert sent:", details.method);
     return "sent";
   } catch (error) {
     console.error(
