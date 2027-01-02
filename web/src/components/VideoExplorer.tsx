@@ -642,6 +642,7 @@ export default function VideoExplorer({
   const [videoNotes, setVideoNotes] = useState<Record<string, VideoNote[]>>({});
   const [noteDraft, setNoteDraft] = useState("");
   const [searchHistory, setSearchHistory] = useState<string[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [favouriteChannels, setFavouriteChannels] = useState<FavouriteChannel[]>([]);
   const [favouriteVideos, setFavouriteVideos] = useState<ExplorerVideo[]>([]);
   const [autoplayNext, setAutoplayNext] = useState(true);
@@ -4254,6 +4255,8 @@ export default function VideoExplorer({
               placeholder="Search"
               aria-label="Search videos, channels and playlists"
               enterKeyHint="search"
+              onFocus={() => setSearchOpen(true)}
+              onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
               style={{
                 flex: "1 1 auto",
                 minWidth: 0,
@@ -4318,49 +4321,66 @@ export default function VideoExplorer({
             {voiceMessage}
           </p>
         )}
-        {searchHistory.length > 0 && (
-          <div className="vePreviousSearches">
-            <span className="vePreviousSearchesLabel">Previous searches</span>
-            {searchHistory.map((term) => (
-              <span key={term} className="vePreviousSearchChip">
+        {searchHistory.length > 0 && (() => {
+          const typed = query.trim().toLowerCase();
+          const matching = searchOpen && typed
+            ? searchHistory.filter((term) => term.toLowerCase().includes(typed) && term.toLowerCase() !== typed)
+            : searchHistory;
+          const visible = searchOpen ? matching : matching.slice(0, 3);
+          if (!visible.length) return null;
+          return (
+            <div className="veSearchHistory" role="list" aria-label="Previous searches">
+              {visible.map((term) => (
+                <div key={term} className="veSearchHistoryRow" role="listitem">
+                  <button
+                    type="button"
+                    className="veSearchHistoryTerm"
+                    title={term}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => { setSearchOpen(false); setQuery(term); void searchVideos(term); }}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 12a9 9 0 1 0 3-6.7" />
+                      <path d="M3 4v5h5" />
+                      <path d="M12 7v5l3 2" />
+                    </svg>
+                    <span>{term}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="veSearchHistoryRemove"
+                    aria-label={`Remove ${term} from previous searches`}
+                    title="Remove"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setSearchHistory((prev) => {
+                        const next = prev.filter((x) => x !== term);
+                        try {
+                          if (next.length) window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+                          else window.localStorage.removeItem(SEARCH_HISTORY_KEY);
+                        } catch { /* optional */ }
+                        return next;
+                      });
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+              {searchOpen && searchHistory.length > 3 && (
                 <button
                   type="button"
-                  className="vePreviousSearchTerm"
-                  title={term}
-                  onClick={() => { setQuery(term); void searchVideos(term); }}
+                  className="veSearchHistoryClear"
+                  aria-label="Clear all previous searches"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => { setSearchHistory([]); try { window.localStorage.removeItem(SEARCH_HISTORY_KEY); } catch {} }}
                 >
-                  {term}
+                  🗑 Clear all
                 </button>
-                <button
-                  type="button"
-                  className="vePreviousSearchRemove"
-                  aria-label={`Remove ${term} from previous searches`}
-                  title="Remove"
-                  onClick={() => {
-                    setSearchHistory((prev) => {
-                      const next = prev.filter((x) => x !== term);
-                      try {
-                        if (next.length) window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
-                        else window.localStorage.removeItem(SEARCH_HISTORY_KEY);
-                      } catch { /* optional */ }
-                      return next;
-                    });
-                  }}
-                >
-                  ✕
-                </button>
-              </span>
-            ))}
-            <button
-              type="button"
-              className="vePreviousSearchClear"
-              aria-label="Clear all previous searches"
-              onClick={() => { setSearchHistory([]); try { window.localStorage.removeItem(SEARCH_HISTORY_KEY); } catch {} }}
-            >
-              🗑 Clear all
-            </button>
-          </div>
-        )}
+              )}
+            </div>
+          );
+        })()}
 
         {error && !/quota|daily limit/i.test(error) && (
           <div

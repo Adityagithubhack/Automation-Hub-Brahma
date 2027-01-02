@@ -2249,3 +2249,43 @@ html body .mainContent .vePreviousSearchClear {
   font-size: 12.5px; font-weight: 800; cursor: pointer;
   text-decoration: underline; text-underline-offset: 3px; white-space: nowrap;
 }
+
+/* Previous searches: YouTube-style list rows (clock icon, term, ✕).
+   Three rows normally; the full list while search is open. */
+html body .mainContent .veSearchHistory {
+  margin-top: 10px; min-width: 0;
+}
+html body .mainContent .veSearchHistoryRow {
+  display: flex; align-items: center; min-width: 0;
+  border-radius: 10px;
+}
+html body .mainContent .veSearchHistoryRow:hover {
+  background: rgba(148,163,184,.12);
+}
+html body .mainContent .veSearchHistoryTerm {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px 6px 10px 10px;
+  border: 0; background: transparent; color: var(--text);
+  font-size: 14.5px; font-weight: 600; text-align: left; cursor: pointer;
+}
+html body .mainContent .veSearchHistoryTerm svg {
+  flex: 0 0 auto; width: 20px; height: 20px; color: var(--muted);
+}
+html body .mainContent .veSearchHistoryTerm span {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html body .mainContent .veSearchHistoryRemove {
+  flex: 0 0 auto; width: 36px; height: 36px;
+  border: 0; border-radius: 50%; background: transparent;
+  color: var(--muted); font-size: 13px; font-weight: 800; cursor: pointer;
+  display: grid; place-items: center;
+}
+html body .mainContent .veSearchHistoryRemove:hover {
+  color: #f87171; background: rgba(248,113,113,.12);
+}
+html body .mainContent .veSearchHistoryClear {
+  margin: 4px 0 0 44px; padding: 6px 4px; border: 0; background: transparent;
+  color: #f87171; font-size: 12.5px; font-weight: 800; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; white-space: nowrap;
+}
